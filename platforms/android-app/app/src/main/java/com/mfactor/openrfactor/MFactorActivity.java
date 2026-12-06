@@ -288,7 +288,28 @@ public class MFactorActivity extends SDLActivity {
         e.putString("selected_root", path);
         e.apply();
         writeGameRootForNative(path);
-        toast("Game data folder set:\n" + path + "\nRestart MFactor to load it");
+        toast("Game data folder set:\n" + path + "\nRestarting MFactor...");
+        restartApp();
+    }
+
+    /** Restart the whole app so the native engine re-reads the game root. */
+    private void restartApp() {
+        try {
+            Intent intent = new Intent(getApplicationContext(), MFactorActivity.class);
+            int id = 123456;
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
+                    getApplicationContext(), id, intent,
+                    android.app.PendingIntent.FLAG_CANCEL_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            android.app.AlarmManager am = (android.app.AlarmManager) getApplicationContext().getSystemService(ALARM_SERVICE);
+            if (am != null) am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 300, pi);
+        } catch (Exception e) {
+            Log.e(TAG, "restartApp failed", e);
+        }
+        // Give the alarm a moment, then end this process (the engine reads the root only at startup).
+        new android.os.Handler(getMainLooper()).postDelayed(() -> {
+            finishAffinity();
+            Runtime.getRuntime().exit(0);
+        }, 200);
     }
 
     private void forgetRoot() {
