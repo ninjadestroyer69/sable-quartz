@@ -1,8 +1,11 @@
 package com.mfactor.openrfactor;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -10,18 +13,26 @@ import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * MFactor - Android launcher activity.
  * Powered by the Open-rFactor engine (independent project).
  *
- * This class wires SDL3 Android startup to the native Open-rFactor engine library.
- * Native engine entrypoint: main() (exported by libOpen-rFactor.so).
+ * TASK035: game data folder picker (SAF), validation, persistence,
+ * change/forget, plus the native engine path hand-off.
  */
 public class MFactorActivity extends SDLActivity {
     private static final String TAG = "MFactor";
@@ -29,14 +40,14 @@ public class MFactorActivity extends SDLActivity {
     private static final int REQ_ALL_FILES_ACCESS = 1002;
     private static final String PREFS_GAME_ROOT = "pref_game_root";
     private static final String GAME_ROOT_FILE = "game_root_path";
+    private static final String DEFAULT_ROOT = "/storage/emulated/0/Download/rFactor";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         Log.i(TAG, "MFactor onCreate (powered by Open-rFactor engine)");
         super.onCreate(savedInstanceState);
 
-        // TASK033: the native engine needs POSIX access to the user's rFactor folder.
-        // Ask for "All files access" (MANAGE_EXTERNAL_STORAGE) when it is missing.
+        // The native engine needs POSIX access to the user's rFactor folder.
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
             try {
                 Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -48,77 +59,77 @@ public class MFactorActivity extends SDLActivity {
             }
         }
 
-        // Publish the saved game root (if any) for the native side.
-        SharedPreferences prefs = getSharedPreferences(PREFS_GAME_ROOT, Activity.MODE_PRIVATE);
-        String savedRoot = prefs.getString("selected_root", null);
-        if (savedRoot != null) {
-            writeGameRootForNative(savedRoot);
-            Log.i(TAG, "Restored game root for native side: " + savedRoot);
+        String saved = loadSavedRoot();
+        if (saved != null && validateGameRoot(saved).isValid()) {
+            writeGameRootForNative(saved);
+            Log.i(TAG, "Restored game root: " + saved);
         } else {
-            Log.i(TAG, "No saved game root yet; native side will use its default");
+            if (saved != null) Log.w(TAG, "Saved game root is no longer valid: " + saved);
+            final String msg = saved == null ? "No rFactor game data folder is configured."
+                    : "The previously selected folder is missing or incomplete:\n" + saved;
+            getWindow().getDecorView().post(() -> showPickFolderDialog(msg));
         }
+
+        getWindow().getDecorView().post(this::addSettingsButton);
     }
 
-    @Override
-    protected String[] getLibraries() {
-        // Order matters: SDL3 first, then engine library.
-        return new String[] {
-            "SDL3",
-            "Open-rFactor"
-        };
-    }
+    // ---------------------------------------------------------------- picker UI
 
-    @Override
-    protected String getMainFunction() {
-        // Android adapter symbol provided by platforms/android/src/platform/android_entry.c
-        // Signature: int SDL_main(int argc, char *argv[]) -> calls engine main(void).
-        return "SDL_main";
-    }
-
-    @Override
-    protected String[] getArguments() {
-        return new String[0];
-    }
-
-    /** Write the selected game root to app-private storage for the native engine. */
-    private void writeGameRootForNative(String path) {
+    private void showPickFolderDialog(String message) {
         try {
-            File f = new File(getFilesDir(), GAME_ROOT_FILE);
-            FileOutputStream fos = new FileOutputStream(f);
-            fos.write(path.getBytes("UTF-8"));
-            fos.close();
-            Log.i(TAG, "Wrote native game root file: " + f.getAbsolutePath() + " = " + path);
+            new AlertDialog.Builder(this)
+                    .setTitle("MFactor game data")
+                    .setMessage(message + "\n\nSelect the folder of your original rFactor installation (it contains GameData and UIData).")
+                    .setPositiveButton("Select Game Data Folder", (d, w) -> requestGameDataFolder())
+                    .setNeutralButton("Use Download/rFactor", (d, w) -> {
+                        Validation v = validateGameRoot(DEFAULT_ROOT);
+                        if (v.isValid()) saveAndUse(DEFAULT_ROOT);
+                        else toast("Not valid: " + DEFAULT_ROOT + "\n" + v.describe());
+                    })
+                    .setNegativeButton("Quit", (d, w) -> finish())
+                    .show();
         } catch (Exception e) {
-            Log.e(TAG, "Failed to write game root file", e);
+            Log.e(TAG, "Dialog failed", e);
         }
     }
 
-    /** Convert a SAF tree URI for primary/external storage into a real POSIX path. */
-    private static String treeUriToPath(Uri treeUri) {
-        if (treeUri == null) return null;
-        if (!"content".equals(treeUri.getScheme())) return null;
-        if (!"com.android.externalstorage.documents".equals(treeUri.getAuthority())) return null;
+    /** Small settings affordance over the game surface: change / forget the folder. */
+    private void addSettingsButton() {
         try {
-            String docId = DocumentsContract.getTreeDocumentId(treeUri); // e.g. "primary:Download/rFactor"
-            String[] parts = docId.split(":");
-            String volume = parts[0];
-            String rel = parts.length > 1 ? parts[1] : "";
-            String base;
-            if ("primary".equalsIgnoreCase(volume) || volume.isEmpty()) {
-                base = Environment.getExternalStorageDirectory().getAbsolutePath(); // /storage/emulated/0
-            } else {
-                base = "/storage/" + volume;
-            }
-            String path = rel.isEmpty() ? base : base + "/" + rel;
-            Log.i(TAG, "SAF tree URI " + treeUri + " -> POSIX path " + path);
-            return path;
+            FrameLayout root = (FrameLayout) getWindow().getDecorView();
+            TextView b = new TextView(this);
+            b.setText("\u2699"); // gear
+            b.setTextColor(Color.argb(180, 255, 255, 255));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            b.setPadding(24, 8, 24, 24);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.TOP | Gravity.END;
+            b.setLayoutParams(lp);
+            b.setOnClickListener(v -> showManageDialog());
+            root.addView(b);
         } catch (Exception e) {
-            Log.e(TAG, "Failed to convert tree URI to path", e);
-            return null;
+            Log.w(TAG, "Could not add settings button", e);
         }
     }
 
-    /** Launch SAF folder picker for user-selected game data. */
+    private void showManageDialog() {
+        String cur = loadSavedRoot();
+        AlertDialog.Builder d = new AlertDialog.Builder(this)
+                .setTitle("Game data folder")
+                .setMessage(cur == null ? "No folder selected (engine default: " + DEFAULT_ROOT + ")"
+                        : cur + (validateGameRoot(cur).isValid() ? "  (valid)" : "  (INVALID)"))
+                .setPositiveButton("Change", (x, w) -> requestGameDataFolder())
+                .setNeutralButton("Forget", (x, w) -> {
+                    forgetRoot();
+                    toast("Game data folder forgotten; the engine default is used");
+                })
+                .setNegativeButton("Cancel", null);
+        d.show();
+    }
+
+    // ---------------------------------------------------------------- SAF picker
+
     public void requestGameDataFolder() {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -127,6 +138,30 @@ public class MFactorActivity extends SDLActivity {
             startActivityForResult(intent, REQ_PICK_GAME_DATA);
         } catch (Exception e) {
             Log.e(TAG, "Failed to open folder picker", e);
+            toast("Folder picker could not open");
+        }
+    }
+
+    /** Convert a SAF tree URI for external storage into a real POSIX path. */
+    private static String treeUriToPath(Uri treeUri) {
+        if (treeUri == null || !"content".equals(treeUri.getScheme())) return null;
+        if (!"com.android.externalstorage.documents".equals(treeUri.getAuthority())) return null;
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(treeUri); // e.g. "primary:Download/rFactor"
+            String[] parts = docId.split(":");
+            String volume = parts[0];
+            String rel = parts.length > 1 ? parts[1] : "";
+            String base;
+            if ("primary".equalsIgnoreCase(volume) || volume.isEmpty())
+                base = Environment.getExternalStorageDirectory().getAbsolutePath();
+            else
+                base = "/storage/" + volume;
+            String path = rel.isEmpty() ? base : base + "/" + rel;
+            Log.i(TAG, "SAF tree URI " + treeUri + " -> " + path);
+            return path;
+        } catch (Exception e) {
+            Log.e(TAG, "Tree URI conversion failed", e);
+            return null;
         }
     }
 
@@ -135,39 +170,156 @@ public class MFactorActivity extends SDLActivity {
         super.onActivityResult(requestCode, resultCode, data);
 
         if (requestCode == REQ_ALL_FILES_ACCESS) {
-            if (Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT >= 30)
                 Log.i(TAG, "All files access result: " + Environment.isExternalStorageManager());
-            }
             return;
         }
 
         if (requestCode == REQ_PICK_GAME_DATA && resultCode == Activity.RESULT_OK && data != null) {
             Uri uri = data.getData();
-            if (uri != null) {
-                // Persist the URI permission so it survives app restarts
-                final int takeFlags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-                try {
-                    getContentResolver().takePersistableUriPermission(uri, takeFlags);
-                    Log.i(TAG, "Persisted SAF permission for " + uri);
-                } catch (Exception e) {
-                    Log.w(TAG, "Persistable URI permission not granted", e);
-                }
-
-                // SAF URIs are content:// URIs and cannot be used with fopen().
-                // Convert to the real POSIX path and store it for the native engine.
-                String path = treeUriToPath(uri);
-                if (path == null) {
-                    // Not a filesystem-backed document provider; keep the URI for display only.
-                    Log.w(TAG, "Selected folder is not filesystem-backed; native engine cannot use it directly");
-                    path = uri.toString();
-                }
-                SharedPreferences prefs = getSharedPreferences(PREFS_GAME_ROOT, Activity.MODE_PRIVATE);
-                SharedPreferences.Editor editor = prefs.edit();
-                editor.putString("selected_root", path);
-                editor.apply();
-                writeGameRootForNative(path);
-                Log.i(TAG, "Game data folder selected: " + path);
+            if (uri == null) return;
+            final int takeFlags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            try {
+                getContentResolver().takePersistableUriPermission(uri, takeFlags);
+                Log.i(TAG, "Persisted SAF permission for " + uri);
+            } catch (Exception e) {
+                Log.w(TAG, "Persistable URI permission not granted", e);
+            }
+            String path = treeUriToPath(uri);
+            if (path == null) {
+                toast("This folder provider is not supported.\nChoose a folder on internal storage.");
+                return;
+            }
+            Validation v = validateGameRoot(path);
+            if (v.isValid()) {
+                saveAndUse(path);
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle("Invalid game data folder")
+                        .setMessage(path + "\n\n" + v.describe()
+                                + "\n\nSelect another folder.")
+                        .setPositiveButton("Select another", (d, w) -> requestGameDataFolder())
+                        .setNegativeButton("Cancel", null)
+                        .show();
             }
         }
     }
+
+    // ---------------------------------------------------------------- validation
+
+    static class Validation {
+        final List<String> missing = new ArrayList<>();
+        final List<String> optionalMissing = new ArrayList<>();
+        boolean valid;
+
+        boolean isValid() { return valid; }
+
+        String describe() {
+            StringBuilder b = new StringBuilder();
+            if (!missing.isEmpty()) {
+                b.append("Missing required: ");
+                for (int i = 0; i < missing.size(); i++) { if (i > 0) b.append(", "); b.append(missing.get(i)); }
+            }
+            if (!optionalMissing.isEmpty()) {
+                if (b.length() > 0) b.append("\n");
+                b.append("Missing optional: ");
+                for (int i = 0; i < optionalMissing.size(); i++) { if (i > 0) b.append(", "); b.append(optionalMissing.get(i)); }
+            }
+            if (valid) b.insert(0, "Valid rFactor game data folder.\n");
+            return b.toString();
+        }
+    }
+
+    /** Required: GameData and UIData. Recommended: GameData/Locations, GameData/Vehicles, UserData, rFm. */
+    private Validation validateGameRoot(String path) {
+        Validation v = new Validation();
+        if (path == null || path.isEmpty()) { v.missing.add("path"); return v; }
+        File root = new File(path);
+        if (!root.isDirectory()) { v.missing.add("folder itself (" + path + ")"); return v; }
+        if (!root.canRead()) { v.missing.add("folder is not readable (storage permission?)"); return v; }
+
+        check(v, root, "GameData", true);
+        check(v, root, "UIData", true);
+        check(v, new File(root, "GameData"), "Locations", false);
+        check(v, new File(root, "GameData"), "Vehicles", false);
+        check(v, root, "UserData", false);
+        check(v, root, "rFm", false);
+
+        // UIData/UI.OSC is the menu the engine loads (case-insensitive on the game's own listing).
+        File ui = new File(root, "UIData");
+        if (ui.isDirectory()) {
+            String[] names = ui.list();
+            boolean osc = false;
+            if (names != null) for (String n : names) if (n.equalsIgnoreCase("UI.OSC")) { osc = true; break; }
+            if (!osc) v.missing.add("UIData/UI.OSC");
+        }
+        v.valid = v.missing.isEmpty();
+        return v;
+    }
+
+    private static void check(Validation v, File dir, String name, boolean required) {
+        File f = new File(dir, name);
+        if (f.exists()) return;
+        if (required) v.missing.add(name); else v.optionalMissing.add(name);
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    private String loadSavedRoot() {
+        SharedPreferences p = getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE);
+        return p.getString("selected_root", null);
+    }
+
+    private void saveAndUse(String path) {
+        SharedPreferences.Editor e = getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE).edit();
+        e.putString("selected_root", path);
+        e.apply();
+        writeGameRootForNative(path);
+        toast("Game data folder set:\n" + path + "\nRestart MFactor to load it");
+    }
+
+    private void forgetRoot() {
+        getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE).edit().remove("selected_root").apply();
+        try {
+            File f = new File(getFilesDir(), GAME_ROOT_FILE);
+            new FileOutputStream(f).close(); // empty file: native falls back to the default
+        } catch (Exception e) {
+            Log.w(TAG, "Forget: could not clear native file", e);
+        }
+        try {
+            for (UriPermission p : getContentResolver().getPersistedUriPermissions())
+                getContentResolver().releasePersistableUriPermission(p.getUri(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception e) {
+            Log.w(TAG, "Forget: could not release SAF permissions", e);
+        }
+    }
+
+    /** Native engine reads this file (plat_android.c android_paths_init). */
+    private void writeGameRootForNative(String path) {
+        try {
+            File f = new File(getFilesDir(), GAME_ROOT_FILE);
+            FileOutputStream fos = new FileOutputStream(f);
+            fos.write(path.getBytes("UTF-8"));
+            fos.close();
+            Log.i(TAG, "Native game root -> " + f.getAbsolutePath() + " = " + path);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to write game root file", e);
+        }
+    }
+
+    private void toast(String s) {
+        try { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+    }
+
+    // ---------------------------------------------------------------- SDL wiring
+
+    @Override
+    protected String[] getLibraries() { return new String[] { "SDL3", "Open-rFactor" }; }
+
+    @Override
+    protected String getMainFunction() { return "SDL_main"; }
+
+    @Override
+    protected String[] getArguments() { return new String[0]; }
 }

@@ -61,6 +61,12 @@ static int g_prog_active = 0;
 static unsigned g_prog_tex = 0;
 static unsigned g_prog_draws = 0;
 
+/* TASK035: compact diagnostics counters (no per-frame log spam). */
+static unsigned g_tex_count = 0, g_buf_count = 0, g_shader_errors = 0, g_target_made = 0, g_target_failed = 0;
+static unsigned long long g_tex_bytes = 0, g_buf_bytes = 0;
+static uint64_t g_last_cam_log_ns = 0;
+static float g_last_frustum[6];
+
 static void log_gl(const char *where) {
     GLenum e = glGetError();
     if (e != GL_NO_ERROR) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
@@ -75,7 +81,7 @@ static GLuint compile_shader(GLenum type, const char *src) {
     if (!ok) {
         char log[512]; GLsizei n=0;
         glGetShaderInfoLog(s, sizeof(log), &n, log);
-        MF_GL_LOGE("shader compile failed: %s", log);
+        MF_GL_LOGE("shader compile failed: %s", log); g_shader_errors++;
         glDeleteShader(s);
         return 0;
     }
@@ -108,7 +114,7 @@ static int make_program(void) {
     if (!ok) {
         char log[512]; GLsizei n=0;
         glGetProgramInfoLog(g_prog, sizeof(log), &n, log);
-        MF_GL_LOGE("program link failed: %s", log);
+        MF_GL_LOGE("program link failed: %s", log); g_shader_errors++;
         glDeleteProgram(g_prog); g_prog = 0; return 0;
     }
     g_a_pos = glGetAttribLocation(g_prog, "a_pos");
@@ -354,7 +360,7 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     }
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        MF_GL_LOGE("target %dx%d incomplete; falling back to screen", w, h);
+        MF_GL_LOGE("target %dx%d incomplete; falling back to screen", w, h); g_target_failed++;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &tex);
@@ -363,6 +369,7 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     t->fbo = fbo; t->tex = tex; t->depth = depth; t->w = w; t->h = h;
+    g_target_made++;
     return 1;
 }
 static void gles_target_free(GlTarget *t) {
@@ -390,6 +397,17 @@ static void mat_ortho(float *m,float l,float r,float b,float t,float n,float f){
 }
 static void gles_view_3d(const GfxView3D *v) {
     if(!v) return;
+    /* TASK035: camera state, at most once a second (no per-frame spam). */
+    {
+        uint64_t now = SDL_GetTicksNS();
+        if (now - g_last_cam_log_ns > 1000000000ull) {
+            g_last_cam_log_ns = now;
+            memcpy(g_last_frustum, v->frustum, sizeof(g_last_frustum));
+            MF_GL_LOGI("camera: viewport=%d,%d %dx%d frustum l=%.2f r=%.2f b=%.2f t=%.2f n=%.2f f=%.2f",
+                       v->x, v->y, v->w, v->h, v->frustum[0], v->frustum[1], v->frustum[2],
+                       v->frustum[3], v->frustum[4], v->frustum[5]);
+        }
+    }
     gles_viewport(v->x, v->y, v->w, v->h);
     gles_scissor(0,0,0,0,0);
     glEnable(GL_DEPTH_TEST);
@@ -483,7 +501,7 @@ static int make_prog2d(void){
     glBindAttribLocation(g_prog2d,0,"a_pos"); glBindAttribLocation(g_prog2d,1,"a_uv"); glBindAttribLocation(g_prog2d,2,"a_col");
     glLinkProgram(g_prog2d); glDeleteShader(v); glDeleteShader(f);
     glGetProgramiv(g_prog2d,GL_LINK_STATUS,&ok);
-    if(!ok){ char log[512]; GLsizei n=0; glGetProgramInfoLog(g_prog2d,sizeof(log),&n,log); MF_GL_LOGE("prog2d link failed: %s",log); glDeleteProgram(g_prog2d); g_prog2d=0; return 0; }
+    if(!ok){ char log[512]; GLsizei n=0; glGetProgramInfoLog(g_prog2d,sizeof(log),&n,log); MF_GL_LOGE("prog2d link failed: %s",log); g_shader_errors++; glDeleteProgram(g_prog2d); g_prog2d=0; return 0; }
     g2_a_pos=glGetAttribLocation(g_prog2d,"a_pos"); g2_a_uv=glGetAttribLocation(g_prog2d,"a_uv"); g2_a_col=glGetAttribLocation(g_prog2d,"a_col");
     g2_u_mvp=glGetUniformLocation(g_prog2d,"u_mvp"); g2_u_tex=glGetUniformLocation(g_prog2d,"u_tex"); g2_u_use_tex=glGetUniformLocation(g_prog2d,"u_use_tex");
     return 1;
@@ -500,6 +518,7 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+    g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
     t.tex=tex; t.w=w; t.h=h; return t;
 }
 static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, int repeat, int mip_mode, int skip, int plain, uint32_t key) {
@@ -717,6 +736,7 @@ static int gles_buf_data(unsigned id, int kind, size_t bytes, const void *data, 
     if(!b->gl) glGenBuffers(1,&b->gl);
     glBindBuffer(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, b->gl);
     glBufferData(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, (GLsizeiptr)bytes, data, dynamic?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
+    g_buf_count++; g_buf_bytes += (unsigned long long)bytes;
     /* keep CPU copy for peek/debug minimalism (optional) */
     if(data){ void *n=realloc(b->cpu, bytes); if(n){ memcpy(n,data,bytes); b->cpu=n; } }
     else { free(b->cpu); b->cpu=NULL; }
@@ -758,7 +778,7 @@ static int make_prog3d(void){
     g_prog3d=glCreateProgram(); glAttachShader(g_prog3d,v); glAttachShader(g_prog3d,f);
     glBindAttribLocation(g_prog3d,0,"a_pos"); glBindAttribLocation(g_prog3d,1,"a_nrm"); glBindAttribLocation(g_prog3d,2,"a_uv"); glBindAttribLocation(g_prog3d,3,"a_col");
     glLinkProgram(g_prog3d); glDeleteShader(v); glDeleteShader(f); glGetProgramiv(g_prog3d,GL_LINK_STATUS,&ok);
-    if(!ok){ char log[512]; GLsizei n=0; glGetProgramInfoLog(g_prog3d,sizeof(log),&n,log); MF_GL_LOGE("prog3d link failed: %s",log); glDeleteProgram(g_prog3d); g_prog3d=0; return 0; }
+    if(!ok){ char log[512]; GLsizei n=0; glGetProgramInfoLog(g_prog3d,sizeof(log),&n,log); MF_GL_LOGE("prog3d link failed: %s",log); g_shader_errors++; glDeleteProgram(g_prog3d); g_prog3d=0; return 0; }
     g3_a_pos=glGetAttribLocation(g_prog3d,"a_pos"); g3_a_nrm=glGetAttribLocation(g_prog3d,"a_nrm"); g3_a_uv=glGetAttribLocation(g_prog3d,"a_uv"); g3_a_col=glGetAttribLocation(g_prog3d,"a_col");
     g3_u_mvp=glGetUniformLocation(g_prog3d,"u_mvp"); g3_u_mv=glGetUniformLocation(g_prog3d,"u_mv"); g3_u_tex=glGetUniformLocation(g_prog3d,"u_tex"); g3_u_use_tex=glGetUniformLocation(g_prog3d,"u_use_tex"); g3_u_color=glGetUniformLocation(g_prog3d,"u_color");
     g3_u_lightdir=glGetUniformLocation(g_prog3d,"u_lightdir"); g3_u_lightcol=glGetUniformLocation(g_prog3d,"u_lightcol"); g3_u_ambient=glGetUniformLocation(g_prog3d,"u_ambient"); g3_u_lighting=glGetUniformLocation(g_prog3d,"u_lighting");
@@ -948,8 +968,22 @@ static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
 static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba) { (void)x;(void)y;(void)w;(void)h;(void)rgba; return 0; }
 static uint64_t gles_mem_free(void) { return (uint64_t)128*1024*1024; }
 static void gles_mem_heaps(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic"); }
-static void gles_stats_lines(void (*log)(const char *line)) { if(log) log("prof gles: diagnostic backend"); }
-static void gles_stats_tail(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diag frame=%u", g_frame); }
+static void gles_stats_lines(void (*log)(const char *line)) {
+    char b[320];
+    if (!log) return;
+    /* TASK035: the backend's counters, compact (one line). */
+    snprintf(b, sizeof(b),
+             "prof gles: frames=%u draws=%u (2d=%u 3d=%u) textures=%u (%.1f MiB) buffers=%u (%.1f MiB) shader_err=%u targets=%u made/%u failed",
+             g_frame, g_draw2d_count + g_drawi_count, g_draw2d_count, g_drawi_count,
+             g_tex_count, (double)g_tex_bytes / (1024.0*1024.0),
+             g_buf_count, (double)g_buf_bytes / (1024.0*1024.0),
+             g_shader_errors, g_target_made, g_target_failed);
+    log(b);
+}
+static void gles_stats_tail(char *out, size_t cap) {
+    if(out&&cap) snprintf(out,cap,"gles diag frame=%u draws=%u tex=%u shader_err=%u targets=%u/%u",
+                          g_frame, g_draw2d_count + g_drawi_count, g_tex_count, g_shader_errors, g_target_made, g_target_failed);
+}
 static int gles_gpu_zone(int zone) { (void)zone; return 0; }
 static void gles_gpu_take(GfxGpuTimes *t) { if(t) memset(t,0,sizeof(*t)); }
 static void gles_wet_stats(GfxWetStats *out) { if(out) memset(out,0,sizeof(*out)); }

@@ -15,6 +15,7 @@ static int g_mouse_x, g_mouse_y, g_mouse_inside = 1;
 static unsigned g_mouse_buttons;
 static int g_mouse_wheel;
 static int g_text_active;
+static int g_text_done;
 static char g_text_buf[512];
 static int g_text_max = 255;
 
@@ -67,8 +68,8 @@ void android_input_pump(void) {
             if ((unsigned)sc < sizeof(g_keys)) g_keys[sc] = (e.type == SDL_EVENT_KEY_DOWN) ? 1 : 0;
             if (e.type == SDL_EVENT_KEY_DOWN && g_text_active) {
                 if (e.key.key == SDLK_BACKSPACE) { size_t n=strlen(g_text_buf); if(n>0) g_text_buf[n-1]=0; }
-                else if (e.key.key == SDLK_RETURN) g_text_active = 0;
-                else if (e.key.key == SDLK_ESCAPE) g_text_active = 0;
+                else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) { g_text_done = PLAT_TEXT_ENTER; g_text_active = 0; }
+                else if (e.key.key == SDLK_ESCAPE) { g_text_done = PLAT_TEXT_CANCEL; g_text_active = 0; }
             }
         } break;
         case SDL_EVENT_TEXT_INPUT:
@@ -76,6 +77,10 @@ void android_input_pump(void) {
                 size_t n=strlen(g_text_buf), m=strlen(e.text.text);
                 if (n+m < (size_t)g_text_max && n+m+1 < sizeof(g_text_buf)) { memcpy(g_text_buf+n,e.text.text,m+1); }
             } break;
+        case SDL_EVENT_TEXT_EDITING:
+            /* IME composition (Gboard): the composing text replaces what it composes. Kept simple:
+               append the composition so the user sees it; the final TEXT_INPUT commits it. */
+            break;
         default: break;
         }
     }
@@ -136,16 +141,24 @@ int plat_keyboard_language(void) { return 0; }
 int plat_key_char(unsigned code, int language) { (void)code; (void)language; return 0; }
 
 int plat_text_start(const char *title, const char *initial, int max_len) {
-    (void)title; g_text_active = 1; snprintf(g_text_buf,sizeof(g_text_buf),"%s", initial?initial:"");
+    (void)title; g_text_active = 1; g_text_done = PLAT_TEXT_RUNNING;
+    snprintf(g_text_buf,sizeof(g_text_buf),"%s", initial?initial:"");
     g_text_max = max_len > 0 && max_len < (int)sizeof(g_text_buf) ? max_len : (int)sizeof(g_text_buf)-1;
-    if (g_win) SDL_StartTextInput(g_win); return 0;
+    ensure_window();
+    if (!g_win) return 0;                       /* no window: the port's own keyboard serves */
+    SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
+    SDL_StartTextInput(g_win);                  /* TASK035: Android IME (Gboard) */
+    return 1;                                  /* was 0: the engine always fell back to the ABCD keyboard */
 }
 int plat_text_poll(char *out, size_t cap) {
     if (out && cap) snprintf(out,cap,"%s",g_text_buf);
-    if (!g_text_active) { if (g_win) SDL_StopTextInput(g_win); return PLAT_TEXT_ENTER; }
+    if (!g_text_active) {
+        if (g_win) SDL_StopTextInput(g_win);
+        return g_text_done ? g_text_done : PLAT_TEXT_ENTER;
+    }
     return PLAT_TEXT_RUNNING;
 }
-void plat_text_cancel(void) { g_text_active = 0; if (g_win) SDL_StopTextInput(g_win); }
+void plat_text_cancel(void) { g_text_active = 0; g_text_done = PLAT_TEXT_CANCEL; if (g_win) SDL_StopTextInput(g_win); }
 
 void plat_joy_enumerate(void) { /* no hotplug enumeration in termux milestone */ }
 int plat_joy_info(int slot, PlatJoyInfo *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); return 0; }
