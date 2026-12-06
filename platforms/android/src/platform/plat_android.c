@@ -11,8 +11,6 @@
 #include <unistd.h>
 #include <signal.h>
 #include <fcntl.h>
-#include <dlfcn.h>
-#include <execinfo.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/resource.h>
@@ -65,31 +63,21 @@ static void mf_log_file(const char *line) {
 }
 
 void android_log_line(const char *line) { if (line) mf_log_file(line); }
-/* TASK035: a crash leaves its signal and a symbolized backtrace in the log
-   (the app dies with no other trace on the device). */
+/* TASK035: a crash leaves its signal and the last operation in the log
+   (the app dies with no other trace on the device). The GLES backend keeps
+   g_last_op updated around every draw and target switch. */
+char g_last_op[256] = "startup";
 static void mf_crash_handler(int sig, siginfo_t *si, void *uc) {
     char line[512];
-    void *frames[48];
-    int n, i, fd;
+    int k, fd;
     (void)uc;
     fd = open(MF_LOG_FILE, O_WRONLY | O_APPEND | O_CREAT, 0644);
     if (fd >= 0) {
-        int k = snprintf(line, sizeof(line), "CRASH: signal %d (%s) addr %p\n", sig,
-                         sig == SIGSEGV ? "SIGSEGV" : sig == SIGABRT ? "SIGABRT" : sig == SIGBUS ? "SIGBUS" :
-                         sig == SIGILL ? "SIGILL" : sig == SIGFPE ? "SIGFPE" : "other", si ? si->si_addr : 0);
+        k = snprintf(line, sizeof(line), "CRASH: signal %d (%s) addr %p last: %s\n", sig,
+                     sig == SIGSEGV ? "SIGSEGV" : sig == SIGABRT ? "SIGABRT" : sig == SIGBUS ? "SIGBUS" :
+                     sig == SIGILL ? "SIGILL" : sig == SIGFPE ? "SIGFPE" : "other", si ? si->si_addr : 0,
+                     g_last_op);
         if (k > 0) { ssize_t r = write(fd, line, (size_t)k); (void)r; }
-        n = backtrace(frames, 48);
-        for (i = 0; i < n; i++) {
-            Dl_info info;
-            if (dladdr(frames[i], &info) && info.dli_fbase) {
-                unsigned long off = (unsigned long)((char*)frames[i] - (char*)info.dli_fbase);
-                k = snprintf(line, sizeof(line), "  #%02d %s+0x%lx\n", i,
-                             info.dli_fname ? strrchr(info.dli_fname, '/') ? strrchr(info.dli_fname, '/') + 1 : info.dli_fname : "?", off);
-            } else {
-                k = snprintf(line, sizeof(line), "  #%02d %p\n", i, frames[i]);
-            }
-            if (k > 0) { ssize_t r = write(fd, line, (size_t)k); (void)r; }
-        }
         fsync(fd);
         close(fd);
     }

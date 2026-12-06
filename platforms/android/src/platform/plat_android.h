@@ -8,6 +8,8 @@
 
 void android_log(const char *fmt, ...);
 void android_log_line(const char *line);
+/* the last GL/platform operation, written by the crash handler */
+extern char g_last_op[256];
 const char *android_game_root(void);
 const char *android_run_root(void);
 const char *android_port_dir(void);

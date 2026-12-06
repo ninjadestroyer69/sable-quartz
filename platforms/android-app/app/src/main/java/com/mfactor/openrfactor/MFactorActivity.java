@@ -250,9 +250,9 @@ public class MFactorActivity extends SDLActivity {
         String mods = modsLine(path);
         String gfx = graphicsLine();
         showCard("MFactor",
-                (restartNeeded ? "Game data folder set." : "Ready to play.") + "\n\n" + mods + "\n" + gfx,
+                (restartNeeded ? "Game data folder set - START restarts MFactor to load it." : "Ready to play.") + "\n\n" + mods + "\n" + gfx,
                 path, null,
-                "START", () -> { if (pendingRestart) restartApp(); },
+                restartNeeded ? "OK \u00b7 START (restart)" : "START", () -> { if (pendingRestart) restartApp(); },
                 "Change folder", this::requestGameDataFolder,
                 "Cancel", null);
     }

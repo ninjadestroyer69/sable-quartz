@@ -371,6 +371,7 @@ static void gles_target_bind(const GlTarget *t) {
     static int last_w = -1, last_h = -1;
     if(!g_inited) return;
     if (t && t->fbo) {
+        snprintf(g_last_op, sizeof(g_last_op), "target bind fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h);
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)t->fbo);
         glViewport(0, 0, t->w, t->h);
         if (t->w != last_w || t->h != last_h) { last_w = t->w; last_h = t->h;
@@ -1284,6 +1285,9 @@ static void gles_draw_indexed(int first, int count) {
         bind_basic_arrays_for_draw(0);
     }
     GBuf *ib = gbuf_slot(g_bind_ibo);
+    snprintf(g_last_op, sizeof(g_last_op), "draw prog=%u count=%d stride=%d ibo=%s tex0=%u",
+             g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, count, g_prog_layout.stride,
+             (ib && ib->gl) ? "gl" : "client", g_maps_n > 0 ? g_maps_tex[0] : 0u);
     if(ib && ib->gl){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
@@ -1310,6 +1314,7 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
         bind_basic_arrays_for_draw(0);
     }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    snprintf(g_last_op, sizeof(g_last_op), "drawc prog=%u count=%d stride=%d", g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, count, g_prog_layout.stride);
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx);
     if (g_prog_draws < 20) {
         float mvp[16];
