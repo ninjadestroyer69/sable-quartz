@@ -1,18 +1,23 @@
 package com.mfactor.openrfactor;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
-import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -21,6 +26,8 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -35,8 +42,8 @@ import java.util.List;
  * MFactor - Android launcher activity.
  * Powered by the Open-rFactor engine (independent project).
  *
- * TASK035: game data folder picker (SAF), validation, persistence,
- * change/forget, plus the native engine path hand-off.
+ * Game data folder picker (SAF), validation, persistence, change/forget,
+ * native engine path hand-off, and text-input overlay for Gboard.
  */
 public class MFactorActivity extends SDLActivity {
     private static final String TAG = "MFactor";
@@ -46,24 +53,32 @@ public class MFactorActivity extends SDLActivity {
     private static final String GAME_ROOT_FILE = "game_root_path";
     private static final String DEFAULT_ROOT = "/storage/emulated/0/Download/rFactor";
 
-    // TASK036: native-driven text input overlay (a real EditText so Gboard always attaches).
+    /* colours */
+    private static final int C_CARD = 0xF2181820;
+    private static final int C_STROKE = 0x33FFFFFF;
+    private static final int C_TITLE = 0xFFFFFFFF;
+    private static final int C_TEXT = 0xFFB4B4C0;
+    private static final int C_PATH = 0xFF9FD4FF;
+    private static final int C_ERR = 0xFFFF6B6B;
+    private static final int C_ACCENT = 0xFFE8611C;
+    private static final int C_DARK = 0xFF0E0E12;
+
+    private FrameLayout cardLayer;   // scrim + card
+    private boolean pendingRestart;  // the folder changed: START must restart the app
     private EditText overlayEdit;
-    private volatile int overlayState;   // 0 idle, 1 active, 2 done (enter), 3 cancelled
+    private volatile int overlayState;
     private volatile String overlayText;
-    private AlertDialog currentDialog;
+
+    // ------------------------------------------------------------------ lifecycle
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        Log.i(TAG, "MFactor onCreate (powered by Open-rFactor engine)");
         super.onCreate(savedInstanceState);
 
-        // The native engine needs POSIX access to the user's rFactor folder.
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
             try {
-                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivityForResult(i, REQ_ALL_FILES_ACCESS);
-                Log.i(TAG, "Requested All files access (MANAGE_EXTERNAL_STORAGE)");
+                startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())), REQ_ALL_FILES_ACCESS);
             } catch (Exception e) {
                 Log.e(TAG, "Failed to open All files access settings", e);
             }
@@ -73,96 +88,253 @@ public class MFactorActivity extends SDLActivity {
         if (saved != null && validateGameRoot(saved).isValid()) {
             writeGameRootForNative(saved);
             Log.i(TAG, "Restored game root: " + saved);
+            final String s0 = saved;
+            getWindow().getDecorView().post(() -> showReadyCard(s0, false));
         } else {
             if (saved != null) Log.w(TAG, "Saved game root is no longer valid: " + saved);
-            final String msg = saved == null ? "No rFactor game data folder is configured."
-                    : "The previously selected folder is missing or incomplete:\n" + saved;
-            getWindow().getDecorView().post(() -> showPickFolderDialog(msg));
+            final String msg = saved == null ? null : "The previously selected folder is missing or incomplete.";
+            getWindow().getDecorView().post(() -> showPickerCard(msg, true));
         }
 
-        getWindow().getDecorView().post(this::addSettingsButton);
+        getWindow().getDecorView().post(this::addChips);
     }
 
-    // ---------------------------------------------------------------- picker UI
+    // ------------------------------------------------------------------ modern card
 
-    private void showPickFolderDialog(String message) {
+    private int dp(int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) g.setStroke(dp(1), strokeColor);
+        return g;
+    }
+
+    private TextView button(String label, int bg, int fg, int stroke) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextColor(fg);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        b.setBackground(rounded(bg, 12, stroke));
+        return b;
+    }
+
+    private void dismissCard() {
+        if (cardLayer != null) {
+            try { ((FrameLayout) getWindow().getDecorView()).removeView(cardLayer); } catch (Exception ignored) {}
+            cardLayer = null;
+        }
+    }
+
+    /** The modern dark card over the game: pick / manage / invalid. */
+    private void showCard(String title, String message, String path, String error,
+                          String primary, Runnable onPrimary,
+                          String secondary, Runnable onSecondary,
+                          String tertiary, Runnable onTertiary) {
         try {
-            showDialog(new AlertDialog.Builder(this)
-                    .setTitle("MFactor game data")
-                    .setMessage(message + "\n\nSelect the folder of your original rFactor installation (it contains GameData and UIData).")
-                    .setPositiveButton("Select Game Data Folder", (d, w) -> requestGameDataFolder())
-                    .setNeutralButton("Use Download/rFactor", (d, w) -> {
-                        Validation v = validateGameRoot(DEFAULT_ROOT);
-                        if (v.isValid()) saveAndUse(DEFAULT_ROOT);
-                        else toast("Not valid: " + DEFAULT_ROOT + "\n" + v.describe());
-                    })
-                    .setNegativeButton("Quit", (d, w) -> finish())
-                    .create());
+            dismissCard();
+            FrameLayout root = (FrameLayout) getWindow().getDecorView();
+            cardLayer = new FrameLayout(this);
+            cardLayer.setBackgroundColor(0xC0000000);
+            cardLayer.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            cardLayer.setFocusable(false);
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(rounded(C_CARD, 22, C_STROKE));
+            int pad = dp(22);
+            card.setPadding(pad, pad, pad, dp(14));
+
+            TextView t = new TextView(this);
+            t.setText(title);
+            t.setTextColor(C_TITLE);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(t);
+
+            if (message != null) {
+                TextView m = new TextView(this);
+                m.setText(message);
+                m.setTextColor(C_TEXT);
+                m.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                m.setPadding(0, dp(6), 0, 0);
+                card.addView(m);
+            }
+
+            if (path != null) {
+                TextView chip = new TextView(this);
+                chip.setText(path);
+                chip.setTextColor(C_PATH);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                chip.setTypeface(Typeface.MONOSPACE);
+                chip.setPadding(dp(12), dp(8), dp(12), dp(8));
+                chip.setBackground(rounded(0x66101018, 10, 0x22FFFFFF));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = dp(12);
+                chip.setLayoutParams(lp);
+                card.addView(chip);
+            }
+
+            if (error != null) {
+                TextView e = new TextView(this);
+                e.setText(error);
+                e.setTextColor(C_ERR);
+                e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                e.setPadding(0, dp(10), 0, 0);
+                card.addView(e);
+            }
+
+            LinearLayout buttons = new LinearLayout(this);
+            buttons.setOrientation(LinearLayout.VERTICAL);
+            buttons.setPadding(0, dp(16), 0, 0);
+            card.addView(buttons);
+
+            if (primary != null) {
+                TextView b = button(primary, C_ACCENT, Color.WHITE, 0);
+                b.setOnClickListener(v -> { dismissCard(); if (onPrimary != null) onPrimary.run(); });
+                buttons.addView(b, rowLp());
+            }
+            if (secondary != null) {
+                TextView b = button(secondary, 0x22FFFFFF, Color.WHITE, 0x44FFFFFF);
+                b.setOnClickListener(v -> { dismissCard(); if (onSecondary != null) onSecondary.run(); });
+                buttons.addView(b, rowLp());
+            }
+            if (tertiary != null) {
+                TextView b = button(tertiary, Color.TRANSPARENT, C_TEXT, 0);
+                b.setOnClickListener(v -> { dismissCard(); if (onTertiary != null) onTertiary.run(); });
+                buttons.addView(b, rowLp());
+            }
+
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(360), FrameLayout.LayoutParams.WRAP_CONTENT);
+            clp.gravity = Gravity.CENTER;
+            cardLayer.addView(card, clp);
+            root.addView(cardLayer);
         } catch (Exception e) {
-            Log.e(TAG, "Dialog failed", e);
+            Log.e(TAG, "Card failed", e);
         }
     }
 
-    /** Small settings affordance over the game surface: change / forget the folder. */
-    private void addSettingsButton() {
+    private LinearLayout.LayoutParams rowLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        return lp;
+    }
+
+    private void showPickerCard(String note, boolean canQuit) {
+        showCard("MFactor",
+                note != null ? note : "Choose the folder of your original rFactor installation (it contains GameData and UIData).",
+                loadSavedRoot() != null ? loadSavedRoot() : "default: " + DEFAULT_ROOT,
+                null,
+                "Browse folders", this::requestGameDataFolder,
+                "Use Download/rFactor", () -> {
+                    Validation v = validateGameRoot(DEFAULT_ROOT);
+                    if (v.isValid()) saveAndUse(DEFAULT_ROOT);
+                    else showCard("MFactor", "That folder is not a valid rFactor installation.", DEFAULT_ROOT, v.describe(),
+                            "Browse folders", this::requestGameDataFolder, null, null, "Cancel", null);
+                },
+                canQuit ? "Quit" : "Cancel", canQuit ? this::finish : null);
+    }
+
+    /** Folder accepted: START (restarts if the root changed), Change, or Mods/graphics info. */
+    private void showReadyCard(String path, boolean restartNeeded) {
+        pendingRestart = restartNeeded;
+        String mods = modsLine(path);
+        String gfx = graphicsLine();
+        showCard("MFactor",
+                (restartNeeded ? "Game data folder set." : "Ready to play.") + "\n\n" + mods + "\n" + gfx,
+                path, null,
+                "START", () -> { if (pendingRestart) restartApp(); },
+                "Change folder", this::requestGameDataFolder,
+                "Cancel", null);
+    }
+
+    private String modsLine(String root) {
+        File mods = new File(root, "Mods");
+        int n = 0;
+        if (mods.isDirectory()) {
+            String[] l = mods.list();
+            if (l != null) n = l.length;
+        }
+        return "Mods: " + mods.getPath() + (mods.isDirectory() ? "  (" + n + " items)" : "  (no Mods folder)");
+    }
+
+    private String graphicsLine() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        return "Graphics: OpenGL ES 2.0  \u00b7  " + dm.widthPixels + "\u00d7" + dm.heightPixels + "  \u00b7  landscape";
+    }
+
+    private void showManageCard() {
+        String cur = loadSavedRoot();
+        Validation v = cur != null ? validateGameRoot(cur) : null;
+        showCard("Game data",
+                cur == null ? "No folder selected - the engine uses its default." : (v.isValid() ? "Valid rFactor installation." : "The selected folder is not valid."),
+                cur != null ? cur : DEFAULT_ROOT,
+                (v != null && !v.isValid()) ? v.describe() : null,
+                "Change folder", this::requestGameDataFolder,
+                "Forget", () -> {
+                    forgetRoot();
+                    toast("Folder forgotten");
+                },
+                "Cancel", null);
+    }
+
+    // ------------------------------------------------------------------ chips
+
+    private void addChips() {
         try {
             FrameLayout root = (FrameLayout) getWindow().getDecorView();
-            TextView b = new TextView(this);
-            b.setText("\u2699"); // gear
-            b.setTextColor(Color.argb(180, 255, 255, 255));
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-            b.setPadding(24, 8, 24, 24);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            lp.gravity = Gravity.TOP | Gravity.END;
-            b.setLayoutParams(lp);
-            b.setFocusable(false);
-            b.setOnClickListener(v -> showManageDialog());
-            root.addView(b);
-
-            /* TASK035: capture the current screen to Download/ (the backend reads the request file). */
-            TextView shot = new TextView(this);
-            shot.setText("SHOT");
-            shot.setTextColor(Color.argb(180, 255, 255, 255));
-            shot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            shot.setPadding(24, 8, 24, 24);
-            FrameLayout.LayoutParams lp2 = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            lp2.gravity = Gravity.TOP | Gravity.START;
-            shot.setLayoutParams(lp2);
-            shot.setFocusable(false);
+            TextView set = chip("\u2699");
+            set.setOnClickListener(v -> showManageCard());
+            TextView shot = chip("\u25C9");
             shot.setOnClickListener(v -> {
                 try {
                     File req = new File(getFilesDir(), ".openrfactor/shot_request");
                     req.getParentFile().mkdirs();
                     new FileOutputStream(req).close();
-                    toast("Screenshot requested - saved to Download/MFactor-shot-*.tga");
+                    toast("Screenshot -> Download/MFactor-shot-*.tga");
                 } catch (Exception e) {
                     Log.e(TAG, "screenshot request failed", e);
                 }
             });
-            root.addView(shot);
+            FrameLayout.LayoutParams a = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            a.gravity = Gravity.TOP | Gravity.END;
+            a.topMargin = dp(6);
+            a.rightMargin = dp(10);
+            root.addView(set, a);
+            FrameLayout.LayoutParams b = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            b.gravity = Gravity.TOP | Gravity.START;
+            b.topMargin = dp(6);
+            b.leftMargin = dp(10);
+            root.addView(shot, b);
         } catch (Exception e) {
-            Log.w(TAG, "Could not add settings button", e);
+            Log.w(TAG, "Could not add chips", e);
         }
     }
 
-    private void showManageDialog() {
-        String cur = loadSavedRoot();
-        AlertDialog.Builder d = new AlertDialog.Builder(this)
-                .setTitle("Game data folder")
-                .setMessage(cur == null ? "No folder selected (engine default: " + DEFAULT_ROOT + ")"
-                        : cur + (validateGameRoot(cur).isValid() ? "  (valid)" : "  (INVALID)"))
-                .setPositiveButton("Change", (x, w) -> requestGameDataFolder())
-                .setNeutralButton("Forget", (x, w) -> {
-                    forgetRoot();
-                    toast("Game data folder forgotten; the engine default is used");
-                })
-                .setNegativeButton("Cancel", null);
-        showDialog(d.create());
+    private TextView chip(String label) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextColor(0xB0FFFFFF);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(14), dp(6), dp(14), dp(8));
+        b.setBackground(rounded(0x66000000, 16, 0x22FFFFFF));
+        b.setFocusable(false);
+        return b;
     }
 
-    // ---------------------------------------------------------------- SAF picker
+    // ------------------------------------------------------------------ SAF picker
 
     public void requestGameDataFolder() {
         try {
@@ -176,20 +348,17 @@ public class MFactorActivity extends SDLActivity {
         }
     }
 
-    /** Convert a SAF tree URI for external storage into a real POSIX path. */
     private static String treeUriToPath(Uri treeUri) {
         if (treeUri == null || !"content".equals(treeUri.getScheme())) return null;
         if (!"com.android.externalstorage.documents".equals(treeUri.getAuthority())) return null;
         try {
-            String docId = DocumentsContract.getTreeDocumentId(treeUri); // e.g. "primary:Download/rFactor"
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
             String[] parts = docId.split(":");
             String volume = parts[0];
             String rel = parts.length > 1 ? parts[1] : "";
-            String base;
-            if ("primary".equalsIgnoreCase(volume) || volume.isEmpty())
-                base = Environment.getExternalStorageDirectory().getAbsolutePath();
-            else
-                base = "/storage/" + volume;
+            String base = ("primary".equalsIgnoreCase(volume) || volume.isEmpty())
+                    ? Environment.getExternalStorageDirectory().getAbsolutePath()
+                    : "/storage/" + volume;
             String path = rel.isEmpty() ? base : base + "/" + rel;
             Log.i(TAG, "SAF tree URI " + treeUri + " -> " + path);
             return path;
@@ -202,7 +371,6 @@ public class MFactorActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        /* TASK036: give focus back to the game surface after any external activity. */
         getWindow().getDecorView().post(() -> getWindow().getDecorView().requestFocus());
 
         if (requestCode == REQ_ALL_FILES_ACCESS) {
@@ -217,31 +385,27 @@ public class MFactorActivity extends SDLActivity {
             final int takeFlags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
             try {
                 getContentResolver().takePersistableUriPermission(uri, takeFlags);
-                Log.i(TAG, "Persisted SAF permission for " + uri);
             } catch (Exception e) {
                 Log.w(TAG, "Persistable URI permission not granted", e);
             }
             String path = treeUriToPath(uri);
             if (path == null) {
-                toast("This folder provider is not supported.\nChoose a folder on internal storage.");
+                showCard("MFactor", "This folder provider is not supported.", uri.toString(),
+                        "Choose a folder on internal storage.", "Browse folders", this::requestGameDataFolder, null, null, "Cancel", null);
                 return;
             }
             Validation v = validateGameRoot(path);
             if (v.isValid()) {
                 saveAndUse(path);
             } else {
-                showDialog(new AlertDialog.Builder(this)
-                        .setTitle("Invalid game data folder")
-                        .setMessage(path + "\n\n" + v.describe()
-                                + "\n\nSelect another folder.")
-                        .setPositiveButton("Select another", (d, w) -> requestGameDataFolder())
-                        .setNegativeButton("Cancel", null)
-                        .create());
+                final String p = path;
+                showCard("Invalid game data folder", "Select another folder.", p, v.describe(),
+                        "Select another", this::requestGameDataFolder, null, null, "Cancel", null);
             }
         }
     }
 
-    // ---------------------------------------------------------------- validation
+    // ------------------------------------------------------------------ validation
 
     static class Validation {
         final List<String> missing = new ArrayList<>();
@@ -253,25 +417,23 @@ public class MFactorActivity extends SDLActivity {
         String describe() {
             StringBuilder b = new StringBuilder();
             if (!missing.isEmpty()) {
-                b.append("Missing required: ");
+                b.append("Missing: ");
                 for (int i = 0; i < missing.size(); i++) { if (i > 0) b.append(", "); b.append(missing.get(i)); }
             }
             if (!optionalMissing.isEmpty()) {
                 if (b.length() > 0) b.append("\n");
-                b.append("Missing optional: ");
+                b.append("Optional missing: ");
                 for (int i = 0; i < optionalMissing.size(); i++) { if (i > 0) b.append(", "); b.append(optionalMissing.get(i)); }
             }
-            if (valid) b.insert(0, "Valid rFactor game data folder.\n");
             return b.toString();
         }
     }
 
-    /** Required: GameData and UIData. Recommended: GameData/Locations, GameData/Vehicles, UserData, rFm. */
     private Validation validateGameRoot(String path) {
         Validation v = new Validation();
         if (path == null || path.isEmpty()) { v.missing.add("path"); return v; }
         File root = new File(path);
-        if (!root.isDirectory()) { v.missing.add("folder itself (" + path + ")"); return v; }
+        if (!root.isDirectory()) { v.missing.add("folder itself"); return v; }
         if (!root.canRead()) { v.missing.add("folder is not readable (storage permission?)"); return v; }
 
         check(v, root, "GameData", true);
@@ -281,7 +443,6 @@ public class MFactorActivity extends SDLActivity {
         check(v, root, "UserData", false);
         check(v, root, "rFm", false);
 
-        // UIData/UI.OSC is the menu the engine loads (case-insensitive on the game's own listing).
         File ui = new File(root, "UIData");
         if (ui.isDirectory()) {
             String[] names = ui.list();
@@ -299,7 +460,7 @@ public class MFactorActivity extends SDLActivity {
         if (required) v.missing.add(name); else v.optionalMissing.add(name);
     }
 
-    // ---------------------------------------------------------------- persistence
+    // ------------------------------------------------------------------ persistence
 
     private String loadSavedRoot() {
         SharedPreferences p = getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE);
@@ -307,52 +468,26 @@ public class MFactorActivity extends SDLActivity {
     }
 
     private void saveAndUse(String path) {
-        SharedPreferences.Editor e = getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE).edit();
-        e.putString("selected_root", path);
-        e.apply();
+        getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE).edit().putString("selected_root", path).apply();
         writeGameRootForNative(path);
-        toast("Game data folder set:\n" + path + "\nRestarting MFactor...");
-        restartApp();
-    }
-
-    /** Restart the whole app so the native engine re-reads the game root. */
-    private void restartApp() {
-        try {
-            Intent intent = new Intent(getApplicationContext(), MFactorActivity.class);
-            int id = 123456;
-            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
-                    getApplicationContext(), id, intent,
-                    android.app.PendingIntent.FLAG_CANCEL_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
-            android.app.AlarmManager am = (android.app.AlarmManager) getApplicationContext().getSystemService(ALARM_SERVICE);
-            if (am != null) am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 300, pi);
-        } catch (Exception e) {
-            Log.e(TAG, "restartApp failed", e);
-        }
-        // Give the alarm a moment, then end this process (the engine reads the root only at startup).
-        new android.os.Handler(getMainLooper()).postDelayed(() -> {
-            finishAffinity();
-            Runtime.getRuntime().exit(0);
-        }, 200);
+        showReadyCard(path, true);
     }
 
     private void forgetRoot() {
         getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE).edit().remove("selected_root").apply();
         try {
-            File f = new File(getFilesDir(), GAME_ROOT_FILE);
-            new FileOutputStream(f).close(); // empty file: native falls back to the default
+            new FileOutputStream(new File(getFilesDir(), GAME_ROOT_FILE)).close();
         } catch (Exception e) {
             Log.w(TAG, "Forget: could not clear native file", e);
         }
         try {
             for (UriPermission p : getContentResolver().getPersistedUriPermissions())
-                getContentResolver().releasePersistableUriPermission(p.getUri(),
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContentResolver().releasePersistableUriPermission(p.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Exception e) {
             Log.w(TAG, "Forget: could not release SAF permissions", e);
         }
     }
 
-    /** Native engine reads this file (plat_android.c android_paths_init). */
     private void writeGameRootForNative(String path) {
         try {
             File f = new File(getFilesDir(), GAME_ROOT_FILE);
@@ -365,23 +500,28 @@ public class MFactorActivity extends SDLActivity {
         }
     }
 
-    private void toast(String s) {
-        try { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
-    }
-
-    private void showDialog(AlertDialog d) {
+    private void restartApp() {
         try {
-            if (currentDialog != null && currentDialog.isShowing()) currentDialog.dismiss();
-            currentDialog = d;
-            d.show();
+            Intent intent = new Intent(getApplicationContext(), MFactorActivity.class);
+            PendingIntent pi = PendingIntent.getActivity(getApplicationContext(), 123456, intent,
+                    PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            AlarmManager am = (AlarmManager) getApplicationContext().getSystemService(Context.ALARM_SERVICE);
+            if (am != null) am.set(AlarmManager.RTC, System.currentTimeMillis() + 300, pi);
         } catch (Exception e) {
-            Log.e(TAG, "Dialog failed", e);
+            Log.e(TAG, "restartApp failed", e);
         }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            finishAffinity();
+            Runtime.getRuntime().exit(0);
+        }, 200);
     }
 
-    // ------------------------------------------------- text input overlay (Gboard)
+    private void toast(String s) {
+        try { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); } catch (Exception ignored) {}
+    }
 
-    /** Called from the native engine (JNI) when a text box takes the keyboard. */
+    // ------------------------------------------------------------------ text input overlay (Gboard)
+
     public void showTextInputOverlay(final String initial, final int maxLen) {
         runOnUiThread(() -> {
             try {
@@ -391,23 +531,19 @@ public class MFactorActivity extends SDLActivity {
                 overlayEdit = new EditText(this);
                 overlayEdit.setText(overlayText);
                 overlayEdit.setSelection(overlayEdit.getText().length());
-                overlayEdit.setInputType(InputType.TYPE_CLASS_TEXT);
+                overlayEdit.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
                 overlayEdit.setSingleLine(true);
                 overlayEdit.setImeOptions(EditorInfo.IME_ACTION_DONE);
-                overlayEdit.setHint("Type here, then press Done");
+                overlayEdit.setHint("Type here, then Done");
                 overlayEdit.setTextColor(Color.BLACK);
                 overlayEdit.setBackgroundColor(Color.WHITE);
-                overlayEdit.setPadding(24, 16, 24, 16);
+                overlayEdit.setPadding(dp(16), dp(10), dp(16), dp(10));
                 overlayEdit.setOnEditorActionListener((v, actionId, ev) -> { finishOverlay(true); return true; });
                 overlayEdit.setOnKeyListener((v, keyCode, ev) -> {
-                    if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) {
-                        finishOverlay(false);
-                        return true;
-                    }
+                    if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) { finishOverlay(false); return true; }
                     return false;
                 });
                 FrameLayout root = (FrameLayout) getWindow().getDecorView();
-                /* TASK035/036: at the TOP - the soft keyboard covers the bottom of the screen. */
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
                 lp.gravity = Gravity.TOP;
@@ -415,7 +551,6 @@ public class MFactorActivity extends SDLActivity {
                 overlayEdit.requestFocus();
                 InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
                 if (imm != null) imm.showSoftInput(overlayEdit, InputMethodManager.SHOW_IMPLICIT);
-                Log.i(TAG, "text overlay shown (max " + maxLen + ")");
             } catch (Exception e) {
                 Log.e(TAG, "text overlay failed", e);
                 overlayState = 3;
@@ -436,27 +571,23 @@ public class MFactorActivity extends SDLActivity {
                 Log.w(TAG, "text overlay cleanup", e);
             }
             overlayEdit = null;
-            Log.i(TAG, "text overlay finished: " + (enter ? "enter" : "cancel"));
         });
     }
 
-    /** Native poll: 0 idle, 1 active, 2 done (enter), 3 cancelled. */
     public int textInputOverlayState() { return overlayState; }
 
-    /** Native takes the text once after state 2/3; resets to idle. */
     public String textInputOverlayText() {
         String t = overlayText;
         if (overlayState == 2 || overlayState == 3) overlayState = 0;
         return t == null ? "" : t;
     }
 
-    /** Native cancel (Escape / menu closed). */
     public void cancelTextInputOverlay() {
         if (overlayEdit != null) finishOverlay(false);
         else overlayState = 3;
     }
 
-    // ---------------------------------------------------------------- SDL wiring
+    // ------------------------------------------------------------------ SDL wiring
 
     @Override
     protected String[] getLibraries() { return new String[] { "SDL3", "Open-rFactor" }; }
