@@ -1404,10 +1404,11 @@ static void gles_draw_indexed(int first, int count) {
     if(!g_prog3d) { if(!make_prog3d()) return; }
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
         int sky = g_prog_cur->is_sky;
-        if (sky) { glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); }
+        /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
+        if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
-        if (sky) { glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); }
+        if (sky) glDepthMask(GL_TRUE);
         if (g_prog_draws < 20) {
             float mvp[16];
             g_prog_draws++;
