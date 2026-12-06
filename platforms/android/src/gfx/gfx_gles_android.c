@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdarg.h>
 
 #define MF_GL_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MFactorGL", __VA_ARGS__)
 #define MF_GL_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "MFactorGL", __VA_ARGS__)
@@ -58,7 +59,6 @@ static GLint g_u_mvp = -1;
 static GfxLayout g_prog_layout;
 static int g_prog_layout_ok = 0;
 static int g_prog_active = 0;
-static unsigned g_prog_tex = 0;
 static unsigned g_prog_draws = 0;
 
 /* TASK035: compact diagnostics counters (no per-frame log spam). */
@@ -615,30 +615,323 @@ static void gles_basic_lighting(int on){ g_basic_lighting = on?1:0; }
 static void gles_basic_modelview(const float mv[16]){ if(mv) mat_copy(g_mv,mv); }
 
 /* GfxProg is opaque to engine; local stub type */
-struct GfxProg { int dummy; };
-static GfxProg g_prog_stub = {1};
-/* TASK034: the program path of the 3D scene. The engine drives vertices through
-   prog_use/prog_arrays/prog_frame/prog_modelview/prog_maps and then draw_indexed.
-   The layout (stride, offsets, present arrays) and the texture of the last
-   prog_maps call are kept so draw_indexed can bind real attribute pointers.
-   (state: g_prog_layout / g_prog_active / g_prog_tex declared at the top) */
-static GfxProg *gles_prog_make(const GfxProgDesc *d, const char *what) { (void)d; (void)what; return &g_prog_stub; }
+/* ================= TASK037: the engine's per-material programs =================
+   The engine gives a GfxProgDesc and the shared CG text (game/shaders.c); this
+   backend makes one GLSL ES 1.00 program of it and binds the engine's
+   attributes, maps and parameters. The interface contract is documented in
+   game/gfx.h beside GfxProgNeeds, shader_vertex_body and shader_pixel_body. */
+
+typedef struct SB { char *p; size_t n, cap; } SB;
+static void sb_add(SB *b, const char *fmt, ...) {
+    va_list ap; int k;
+    if (b->n + 1 >= b->cap) return;
+    va_start(ap, fmt);
+    k = vsnprintf(b->p + b->n, b->cap - b->n, fmt, ap);
+    va_end(ap);
+    if (k > 0) b->n += ((size_t)k < b->cap - b->n) ? (size_t)k : (b->cap - b->n - 1);
+}
+
+/* CG names the shared text uses, mapped by the GLSL ES preprocessor. */
+static void sb_cg_defs(SB *b) {
+    sb_add(b, "#define float2 vec2\n#define float3 vec3\n#define float4 vec4\n"
+              "#define saturate(x) clamp(x, 0.0, 1.0)\n#define lerp(a,b,t) mix(a,b,t)\n"
+              "#define rsqrt(x) inversesqrt(x)\n");
+}
+
+struct GfxProg {
+    GLuint prog;
+    GLint uMVP, uMV, uModel;
+    GLint uMap[RS_COUNT];
+    GLint uAmb, uDif, uSun, uSpc, uKk, uKz, uTint;
+    GLint uFog, uFogM, uFogColor;
+    GLint uOn, uOp[GFX_OMNI_MAX], uOc[GFX_OMNI_MAX];
+    GLint uAtFunc, uAtRef;
+    GLint uBone;
+    GLint uW0, uW1, uW2;
+    int n_maps;
+};
+static GfxProg g_prog_stub; /* for a mod's shader: no GL program, the basic path draws */
+/* The last per-material values, set as uniforms at the draw. */
+static GfxMatParams g_mat;
+static GfxFrameParams g_frame_par;
+static unsigned g_maps_tex[RS_COUNT];
+static int g_maps_unit[RS_COUNT];
+static int g_maps_n;
+static GfxProg *g_prog_cur;
+
+
+/* Which uv set each map reads, for the sampler declarations. */
+static GLuint prog_compile(const char *vs_src, const char *fs_src, const char *what) {
+    GLuint v = compile_shader(GL_VERTEX_SHADER, vs_src);
+    GLuint f = compile_shader(GL_FRAGMENT_SHADER, fs_src);
+    GLuint prog = 0;
+    GLint ok = 0;
+    if (!v || !f) { if (v) glDeleteShader(v); if (f) glDeleteShader(f); return 0; }
+    prog = glCreateProgram();
+    glAttachShader(prog, v);
+    glAttachShader(prog, f);
+    glBindAttribLocation(prog, 0, "aPos");
+    glBindAttribLocation(prog, 1, "aNrm");
+    glBindAttribLocation(prog, 2, "aCol");
+    glBindAttribLocation(prog, 3, "aUV0");
+    glBindAttribLocation(prog, 4, "aUV1");
+    glBindAttribLocation(prog, 5, "aUV2");
+    glBindAttribLocation(prog, 6, "aUV3");
+    glBindAttribLocation(prog, 7, "aTan");
+    glBindAttribLocation(prog, 8, "aBin");
+    glLinkProgram(prog);
+    glDeleteShader(v); glDeleteShader(f);
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024]; GLsizei n = 0;
+        glGetProgramInfoLog(prog, sizeof(log), &n, log);
+        MF_GL_LOGE("prog link failed (%s): %s", what ? what : "", log);
+        g_shader_errors++;
+        glDeleteProgram(prog);
+        return 0;
+    }
+    return prog;
+}
+
+/* Build one material program from its description. */
+static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
+    SB vsw, fsw;
+    static char vs[16384], fs[24576];
+    char body[8192];
+    GfxProgNeeds nd;
+    GfxProg *p;
+    GLuint prog;
+    int i, n_uv = 1, use5_o = 0, use6_o = 0;
+
+    if (!k || !g_inited) return &g_prog_stub;
+    shader_prog_needs(k, &nd);
+
+    for (i = 0; i < RS_COUNT; i++)
+        if (k->has_tex[i] && k->uv[i] + 1 > n_uv) n_uv = k->uv[i] + 1;
+
+    /* ---------------- vertex shader ---------------- */
+    vsw.p = vs; vsw.n = 0; vsw.cap = sizeof(vs);
+    sb_add(&vsw, "#version 100\n");
+    sb_cg_defs(&vsw);
+    sb_add(&vsw, "attribute vec3 aPos;\n");
+    sb_add(&vsw, "attribute vec3 aNrm;\n");
+    sb_add(&vsw, "attribute vec4 aCol;\n");
+    for (i = 0; i < n_uv; i++) sb_add(&vsw, "attribute vec2 aUV%d;\n", i);
+    if (k->tangents) sb_add(&vsw, "attribute vec3 aTan; attribute vec3 aBin;\n");
+    sb_add(&vsw, "uniform mat4 uMVP; uniform mat4 uMV;\n");
+    sb_add(&vsw, "uniform vec3 vSun; uniform vec4 vAmb; uniform vec3 vDif; uniform vec4 vSpc;\n");
+    sb_add(&vsw, "uniform vec4 vFog; uniform float vFogM;\n");
+    if (k->f.omni) {
+        sb_add(&vsw, "uniform float vOn;\n");
+        for (i = 0; i < GFX_OMNI_MAX; i++)
+            sb_add(&vsw, "uniform vec4 vOp%d; uniform vec4 vOc%d;\n", i, i);
+    }
+    if (k->skin) {
+        sb_add(&vsw, "attribute vec4 aJnt;\nattribute vec4 aWgt;\n");
+        sb_add(&vsw, "uniform vec4 vBone[192];\n#define SKIN_ROW(j) int((j) * 3.0)\n");
+    }
+    sb_add(&vsw, "varying vec4 oCol;\nvarying vec4 oN;\n");
+    if (nd.e) sb_add(&vsw, "varying vec3 oE;\n");
+    { int use5 = nd.tframe || nd.tlight || nd.vh || nd.vs || k->f.spec || k->f.bump;
+      int use6 = nd.tframe || nd.et || nd.vr || k->f.bump;
+      if (use5) sb_add(&vsw, "varying vec3 o5;\n");
+      if (use6) sb_add(&vsw, "varying vec3 o6;\n");
+      use5_o = use5; use6_o = use6; }
+    if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&vsw, "varying vec4 oO;\n");
+    for (i = 0; i < n_uv; i++) sb_add(&vsw, "varying vec2 vUV%d;\n", i);
+
+    sb_add(&vsw, "void main() {\n");
+    if (k->skin) {
+        body[0] = 0;
+        shader_skin_body(body, sizeof(body));
+        sb_add(&vsw, "%s", body);
+        sb_add(&vsw, " vec4 pe = uMV * vec4(sp, 1.0);\n vec3 nr = mat3(uMV) * sn;\n");
+    } else {
+        sb_add(&vsw, " vec4 pe = uMV * vec4(aPos, 1.0);\n vec3 nr = mat3(uMV) * aNrm;\n");
+    }
+    if (k->tangents) sb_add(&vsw, " vec3 tg = mat3(uMV) * aTan;\n vec3 bn = mat3(uMV) * aBin;\n");
+    else sb_add(&vsw, " vec3 tg = vec3(0.0);\n vec3 bn = vec3(0.0);\n");
+    sb_add(&vsw, " vec4 col = aCol;\n");
+    for (i = 0; i < n_uv; i++) sb_add(&vsw, " vUV%d = aUV%d;\n", i, i);
+    sb_add(&vsw, " gl_Position = uMVP * vec4(%s, 1.0);\n", k->skin ? "sp" : "aPos");
+    body[0] = 0;
+    shader_vertex_body(k, body, sizeof(body));
+    sb_add(&vsw, "%s", body);
+    sb_add(&vsw, "}\n");
+
+    /* ---------------- pixel shader ---------------- */
+    fsw.p = fs; fsw.n = 0; fsw.cap = sizeof(fs);
+    sb_add(&fsw, "#version 100\nprecision mediump float;\n");
+    sb_cg_defs(&fsw);
+    sb_add(&fsw, "varying vec4 oCol;\nvarying vec4 oN;\n");
+    if (nd.e) sb_add(&fsw, "varying vec3 oE;\n");
+    if (use5_o) sb_add(&fsw, "varying vec3 o5;\n");
+    if (use6_o) sb_add(&fsw, "varying vec3 o6;\n");
+    if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&fsw, "varying vec4 oO;\n");
+    for (i = 0; i < n_uv; i++) sb_add(&fsw, "varying vec2 vUV%d;\n", i);
+    for (i = 0; i < RS_COUNT; i++)
+        if (k->has_tex[i]) sb_add(&fsw, "uniform sampler2D uMap%d;\n", i);
+    sb_add(&fsw, "uniform vec3 fSun; uniform vec4 fAmb; uniform vec3 fDif; uniform vec4 fSpc;\n");
+    sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
+    sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
+    sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\n");
+    if (k->f.omni) {
+        sb_add(&fsw, "uniform float vOn;\n");
+        for (i = 0; i < GFX_OMNI_MAX; i++)
+            sb_add(&fsw, "uniform vec4 vOp%d; uniform vec4 vOc%d;\n", i, i);
+    }
+    /* the pixel body's names for the varyings */
+    sb_add(&fsw, "#define vCol oCol\n#define vN oN\n");
+    if (nd.e) sb_add(&fsw, "#define vE oE\n");
+    if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&fsw, "#define vO oO\n");
+    /* o5 / o6 carry whichever meaning the vertex body wrote last; each
+       alias is read only by the branch that matches it */
+    if (use6_o) sb_add(&fsw, "#define vR o6\n#define vEt o6\n#define vBn o6\n");
+    if (use5_o) sb_add(&fsw, "#define vS o5\n#define vH o5\n#define vL o5\n#define vT o5\n");
+
+    sb_add(&fsw, "void main() {\n");
+    for (i = 0; i < RS_COUNT; i++) {
+        if (!k->has_tex[i]) continue;
+        sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, i, (int)k->uv[i]);
+    }
+    /* the maps a material has none of: white, a flat bump */
+    for (i = 0; i < RS_COUNT; i++) {
+        if (k->has_tex[i]) continue;
+        sb_add(&fsw, " vec4 t%d = %s;\n", i, i == RS_BUMP ? "vec4(0.5, 0.5, 1.0, 1.0)" : "vec4(1.0)");
+    }
+    sb_add(&fsw, " vec4 E = vec4(0.0);\n");
+    /* defaults for names a form may use but the body does not declare in that combination */
+    { int lit2 = k->f.light == 2;
+      int declares_N = (k->f.bump == 3) || (!k->f.bump && (lit2 || (k->f.cube && !k->f.vcube)));
+      if (!declares_N) sb_add(&fsw, " float3 N = normalize(vN.xyz);\n");
+      if (!(k->f.spec && lit2)) sb_add(&fsw, " float3 S = float3(0.0);\n float4 S4 = float4(0.0);\n"); }
+    body[0] = 0;
+    shader_pixel_body(k, 0, body, sizeof(body));
+    sb_add(&fsw, "%s", body);
+    body[0] = 0;
+    shader_pixel_body(k, 1, body, sizeof(body));
+    sb_add(&fsw, "%s", body);
+    sb_add(&fsw, " o = clamp(o, 0.0, 1.0) * fTint;\n");
+    /* the alpha test (the same 8 modes as the basic shader) */
+    sb_add(&fsw, " if (uATFunc >= 0) { float at_a = o.a;\n"
+                 "  if (uATFunc == 1) { if (at_a >= uATRef) discard; }\n"
+                 "  else if (uATFunc == 2) { if (abs(at_a - uATRef) > 0.001) discard; }\n"
+                 "  else if (uATFunc == 3) { if (at_a > uATRef) discard; }\n"
+                 "  else if (uATFunc == 4) { if (at_a <= uATRef) discard; }\n"
+                 "  else if (uATFunc == 5) { if (abs(at_a - uATRef) <= 0.001) discard; }\n"
+                 "  else if (uATFunc == 6) { if (at_a < uATRef) discard; }\n"
+                 " }\n");
+    sb_add(&fsw, " gl_FragColor = o;\n}\n");
+
+    prog = prog_compile(vs, fs, what);
+    if (!prog) return &g_prog_stub;
+
+    p = (GfxProg *)calloc(1, sizeof(GfxProg));
+    if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
+    p->prog = prog;
+    p->uMVP = glGetUniformLocation(prog, "uMVP");
+    p->uMV = glGetUniformLocation(prog, "uMV");
+    p->uModel = glGetUniformLocation(prog, "uModel");
+    { char nm[16]; for (i = 0; i < RS_COUNT; i++) { snprintf(nm, sizeof(nm), "uMap%d", i); p->uMap[i] = glGetUniformLocation(prog, nm); } }
+    p->uAmb = glGetUniformLocation(prog, "fAmb");
+    p->uDif = glGetUniformLocation(prog, "fDif");
+    p->uSun = glGetUniformLocation(prog, "fSun");
+    p->uSpc = glGetUniformLocation(prog, "fSpc");
+    p->uKk = glGetUniformLocation(prog, "fKk");
+    p->uKz = glGetUniformLocation(prog, "fKz");
+    p->uTint = glGetUniformLocation(prog, "fTint");
+    p->uFog = glGetUniformLocation(prog, "vFog");
+    p->uFogM = glGetUniformLocation(prog, "vFogM");
+    p->uFogColor = -1;
+    p->uOn = glGetUniformLocation(prog, "vOn");
+    { char nm[16]; for (i = 0; i < GFX_OMNI_MAX; i++) {
+        snprintf(nm, sizeof(nm), "vOp%d", i); p->uOp[i] = glGetUniformLocation(prog, nm);
+        snprintf(nm, sizeof(nm), "vOc%d", i); p->uOc[i] = glGetUniformLocation(prog, nm);
+    } }
+    p->uAtFunc = glGetUniformLocation(prog, "uATFunc");
+    p->uAtRef = glGetUniformLocation(prog, "uATRef");
+    p->uBone = glGetUniformLocation(prog, "vBone[0]");
+    p->uW0 = glGetUniformLocation(prog, "fW0");
+    p->uW1 = glGetUniformLocation(prog, "fW1");
+    p->uW2 = glGetUniformLocation(prog, "fW2");
+    p->n_maps = 0;
+    for (i = 0; i < RS_COUNT; i++) if (k->has_tex[i]) p->n_maps++;
+    MF_GL_LOGI("prog made (%s): feat light=%d dx8=%d bump=%d cube=%d skin=%d maps=%d",
+               what ? what : "", k->f.light, k->f.dx8, k->f.bump, k->f.cube, k->skin, p->n_maps);
+    return p;
+}
 static GfxProg *gles_prog_make_mod(const struct HlslShader *s) { (void)s; return &g_prog_stub; }
-static void gles_prog_free(GfxProg *p) { (void)p; }
-static void gles_prog_use(GfxProg *p) { g_prog_active = p ? 1 : 0; }
+static void gles_prog_free(GfxProg *p) {
+    if (!p || p == &g_prog_stub) return;
+    if (p->prog) glDeleteProgram(p->prog);
+    free(p);
+}
+static void gles_prog_use(GfxProg *p) {
+    g_prog_active = (p && p != &g_prog_stub && p->prog) ? 1 : 0;
+    if (g_prog_active) g_prog_cur = p;
+}
+
+static void prog_set_uniforms(GfxProg *p) {
+    float mvp[16];
+    int i;
+    glUseProgram(p->prog);
+    mat_mul(mvp, g_proj, g_mv);
+    glUniformMatrix4fv(p->uMVP, 1, GL_FALSE, mvp);
+    glUniformMatrix4fv(p->uMV, 1, GL_FALSE, g_mv);
+    if (p->uModel >= 0) { float id[16]; mat_identity(id); glUniformMatrix4fv(p->uModel, 1, GL_FALSE, id); }
+    if (p->uAmb >= 0) glUniform4fv(p->uAmb, 1, g_mat.amb);
+    if (p->uDif >= 0) glUniform3fv(p->uDif, 1, g_mat.dif);
+    if (p->uSpc >= 0) glUniform4fv(p->uSpc, 1, g_mat.spc);
+    if (p->uKk >= 0) glUniform1f(p->uKk, g_mat.kk);
+    if (p->uKz >= 0) glUniform1f(p->uKz, g_mat.kz);
+    if (p->uTint >= 0) glUniform4fv(p->uTint, 1, g_mat.tint);
+    if (p->uSun >= 0) {
+        float s[3] = { g_frame_par.sun[0], g_frame_par.sun[1], g_frame_par.sun[2] };
+        float l = sqrtf(s[0]*s[0] + s[1]*s[1] + s[2]*s[2]);
+        if (l > 1e-6f) { s[0] /= l; s[1] /= l; s[2] /= l; } else { s[0] = 0; s[1] = 0; s[2] = 1; }
+        glUniform3fv(p->uSun, 1, s);
+    }
+    if (p->uFog >= 0) glUniform4fv(p->uFog, 1, g_frame_par.fog);
+    if (p->uFogM >= 0) glUniform1f(p->uFogM, 0.0f);
+    if (p->uOn >= 0) glUniform1f(p->uOn, g_mat.on);
+    for (i = 0; i < GFX_OMNI_MAX; i++) {
+        if (p->uOp[i] >= 0) glUniform4fv(p->uOp[i], 1, g_mat.op[i]);
+        if (p->uOc[i] >= 0) glUniform4fv(p->uOc[i], 1, g_mat.oc[i]);
+    }
+    if (p->uAtFunc >= 0) glUniform1i(p->uAtFunc, g_at_func);
+    if (p->uAtRef >= 0) glUniform1f(p->uAtRef, g_at_ref);
+    if (p->uBone >= 0) {
+        /* identity joints (nothing animates the skeleton yet) */
+        float idb[192][4];
+        int j;
+        for (j = 0; j < 64; j++) {
+            idb[j*3+0][0]=1; idb[j*3+0][1]=0; idb[j*3+0][2]=0; idb[j*3+0][3]=0;
+            idb[j*3+1][0]=0; idb[j*3+1][1]=1; idb[j*3+1][2]=0; idb[j*3+1][3]=0;
+            idb[j*3+2][0]=0; idb[j*3+2][1]=0; idb[j*3+2][2]=1; idb[j*3+2][3]=0;
+        }
+        glUniform4fv(p->uBone, 192, (const float*)idb);
+    }
+    if (p->uW0 >= 0) { glUniform3f(p->uW0, 1, 0, 0); glUniform3f(p->uW1, 0, 1, 0); glUniform3f(p->uW2, 0, 0, 1); }
+    /* maps: texture i on its unit */
+    for (i = 0; i < RS_COUNT; i++) {
+        if (p->uMap[i] < 0) continue;
+        glActiveTexture(GL_TEXTURE0 + (GLenum)(i < g_maps_n && g_maps_unit[i] >= 0 ? g_maps_unit[i] : i));
+        glBindTexture(GL_TEXTURE_2D, (GLuint)(i < g_maps_n && g_maps_tex[i] ? g_maps_tex[i] : g_tex_white));
+        glUniform1i(p->uMap[i], i < g_maps_n && g_maps_unit[i] >= 0 ? g_maps_unit[i] : i);
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
 static void gles_prog_frame(GfxProg *p, const GfxFrameParams *f) {
     (void)p;
     if (f) {
+        memcpy(&g_frame_par, f, sizeof(g_frame_par));
         memcpy(g_proj, f->proj, sizeof(g_proj));
-        /* The shader takes u_lightdir = -direction towards the light. */
-        { float l = sqrtf(f->sun[0]*f->sun[0] + f->sun[1]*f->sun[1] + f->sun[2]*f->sun[2]);
-          if (l > 1e-6f) { g_basic_lightdir[0] = -f->sun[0]/l; g_basic_lightdir[1] = -f->sun[1]/l; g_basic_lightdir[2] = -f->sun[2]/l; } }
     }
 }
 static void gles_prog_material(GfxProg *p, const GfxMatParams *m) {
     if (!p || !m) return;
-    /* Map the material's diffuse colour to the basic shader. */
-    g_basic_color[0] = m->dif[0]; g_basic_color[1] = m->dif[1]; g_basic_color[2] = m->dif[2]; g_basic_color[3] = m->dif[3];
+    memcpy(&g_mat, m, sizeof(g_mat));
     /* TASK034: log only the first few materials; one logcat write per draw was a menu-FPS drain. */
     {
         static int logged;
@@ -650,7 +943,6 @@ static void gles_prog_material(GfxProg *p, const GfxMatParams *m) {
             if (logged == 5) MF_GL_LOGI("material: further material logs suppressed");
         }
     }
-    (void)m->kz; (void)m->car; (void)m->road; (void)m->on; (void)m->op; (void)m->oc;
 }
 static void gles_prog_projector(GfxProg *p, const GfxProjParams *pp) { (void)p;(void)pp; }
 static void gles_prog_shadow(GfxProg *p, const GfxShadowParams *sp) { (void)p;(void)sp; }
@@ -684,16 +976,21 @@ static void gles_post(const GfxPost *p) { (void)p; }
 static void gles_prog_modelview(GfxProg *p, const float mv[16]) { (void)p; if (mv) mat_copy(g_mv, mv); }
 static void gles_prog_reg(GfxProg *p, int pixel, int reg, const float *v, int regs) { (void)p;(void)pixel;(void)reg;(void)v;(void)regs; }
 static void gles_prog_maps(const int *unit, const unsigned *tex, const float *bias, const uint8_t *addr, int n) {
-    (void)unit;(void)bias;(void)addr;
-    if (n > 0 && tex) g_prog_tex = tex[0];
+    int i;
+    (void)bias; (void)addr;
+    g_maps_n = n > RS_COUNT ? RS_COUNT : n;
+    for (i = 0; i < g_maps_n; i++) {
+        g_maps_unit[i] = unit ? unit[i] : i;
+        g_maps_tex[i] = tex ? tex[i] : 0;
+    }
 }
-static unsigned gles_prog_default_map(int which) { (void)which; return 0; }
 static void gles_prog_arrays(GfxProg *p, const GfxLayout *l) {
     (void)p;
     if (l) { g_prog_layout = *l; g_prog_layout_ok = 1; }
 }
+static unsigned gles_prog_default_map(int which) { (void)which; return 0; }
 static void gles_prog_bones(GfxProg *p, const float *rows, int n) { (void)p;(void)rows;(void)n; }
-static void gles_prog_unbind(int was_used) { (void)was_used; g_prog_active = 0; }
+static void gles_prog_unbind(int was_used) { (void)was_used; g_prog_active = 0; g_prog_cur = NULL; }
 static void gles_prog_status(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic backend"); }
 static int gles_prog_cache_hits(void) { return 0; }
 static void gles_prog_limits(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic"); }
@@ -772,7 +1069,7 @@ static int make_prog3d(void){
     const char *fs =
         "precision mediump float;\nvarying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
         "uniform sampler2D u_tex; uniform float u_use_tex; uniform vec4 u_color; uniform vec3 u_lightdir; uniform vec3 u_lightcol; uniform vec3 u_ambient; uniform float u_lighting; uniform int u_alpha_test_func; uniform float u_alpha_test_ref;\n"
-        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n = length(v_nrm) > 0.000001 ? normalize(v_nrm) : vec3(0.0,0.0,1.0); float ndl = 0.0; if(dot(u_lightdir,u_lightdir) > 0.000001) ndl = max(dot(n, normalize(-u_lightdir)), 0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); if(u_alpha_test_func >= 0){ float a = base.a * texc.a; if(u_alpha_test_func == 1) { /* GFX_LESS: discard if alpha < ref */ if(a < u_alpha_test_ref) discard; } else if(u_alpha_test_func == 2) { /* GFX_EQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) > 0.001) discard; } else if(u_alpha_test_func == 3) { /* GFX_LEQUAL: discard if alpha > ref */ if(a > u_alpha_test_ref) discard; } else if(u_alpha_test_func == 4) { /* GFX_GREATER: discard if alpha <= ref */ if(a <= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 5) { /* GFX_NOTEQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) <= 0.001) discard; } else if(u_alpha_test_func == 6) { /* GFX_GEQUAL: discard if alpha >= ref */ if(a >= u_alpha_test_ref) discard; } gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
+        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n = length(v_nrm) > 0.000001 ? normalize(v_nrm) : vec3(0.0,0.0,1.0); float ndl = 0.0; if(dot(u_lightdir,u_lightdir) > 0.000001) ndl = max(dot(n, normalize(-u_lightdir)), 0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); if(u_alpha_test_func >= 0){ float a = base.a * texc.a; if(u_alpha_test_func == 1) { /* GFX_LESS: pass if alpha < ref */ if(a >= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 2) { /* GFX_EQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) > 0.001) discard; } else if(u_alpha_test_func == 3) { /* GFX_LEQUAL: discard if alpha > ref */ if(a > u_alpha_test_ref) discard; } else if(u_alpha_test_func == 4) { /* GFX_GREATER: discard if alpha <= ref */ if(a <= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 5) { /* GFX_NOTEQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) <= 0.001) discard; } else if(u_alpha_test_func == 6) { /* GFX_GEQUAL: pass if alpha >= ref */ if(a < u_alpha_test_ref) discard; } gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
     GLuint v=compile_shader(GL_VERTEX_SHADER,vs), f=compile_shader(GL_FRAGMENT_SHADER,fs); GLint ok=0;
     if(!v||!f){ if(v)glDeleteShader(v); if(f)glDeleteShader(f); return 0; }
     g_prog3d=glCreateProgram(); glAttachShader(g_prog3d,v); glAttachShader(g_prog3d,f);
@@ -851,44 +1148,51 @@ static void bind_basic_arrays_for_draw(int vertex_count){
 static void bind_prog_arrays(void) {
     GBuf *vb = gbuf_slot(g_bind_vbo);
     const uint8_t *base = NULL;
-    if (vb && vb->gl) { glBindBuffer(GL_ARRAY_BUFFER, vb->gl); base = (const uint8_t*)0; }
-    else if (vb && vb->block) { glBindBuffer(GL_ARRAY_BUFFER, 0); base = (const uint8_t*)vb->block; }
-    else { glBindBuffer(GL_ARRAY_BUFFER, 0); }
-    if (!vb && !g_prog_layout.stride) return;
-    glVertexAttribPointer((GLuint)g3_a_pos, 3, GL_FLOAT, GL_FALSE, g_prog_layout.stride, base + g_prog_layout.off[0]);
-    glEnableVertexAttribArray((GLuint)g3_a_pos);
-    if (g3_a_nrm >= 0) {
-        if (g_prog_layout.present & 2u) {
-            if (g_prog_layout.packed) glVertexAttribPointer((GLuint)g3_a_nrm, 3, GL_BYTE, GL_TRUE, g_prog_layout.stride, base + g_prog_layout.off[1]);
-            else glVertexAttribPointer((GLuint)g3_a_nrm, 3, GL_FLOAT, GL_FALSE, g_prog_layout.stride, base + g_prog_layout.off[1]);
-            glEnableVertexAttribArray((GLuint)g3_a_nrm);
-        } else { glDisableVertexAttribArray((GLuint)g3_a_nrm); glVertexAttrib3f((GLuint)g3_a_nrm, 0, 0, 1); }
+    int st = g_prog_layout.stride;
+    if (!g_prog_layout_ok) return;
+    if (vb && vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
+    else {
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        if (vb) base = (const uint8_t*)(vb->block ? vb->block : vb->cpu);
     }
-    if (g3_a_col >= 0) {
-        if (g_prog_layout.present & 4u) {
-            glVertexAttribPointer((GLuint)g3_a_col, 4, GL_UNSIGNED_BYTE, GL_TRUE, g_prog_layout.stride, base + g_prog_layout.off[2]);
-            glEnableVertexAttribArray((GLuint)g3_a_col);
-        } else { glDisableVertexAttribArray((GLuint)g3_a_col); glVertexAttrib4f((GLuint)g3_a_col, 1, 1, 1, 1); }
-    }
-    if (g3_a_uv >= 0) {
-        if (g_prog_layout.present & 8u) {
-            glVertexAttribPointer((GLuint)g3_a_uv, 2, GL_FLOAT, GL_FALSE, g_prog_layout.stride, base + g_prog_layout.off[3]);
-            glEnableVertexAttribArray((GLuint)g3_a_uv);
-        } else { glDisableVertexAttribArray((GLuint)g3_a_uv); glVertexAttrib2f((GLuint)g3_a_uv, 0, 0); }
-    }
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[0]);
+    glEnableVertexAttribArray(0);
+    if (g_prog_layout.present & 2u) {
+        if (g_prog_layout.packed) glVertexAttribPointer(1, 3, GL_BYTE, GL_TRUE, st, base + g_prog_layout.off[1]);
+        else glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[1]);
+        glEnableVertexAttribArray(1);
+    } else { glDisableVertexAttribArray(1); glVertexAttrib3f(1, 0, 0, 1); }
+    if (g_prog_layout.present & 4u) {
+        glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, base + g_prog_layout.off[2]);
+        glEnableVertexAttribArray(2);
+    } else { glDisableVertexAttribArray(2); glVertexAttrib4f(2, 1, 1, 1, 1); }
+    { int k; for (k = 0; k < 4; k++) {
+        if (g_prog_layout.present & (8u << k)) {
+            glVertexAttribPointer(3 + k, 2, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[3 + k]);
+            glEnableVertexAttribArray(3 + k);
+        } else { glDisableVertexAttribArray(3 + k); glVertexAttrib2f(3 + k, 0, 0); }
+    } }
+    if (g_prog_layout.present & (1u << 7)) {
+        if (g_prog_layout.packed) glVertexAttribPointer(7, 3, GL_BYTE, GL_TRUE, st, base + g_prog_layout.off[7]);
+        else glVertexAttribPointer(7, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[7]);
+        glEnableVertexAttribArray(7);
+    } else glDisableVertexAttribArray(7);
+    if (g_prog_layout.present & (1u << 8)) {
+        if (g_prog_layout.packed) glVertexAttribPointer(8, 3, GL_BYTE, GL_TRUE, st, base + g_prog_layout.off[8]);
+        else glVertexAttribPointer(8, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[8]);
+        glEnableVertexAttribArray(8);
+    } else glDisableVertexAttribArray(8);
 }
 
 static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
-    if (g_prog_active && g_prog_layout_ok) {
-        g_basic_tex = g_prog_tex;
-        g_basic_tex_on = g_prog_tex ? 1 : 0;
-        apply_basic_uniforms();
+    if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
+        prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
         if (g_prog_draws < 3) {
             g_prog_draws++;
-            MF_GL_LOGI("prog draw: count=%d stride=%d present=0x%x packed=%d tex=%u", count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed, g_prog_tex);
+            MF_GL_LOGI("prog draw: count=%d stride=%d present=0x%x packed=%d", count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
         }
     } else {
         apply_basic_uniforms();
@@ -911,10 +1215,8 @@ static void gles_draw_indexed(int first, int count) {
 static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if(!g_inited || !idx || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
-    if (g_prog_active && g_prog_layout_ok) {
-        g_basic_tex = g_prog_tex;
-        g_basic_tex_on = g_prog_tex ? 1 : 0;
-        apply_basic_uniforms();
+    if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
+        prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
     } else {
         apply_basic_uniforms();
