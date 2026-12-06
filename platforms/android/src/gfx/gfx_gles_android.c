@@ -259,6 +259,7 @@ static int gles_init(void) {
     }
     SDL_GL_MakeCurrent(g_win, g_ctx);
     SDL_GL_SetSwapInterval(1);
+    SDL_SetWindowFullscreen(g_win, true); /* the game is laid out for the whole screen */
     SDL_GetWindowSizeInPixels(g_win, &g_w, &g_h);
     ver = (const char*)glGetString(GL_VERSION);
     MF_GL_LOGI("GL_VERSION=%s", ver ? ver : "(null)");
@@ -628,7 +629,55 @@ static GlTex gles_tex_stage_rgba(const char *name, uint8_t **rgba, int w, int h,
     image_free(&img);
     return t;
 }
-static unsigned gles_tex_cube(const uint8_t *data, size_t size) { (void)data;(void)size; return 0; }
+static unsigned gles_tex_cube(const uint8_t *data, size_t size) {
+    /* A DDS cubemap: one header, then six faces, each a full mip chain. Each face is decoded
+       through a one-level copy of the header (image_dds_decode takes one face at a time). */
+    GLuint tex = 0;
+    int w = 0, h = 0, mips = 0, block = 0, f, level;
+    size_t chain = 0, off = 128;
+    uint8_t hdr[128];
+    if (!g_inited || !data || size <= 128 || memcmp(data, "DDS ", 4) != 0) return 0;
+    if (!image_dds_info(data, size, &w, &h, &mips, &block) || w <= 0 || h <= 0) return 0;
+    if (mips <= 0) mips = 1;
+    { unsigned bpp = (unsigned)data[88] | (unsigned)data[89] << 8; /* dwRGBBitCount for uncompressed */
+      for (level = 0; level < mips; level++) {
+          int wi = w >> level, hi = h >> level;
+          if (wi < 1) wi = 1;
+          if (hi < 1) hi = 1;
+          chain += block ? (size_t)((wi + 3) / 4) * (size_t)((hi + 3) / 4) * (size_t)block
+                         : (size_t)wi * (size_t)hi * (bpp / 8 ? bpp / 8 : 4);
+      } }
+    if (128 + chain * 6 > size + chain) return 0; /* tolerate a short last face */
+    memcpy(hdr, data, 128);
+    hdr[8 + 20] = 1;         /* dwMipMapCount = 1 */
+    hdr[8 + 24 + 4 + 4] = 0; /* dwCaps2: no cubemap bits (cleared below in one go) */
+    memset(hdr + 8 + 24 + 4 + 4, 0, 4);
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    for (f = 0; f < 6; f++) {
+        uint8_t *tmp = (uint8_t*)malloc(128 + chain);
+        Image img;
+        if (!tmp) break;
+        memcpy(tmp, hdr, 128);
+        if (off + chain <= size) memcpy(tmp + 128, data + off, chain);
+        else memset(tmp + 128, 0, chain);
+        memset(&img, 0, sizeof(img));
+        if (image_dds_decode(tmp, 128 + chain, 0, &img)) {
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA, img.width, img.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.rgba);
+            image_free(&img);
+            g_tex_count++;
+        }
+        free(tmp);
+        off += chain;
+    }
+    g_tex_count++;
+    MF_GL_LOGI("tex made: cube id=%u %dx%d", (unsigned)tex, w, h);
+    return tex;
+}
 static unsigned gles_cube_from_targets(unsigned cube, const GlTarget faces[6], int n) { (void)faces;(void)n; return cube; }
 static GlTex gles_tex_face(const uint8_t *rgba, int w, int h) { return gles_tex_rgba_mips(rgba,w,h,1,0); }
 static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, int x0, int y0, int x1, int y1) {
@@ -725,6 +774,7 @@ struct GfxProg {
     GLint uAtFunc, uAtRef;
     GLint uTestOn, uRef;
     int test_on;
+    int is_sky;
     GLint uBone;
     GLint uW0, uW1, uW2;
     int n_maps;
@@ -783,6 +833,41 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     int i, n_uv = 1, use5_o = 0, use6_o = 0;
 
     if (!k || !g_inited) return &g_prog_stub;
+    if (k->f.sky == 1 || k->f.sky == 8) {
+        /* The engine's sky body reads 48 named rows this backend does not map;
+           a gradient sky (horizon = fog colour, zenith blue, sun glow) is
+           drawn instead, always as a background. */
+        static char svs[1024], sfs[2048];
+        snprintf(svs, sizeof(svs),
+            "#version 100\nattribute vec3 aPos;\nuniform mat4 uMVP; uniform mat4 uMV;\nvarying vec3 vDir;\n"
+            "void main() { vDir = mat3(uMV) * aPos; gl_Position = uMVP * vec4(aPos, 1.0); }\n");
+        snprintf(sfs, sizeof(sfs),
+            "#version 100\nprecision mediump float;\nvarying vec3 vDir;\n"
+            "uniform vec3 vSun; uniform vec4 vFogColor;\n"
+            "void main() {\n"
+            " vec3 dw = normalize(vDir);\n"
+            " float up = clamp(dw.y, 0.0, 1.0);\n"
+            " vec3 horizon = vFogColor.rgb;\n"
+            " vec3 zenith = vec3(0.22, 0.42, 0.80);\n"
+            " vec3 col = mix(horizon, zenith, pow(up, 0.65));\n"
+            " float sd = max(dot(dw, vSun), 0.0);\n"
+            " col += vec3(1.0, 0.92, 0.75) * (pow(sd, 350.0) * 1.2 + pow(sd, 9.0) * 0.12);\n"
+            " gl_FragColor = vec4(col, 1.0);\n"
+            "}\n");
+        prog = prog_compile(svs, sfs, "sky");
+        if (!prog) return &g_prog_stub;
+        p = (GfxProg *)calloc(1, sizeof(GfxProg));
+        if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
+        p->prog = prog;
+        p->is_sky = 1;
+        p->uMVP = glGetUniformLocation(prog, "uMVP");
+        p->uMV = glGetUniformLocation(prog, "uMV");
+        p->uSun = glGetUniformLocation(prog, "vSun");
+        p->uFogColor = glGetUniformLocation(prog, "vFogColor");
+        p->uMap[0] = -1;
+        MF_GL_LOGI("prog made (sky, generated gradient)");
+        return p;
+    }
     shader_prog_needs(k, &nd);
 
     for (i = 0; i < RS_COUNT; i++) {
@@ -852,6 +937,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&fsw, "varying vec4 oO;\n");
     for (i = 0; i < n_uv; i++) sb_add(&fsw, "varying vec2 vUV%d;\n", i);
     for (i = 0; i < RS_CUBE; i++) sb_add(&fsw, "uniform sampler2D uMap%d;\n", i);
+    if (k->f.cube) sb_add(&fsw, "uniform samplerCube uMap6;\n");
     sb_add(&fsw, "uniform vec3 fSun; uniform vec4 fAmb; uniform vec3 fDif; uniform vec4 fSpc;\n");
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
@@ -885,6 +971,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     body[0] = 0;
     shader_pixel_body(k, 0, body, sizeof(body));
     sb_add(&fsw, "%s", body);
+    if (k->f.cube) sb_add(&fsw, " E = textureCube(uMap6, float3(dot(fW0, R), dot(fW1, R), dot(fW2, R)));\n");
     body[0] = 0;
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
@@ -1018,7 +1105,11 @@ static void prog_set_uniforms(GfxProg *p) {
         int u = g_maps_unit[i];
         if (u < 0 || u >= RS_COUNT || p->uMap[u] < 0) continue;
         glActiveTexture(GL_TEXTURE0 + u);
-        glBindTexture(GL_TEXTURE_2D, g_maps_tex[i] ? (GLuint)g_maps_tex[i] : g_tex_white);
+        if (u == RS_CUBE) {
+            glBindTexture(GL_TEXTURE_CUBE_MAP, (GLuint)g_maps_tex[i]);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, g_maps_tex[i] ? (GLuint)g_maps_tex[i] : g_tex_white);
+        }
         glUniform1i(p->uMap[u], u);
     }
     glActiveTexture(GL_TEXTURE0);
@@ -1294,8 +1385,11 @@ static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
+        int sky = g_prog_cur->is_sky;
+        if (sky) { glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); }
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
+        if (sky) { glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); }
         if (g_prog_draws < 20) {
             float mvp[16];
             g_prog_draws++;
@@ -1341,6 +1435,12 @@ static void gles_draw_indexed(int first, int count) {
                    g_drawi_count, vp[0], vp[1], vp[2], vp[3], (int)dt, (int)bl,
                    g_at_func, g_at_ref,
                    g_proj[0], g_proj[1], g_proj[2], g_proj[3], g_proj[12], g_proj[13], g_proj[14], g_proj[15]);
+        MF_GL_LOGI("draw params: fog=%.1f,%.1f,%.3f,%.1f fogcol=%.2f,%.2f,%.2f sun=%.2f,%.2f,%.2f amb=%.2f,%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f",
+                   g_frame_par.fog[0], g_frame_par.fog[1], g_frame_par.fog[2], g_frame_par.fog[3],
+                   g_frame_par.fog_color[0], g_frame_par.fog_color[1], g_frame_par.fog_color[2],
+                   g_frame_par.sun[0], g_frame_par.sun[1], g_frame_par.sun[2],
+                   g_mat.amb[0], g_mat.amb[1], g_mat.amb[2], g_mat.amb[3],
+                   g_mat.dif[0], g_mat.dif[1], g_mat.dif[2]);
     }
     g_drawi_count++; g_frame_drawi++;
 }

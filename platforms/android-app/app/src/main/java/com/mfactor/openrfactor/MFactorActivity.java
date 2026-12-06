@@ -53,6 +53,8 @@ public class MFactorActivity extends SDLActivity {
     private static final String TAG = "MFactor";
     private static final int REQ_PICK_GAME_DATA = 1001;
     private static final int REQ_ALL_FILES_ACCESS = 1002;
+    private static final int REQ_IMPORT_MOD = 1003;
+    private static final int REQ_IMPORT_MOD_DIR = 1004;
     private static final String PREFS_GAME_ROOT = "pref_game_root";
     private static final String GAME_ROOT_FILE = "game_root_path";
     private static final String DEFAULT_ROOT = "/storage/emulated/0/Download/rFactor";
@@ -77,9 +79,31 @@ public class MFactorActivity extends SDLActivity {
 
     // ------------------------------------------------------------------ lifecycle
 
+    /** Hide the status and navigation bars (the game wants the whole screen). */
+    private void immersiveFullscreen() {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                getWindow().setDecorFitsSystemWindows(false);
+                android.view.WindowInsetsController c = getWindow().getInsetsController();
+                if (c != null) {
+                    c.hide(android.view.WindowInsets.Type.systemBars());
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "immersive fullscreen failed", e);
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        immersiveFullscreen();
 
         String saved = loadSavedRoot();
         if (saved != null && validateGameRoot(saved).isValid()) {
@@ -263,6 +287,8 @@ public class MFactorActivity extends SDLActivity {
                 cur != null ? cur : DEFAULT_ROOT,
                 (v != null && !v.isValid()) ? v.describe() : null,
                 new Row("Change folder", this::requestGameDataFolder, 0xFFFFFFFF),
+                new Row("Import mod (.zip)", this::requestModZip, 0xFFFFFFFF),
+                new Row("Import mod (folder)", this::requestModFolder, 0xFFFFFFFF),
                 new Row("Forget folder", () -> { forgetRoot(); toast("Folder forgotten"); }, 0xFFFF8080),
                 new Row("Back to game", null, 0xFF9A9AA6));
     }
@@ -536,6 +562,18 @@ public class MFactorActivity extends SDLActivity {
             return;
         }
 
+        if (requestCode == REQ_IMPORT_MOD && resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+            final Uri u = data.getData();
+            new Thread(() -> importModZip(u)).start();
+            return;
+        }
+
+        if (requestCode == REQ_IMPORT_MOD_DIR && resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+            final Uri u = data.getData();
+            new Thread(() -> importModFolder(u)).start();
+            return;
+        }
+
         if (requestCode == REQ_PICK_GAME_DATA && resultCode == Activity.RESULT_OK && data != null) {
             Uri uri = data.getData();
             if (uri == null) return;
@@ -563,6 +601,125 @@ public class MFactorActivity extends SDLActivity {
                         new Row("Cancel", null, 0xFF9A9AA6));
             }
         }
+    }
+
+    // ------------------------------------------------------------------ mod import
+
+    private void requestModZip() {
+        String root = loadSavedRoot();
+        if (root == null || !validateGameRoot(root).isValid()) {
+            toast("Select a valid game data folder first");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/zip", "application/x-zip-compressed", "application/octet-stream" });
+            startActivityForResult(i, REQ_IMPORT_MOD);
+        } catch (Exception e) {
+            Log.e(TAG, "mod picker failed", e);
+        }
+    }
+
+    private void requestModFolder() {
+        String root = loadSavedRoot();
+        if (root == null || !validateGameRoot(root).isValid()) {
+            toast("Select a valid game data folder first");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_IMPORT_MOD_DIR);
+        } catch (Exception e) {
+            Log.e(TAG, "folder picker failed", e);
+        }
+    }
+
+    /** Copy a picked folder into <game root>/Mods/<folder name>; never overwrite an existing file. */
+    private void importModFolder(Uri uri) {
+        String root = loadSavedRoot();
+        String src = treeUriToPath(uri);
+        if (root == null || src == null) { toast("Folder not supported"); return; }
+        File srcDir = new File(src);
+        if (!srcDir.isDirectory()) { toast("Not a folder: " + src); return; }
+        File dest = new File(new File(root, "Mods"), srcDir.getName());
+        int files = 0, skipped = 0;
+        java.util.ArrayDeque<File[]> todo = new java.util.ArrayDeque<>();
+        todo.push(new File[]{ srcDir, dest });
+        while (!todo.isEmpty()) {
+            File[] pair = todo.pop();
+            File from = pair[0], to = pair[1];
+            if (!to.exists() && !to.mkdirs() && !to.isDirectory()) continue;
+            File[] list = from.listFiles();
+            if (list == null) continue;
+            for (File f : list) {
+                File t = new File(to, f.getName());
+                if (f.isDirectory()) todo.push(new File[]{ f, t });
+                else if (t.exists()) skipped++;   /* never overwrite */
+                else {
+                    try {
+                        java.nio.file.Files.copy(f.toPath(), t.toPath());
+                        files++;
+                    } catch (Exception e) {
+                        skipped++;
+                    }
+                }
+            }
+        }
+        showPage("Import mod", "Mod imported: " + files + " files" + (skipped > 0 ? ", " + skipped + " skipped" : "")
+                + "\n-> " + dest.getPath(), null, null,
+                new Row("Import another", this::requestModFolder, 0xFFFFFFFF),
+                new Row("Back to game", null, 0xFF9A9AA6));
+    }
+
+    /** Extract a mod zip under <game root>/Mods/<zip name>; never overwrite an existing file. */
+    private void importModZip(Uri uri) {
+        String root = loadSavedRoot();
+        if (root == null) { toast("No game folder"); return; }
+        String name = "mod";
+        try {
+            android.database.Cursor c = getContentResolver().query(uri, null, null, null, null);
+            if (c != null) {
+                int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (i >= 0 && c.moveToFirst()) name = c.getString(i);
+                c.close();
+            }
+        } catch (Exception ignored) {}
+        if (name.toLowerCase().endsWith(".zip")) name = name.substring(0, name.length() - 4);
+        name = name.replaceAll("[^A-Za-z0-9._ -]", "_");
+        File dest = new File(new File(root, "Mods"), name);
+        if (!dest.mkdirs() && !dest.isDirectory()) { toast("Cannot create " + dest); return; }
+
+        int files = 0, skipped = 0;
+        String err = null;
+        try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
+            java.util.zip.ZipEntry e;
+            byte[] buf = new byte[65536];
+            while ((e = zin.getNextEntry()) != null) {
+                String en = e.getName().replace('\\', '/');
+                if (en.contains("..") || en.startsWith("/")) { skipped++; continue; }
+                File out = new File(dest, en);
+                if (e.isDirectory()) { out.mkdirs(); continue; }
+                if (out.exists()) { skipped++; continue; }   /* never overwrite */
+                File parent = out.getParentFile();
+                if (parent != null) parent.mkdirs();
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = zin.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                files++;
+            }
+        } catch (Exception e) {
+            err = e.getMessage();
+            Log.e(TAG, "mod import failed", e);
+        }
+        final String msg = "Mod imported: " + files + " files" + (skipped > 0 ? ", " + skipped + " skipped (existing or unsafe)" : "")
+                + "\n-> " + dest.getPath() + (err != null ? "\nError: " + err : "");
+        showPage("Import mod", msg, null, null,
+                new Row("Import another", this::requestModZip, 0xFFFFFFFF),
+                new Row("Back to game", null, 0xFF9A9AA6));
     }
 
     // ------------------------------------------------------------------ validation
