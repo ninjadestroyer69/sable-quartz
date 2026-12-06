@@ -331,13 +331,17 @@ static void gles_frame_end(int system_dialog) {
 static unsigned gles_frame_number(void) { return g_frame; }
 static void gles_finish(void) { if(g_inited) glFinish(); }
 static void gles_target_bind(const GlTarget *t) {
+    static int last_w = -1, last_h = -1;
     if(!g_inited) return;
     if (t && t->fbo) {
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)t->fbo);
         glViewport(0, 0, t->w, t->h);
+        if (t->w != last_w || t->h != last_h) { last_w = t->w; last_h = t->h;
+            MF_GL_LOGI("target bind: fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h); }
     } else {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, g_w, g_h);
+        last_w = last_h = -1;
     }
 }
 /* TASK034: real GLES2 render targets (was: fake handles bound to the screen framebuffer). */
@@ -376,10 +380,12 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     t->fbo = fbo; t->tex = tex; t->depth = depth; t->w = w; t->h = h;
     g_target_made++;
+    MF_GL_LOGI("target made: fbo=%u tex=%u depth=%u %dx%d", (unsigned)fbo, (unsigned)tex, (unsigned)depth, w, h);
     return 1;
 }
 static void gles_target_free(GlTarget *t) {
     if (!t) return;
+    MF_GL_LOGI("target free: fbo=%u tex=%u %dx%d", (unsigned)t->fbo, (unsigned)t->tex, t->w, t->h);
     if (t->fbo) { GLuint f = (GLuint)t->fbo; glDeleteFramebuffers(1, &f); }
     if (t->tex) { GLuint x = (GLuint)t->tex; glDeleteTextures(1, &x); }
     if (t->depth) { GLuint d = (GLuint)t->depth; glDeleteRenderbuffers(1, &d); }
@@ -520,8 +526,10 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     glGenTextures(1,&tex); glBindTexture(GL_TEXTURE_2D,tex);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S, repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
+    { int pot = ((w & (w-1)) == 0) && ((h & (h-1)) == 0);
+      int rep = repeat && pot; /* GLES2: NPOT textures only support CLAMP_TO_EDGE */
+      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S, rep?GL_REPEAT:GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, rep?GL_REPEAT:GL_CLAMP_TO_EDGE); }
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
@@ -715,7 +723,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     for (i = 0; i < RS_COUNT; i++) {
         int uvi = k->uv[i];
         if (uvi < 0 || uvi > 3) uvi = 0;
-        if (k->has_tex[i] && uvi + 1 > n_uv) n_uv = uvi + 1;
+        if (uvi + 1 > n_uv) n_uv = uvi + 1;
     }
 
     /* ---------------- vertex shader ---------------- */
@@ -778,8 +786,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (use6_o) sb_add(&fsw, "varying vec3 o6;\n");
     if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&fsw, "varying vec4 oO;\n");
     for (i = 0; i < n_uv; i++) sb_add(&fsw, "varying vec2 vUV%d;\n", i);
-    for (i = 0; i < RS_COUNT; i++)
-        if (k->has_tex[i]) sb_add(&fsw, "uniform sampler2D uMap%d;\n", i);
+    for (i = 0; i < RS_CUBE; i++) sb_add(&fsw, "uniform sampler2D uMap%d;\n", i);
     sb_add(&fsw, "uniform vec3 fSun; uniform vec4 fAmb; uniform vec3 fDif; uniform vec4 fSpc;\n");
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
@@ -799,15 +806,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (use5_o) sb_add(&fsw, "#define vS o5\n#define vH o5\n#define vL o5\n#define vT o5\n");
 
     sb_add(&fsw, "void main() {\n");
-    for (i = 0; i < RS_COUNT; i++) {
-        if (!k->has_tex[i]) continue;
-        { int uvi = k->uv[i]; if (uvi < 0 || uvi > 3) uvi = 0;
-          sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, i, uvi); }
-    }
-    /* the maps a material has none of: white, a flat bump */
-    for (i = 0; i < RS_COUNT; i++) {
-        if (k->has_tex[i]) continue;
-        sb_add(&fsw, " vec4 t%d = %s;\n", i, i == RS_BUMP ? "vec4(0.5, 0.5, 1.0, 1.0)" : "vec4(1.0)");
+    for (i = 0; i < RS_CUBE; i++) {
+        int uvi = k->uv[i];
+        if (uvi < 0 || uvi > 3) uvi = 0;
+        sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, i, uvi);
     }
     sb_add(&fsw, " vec4 E = vec4(0.0);\n");
     /* defaults for names a form may use but the body does not declare in that combination */
@@ -922,12 +924,15 @@ static void prog_set_uniforms(GfxProg *p) {
         glUniform4fv(p->uBone, 192, (const float*)idb);
     }
     if (p->uW0 >= 0) { glUniform3f(p->uW0, 1, 0, 0); glUniform3f(p->uW1, 0, 1, 0); glUniform3f(p->uW2, 0, 0, 1); }
-    /* maps: texture i on its unit */
-    for (i = 0; i < RS_COUNT; i++) {
-        if (p->uMap[i] < 0) continue;
-        glActiveTexture(GL_TEXTURE0 + (GLenum)(i < g_maps_n && g_maps_unit[i] >= 0 ? g_maps_unit[i] : i));
-        glBindTexture(GL_TEXTURE_2D, (GLuint)(i < g_maps_n && g_maps_tex[i] ? g_maps_tex[i] : g_tex_white));
-        glUniform1i(p->uMap[i], i < g_maps_n && g_maps_unit[i] >= 0 ? g_maps_unit[i] : i);
+    /* maps: entry i goes to sampler unit[i] (the engine's contract) */
+    for (i = 0; i < RS_COUNT; i++)
+        if (p->uMap[i] >= 0) { glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, g_tex_white); glUniform1i(p->uMap[i], i); }
+    for (i = 0; i < g_maps_n; i++) {
+        int u = g_maps_unit[i];
+        if (u < 0 || u >= RS_COUNT || p->uMap[u] < 0) continue;
+        glActiveTexture(GL_TEXTURE0 + u);
+        glBindTexture(GL_TEXTURE_2D, g_maps_tex[i] ? (GLuint)g_maps_tex[i] : g_tex_white);
+        glUniform1i(p->uMap[u], u);
     }
     glActiveTexture(GL_TEXTURE0);
 }
@@ -1227,6 +1232,7 @@ static void gles_draw_indexed(int first, int count) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     }
     if (g_prog_draws < 20) log_gl("prog draw");
+    if ((g_drawi_count % 5000) == 0) MF_GL_LOGI("draw mark: %u draws, target fbo=%d", g_drawi_count, 0);
     g_drawi_count++; g_frame_drawi++;
 }
 static void gles_draw_indexed_client(const uint16_t *idx, int count) {
