@@ -41,6 +41,12 @@ static float g_basic_ambient[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static float g_basic_lightcol[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static float g_basic_color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static int g_basic_tex_on = 0;
+static int g_basic_pos = 0, g_basic_nrm = 0, g_basic_uv = 0, g_basic_col = 0;
+static int g_basic_stride = 0, g_basic_pos_dims = 3;
+static size_t g_basic_pos_off = 0, g_basic_nrm_off = 0, g_basic_uv_off = 0;
+static const float *g_client_xyz = NULL;
+static const float *g_client_uv = NULL;
+static int g_client_mode = 0;
 static GLint g_a_col = -1;
 static GLint g_u_mvp = -1;
 
@@ -638,10 +644,6 @@ static void gles_bind_vertices(unsigned buf){ g_bind_vbo=buf; }
 static void gles_bind_indices(unsigned buf){ g_bind_ibo=buf; }
 
 /* --- basic 3D path state (minimal) --- */
-static int g_basic_pos=0,g_basic_nrm=0,g_basic_uv=0,g_basic_col=0;
-static int g_basic_stride=0,g_basic_pos_dims=3; static size_t g_basic_pos_off=0,g_basic_nrm_off=0,g_basic_uv_off=0;
-static const float *g_client_xyz=NULL; static const float *g_client_uv=NULL; static int g_client_mode=0;
-static int g_basic_tex_on=0; static unsigned g_basic_tex=0; static float g_basic_color[4]={1,1,1,1};
 static float g_basic_ambient[3]={0.2f,0.2f,0.2f}; static float g_basic_lightcol[3]={1,1,1}; static float g_basic_lightdir[3]={0, -1, 0};
 static int g_basic_lighting=0;
 static GLuint g_prog3d=0; static GLint g3_a_pos=-1,g3_a_nrm=-1,g3_a_uv=-1,g3_a_col=-1,g3_u_mvp=-1,g3_u_mv=-1,g3_u_tex=-1,g3_u_use_tex=-1,g3_u_color=-1,g3_u_lightdir=-1,g3_u_lightcol=-1,g3_u_ambient=-1,g3_u_lighting=-1;
