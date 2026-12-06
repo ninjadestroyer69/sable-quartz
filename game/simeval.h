@@ -12,8 +12,7 @@
    seventh part). */
 
 #ifdef AI_EVAL_DOUBLE
-#pragma clang fp eval_method(double)
-/* The exact operations work on the value as evaluated, as the x87's fabs, fsqrt, frndint, fprem and comparisons do on
+/* #pragma clang fp eval_method(double) - not supported by NDK 25 Clang 15 */
    its registers: no rounding to float of their argument, their result kept until stored. */
 #define fabsf(x) fabs(x)
 #define sqrtf(x) sqrt(x)
