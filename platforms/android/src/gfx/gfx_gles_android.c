@@ -1283,7 +1283,11 @@ static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    /* TASK035: 2D must not write depth: the menu's quads at z=0 filled the depth buffer with
+       0.5 before the 3D car/track drew, making every 3D fragment fail the depth test. */
+    glDepthMask(GL_FALSE);
     glDrawArrays(GL_TRIANGLES,0,count);
+    glDepthMask(GL_TRUE);
     glDisableVertexAttribArray((GLuint)g2_a_pos);
     glDisableVertexAttribArray((GLuint)g2_a_uv);
     glDisableVertexAttribArray((GLuint)g2_a_col);
