@@ -11,9 +11,7 @@
 
 #include <SDL3/SDL.h>
 #include <GLES2/gl2.h>
-/* GLES2 function prototypes */
-extern void APIENTRY glAlphaFunc(GLenum func, GLclampf ref);
-#define GL_ALPHA_TEST 0x0BC2
+
 #include <android/log.h>
 #include <stdlib.h>
 #include <string.h>
@@ -495,19 +493,14 @@ static void gles_basic_bind(unsigned tex){ g_basic_tex = tex; }
 static void gles_basic_bias(float bias){ (void)bias; }
 static void gles_basic_color(float r,float g,float b,float a){ g_basic_color[0]=r; g_basic_color[1]=g; g_basic_color[2]=b; g_basic_color[3]=a; }
 static void gles_basic_alpha_test(int func, float ref){
-    if (!g_inited) return;
-    if (func == GFX_ALWAYS || func == 0) {
-        glDisable(GL_ALPHA_TEST);
-    } else {
-        glEnable(GL_ALPHA_TEST);
-        /* GLES2 alpha func mapping from engine enums:
-           GFX_NEVER=0, GFX_LESS=1, GFX_EQUAL=2, GFX_LEQUAL=3,
-           GFX_GREATER=4, GFX_NOTEQUAL=5, GFX_GEQUAL=6, GFX_ALWAYS=7 */
-        static const GLenum gles_alt[] = {GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL,
-            GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS};
-        if (func < 0 || func > 7) func = 7;  /* default to ALWAYS */
-        glAlphaFunc(gles_alt[func], ref);
-    }}static int gles_basic_lit(void){ return g_basic_lighting; }
+    /* Alpha test parameters stored for shader-based testing.
+       Fixed-function GL_ALPHA_TEST and glAlphaFunc are not available in GLES2 core.
+       func=0 and func=GFX_ALWAYS (7) mean "never discard". */
+    if (func <= 0 || func > 7)
+        func = GFX_ALWAYS;
+    g_at_func = func;
+    g_at_ref = ref;
+}static int gles_basic_lit(void){ return g_basic_lighting; }
 static void gles_basic_light(const float dir[3], const float view[16]){
     if(view) mat_copy(g_mv, view);
     if(dir){
@@ -658,8 +651,8 @@ static int make_prog3d(void){
         "void main(){ vec4 p=u_mv*vec4(a_pos,1.0); v_pos=p.xyz; v_nrm=mat3(u_mv[0].xyz,u_mv[1].xyz,u_mv[2].xyz)*a_nrm; v_uv=a_uv; v_col=a_col; gl_Position=u_mvp*vec4(a_pos,1.0); }\n";
     const char *fs =
         "precision mediump float;\nvarying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
-        "uniform sampler2D u_tex; uniform float u_use_tex; uniform vec4 u_color; uniform vec3 u_lightdir; uniform vec3 u_lightcol; uniform vec3 u_ambient; uniform float u_lighting;\n"
-        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n=normalize(v_nrm); float ndl=max(dot(n,normalize(-u_lightdir)),0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
+        "uniform sampler2D u_tex; uniform float u_use_tex; uniform vec4 u_color; uniform vec3 u_lightdir; uniform vec3 u_lightcol; uniform vec3 u_ambient; uniform float u_lighting; uniform int u_alpha_test_func; uniform float u_alpha_test_ref;\n"
+        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n=normalize(v_nrm); float ndl=max(dot(n,normalize(-u_lightdir)),0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); if(u_alpha_test_func >= 0){ float a = base.a * texc.a; if(u_alpha_test_func == 1) { /* GFX_LESS: discard if alpha < ref */ if(a < u_alpha_test_ref) discard; } else if(u_alpha_test_func == 2) { /* GFX_EQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) > 0.001) discard; } else if(u_alpha_test_func == 3) { /* GFX_LEQUAL: discard if alpha > ref */ if(a > u_alpha_test_ref) discard; } else if(u_alpha_test_func == 4) { /* GFX_GREATER: discard if alpha <= ref */ if(a <= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 5) { /* GFX_NOTEQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) <= 0.001) discard; } else if(u_alpha_test_func == 6) { /* GFX_GEQUAL: discard if alpha >= ref */ if(a >= u_alpha_test_ref) discard; } } /* func=0 and func=GFX_ALWAYS (7) mean "never discard" */ gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
     GLuint v=compile_shader(GL_VERTEX_SHADER,vs), f=compile_shader(GL_FRAGMENT_SHADER,fs); GLint ok=0;
     if(!v||!f){ if(v)glDeleteShader(v); if(f)glDeleteShader(f); return 0; }
     g_prog3d=glCreateProgram(); glAttachShader(g_prog3d,v); glAttachShader(g_prog3d,f);
@@ -689,6 +682,10 @@ static void apply_basic_uniforms(void){
     glUniform3fv(g3_u_lightcol,1,g_basic_lightcol);
     glUniform3fv(g3_u_ambient,1,g_basic_ambient);
     glUniform1f(g3_u_lighting, g_basic_lighting?1.0f:0.0f);
+    if (g3_u_atfunc >= 0)
+        glUniform1i(g3_u_atfunc, g_at_func);
+    if (g3_u_atref >= 0)
+        glUniform1f(g3_u_atref, g_at_ref);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, (g_basic_tex_on && g_basic_tex)?(GLuint)g_basic_tex:g_tex_white);
     glUniform1i(g3_u_tex,0);
