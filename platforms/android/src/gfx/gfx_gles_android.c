@@ -19,6 +19,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdarg.h>
+#include <unistd.h>
 
 /* TASK035: GL diagnostics go both to logcat and to the mirrored log file
    (platforms/android/src/platform/plat_android.c android_log_line). */
@@ -39,6 +40,7 @@ static int make_prog2d(void);
 static int make_prog3d(void);
 static void ensure_white_tex(void);
 static void dyn_vbo_frame_reset(void);
+static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba);
 
 /* Basic material state (used before full definitions are available) */
 static int g_basic_lighting = 0;
@@ -309,6 +311,41 @@ static void gles_frame_end(int system_dialog) {
     /* Fallback: if engine issued no draw calls this frame, show diagnostic cube. */
     if (g_frame_draw2d == 0 && g_frame_drawi == 0) draw_diagnostic_cube();
     draw_overlay_bars();
+    /* TASK035: the SHOT button writes a request file; capture the screen to Download/ as TGA. */
+    if ((g_frame % 30) == 0) {
+        char req[1200], out[1200];
+        snprintf(req, sizeof(req), "%s/shot_request", android_port_dir());
+        if (access(req, F_OK) == 0) {
+            remove(req);
+            {
+                int w = g_w, h = g_h;
+                uint8_t *px = (uint8_t*)malloc((size_t)w * (size_t)h * 4);
+                if (px) {
+                    snprintf(out, sizeof(out), "/storage/emulated/0/Download/MFactor-shot-%u.tga", g_frame);
+                    if (gles_read_pixels(0, 0, w, h, px)) {
+                        FILE *f = fopen(out, "wb");
+                        if (f) {
+                            uint8_t hdr[18];
+                            memset(hdr, 0, sizeof(hdr));
+                            hdr[2] = 2;
+                            hdr[12] = (uint8_t)(w & 255); hdr[13] = (uint8_t)(w >> 8);
+                            hdr[14] = (uint8_t)(h & 255); hdr[15] = (uint8_t)(h >> 8);
+                            hdr[16] = 32; hdr[17] = 8; /* BGRA, bottom-left origin */
+                            fwrite(hdr, 1, sizeof(hdr), f);
+                            { int i; for (i = 0; i < w * h; i++) {
+                                uint8_t r = px[i*4], g2 = px[i*4+1], b = px[i*4+2], a = px[i*4+3];
+                                uint8_t o[4] = { b, g2, r, a };
+                                fwrite(o, 1, 4, f);
+                            } }
+                            fclose(f);
+                            MF_GL_LOGI("screenshot written: %s (%dx%d)", out, w, h);
+                        } else MF_GL_LOGE("screenshot: cannot write %s", out);
+                    }
+                    free(px);
+                }
+            }
+        }
+    }
     g_frame++;
     SDL_GL_SwapWindow(g_win);
     log_gl("swap");
@@ -1304,7 +1341,12 @@ static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
     glBindBuffer(GL_ARRAY_BUFFER,0);
     g_draw2d_count++; g_frame_draw2d++;
 }
-static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba) { (void)x;(void)y;(void)w;(void)h;(void)rgba; return 0; }
+static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba) {
+    if (!g_inited || !rgba || w <= 0 || h <= 0) return 0;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    return 1;
+}
 static uint64_t gles_mem_free(void) { return (uint64_t)128*1024*1024; }
 static void gles_mem_heaps(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic"); }
 static void gles_stats_lines(void (*log)(const char *line)) {

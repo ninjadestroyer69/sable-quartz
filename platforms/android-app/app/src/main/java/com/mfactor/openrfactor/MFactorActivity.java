@@ -119,6 +119,29 @@ public class MFactorActivity extends SDLActivity {
             b.setFocusable(false);
             b.setOnClickListener(v -> showManageDialog());
             root.addView(b);
+
+            /* TASK035: capture the current screen to Download/ (the backend reads the request file). */
+            TextView shot = new TextView(this);
+            shot.setText("SHOT");
+            shot.setTextColor(Color.argb(180, 255, 255, 255));
+            shot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            shot.setPadding(24, 8, 24, 24);
+            FrameLayout.LayoutParams lp2 = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            lp2.gravity = Gravity.TOP | Gravity.START;
+            shot.setLayoutParams(lp2);
+            shot.setFocusable(false);
+            shot.setOnClickListener(v -> {
+                try {
+                    File req = new File(getFilesDir(), ".openrfactor/shot_request");
+                    req.getParentFile().mkdirs();
+                    new FileOutputStream(req).close();
+                    toast("Screenshot requested - saved to Download/MFactor-shot-*.tga");
+                } catch (Exception e) {
+                    Log.e(TAG, "screenshot request failed", e);
+                }
+            });
+            root.addView(shot);
         } catch (Exception e) {
             Log.w(TAG, "Could not add settings button", e);
         }
