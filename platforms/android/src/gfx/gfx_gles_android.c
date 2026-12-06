@@ -490,6 +490,11 @@ static void gles_basic_pointers(int stride, size_t pos, int pos_dims, long nrm, 
 static void gles_basic_client(const float *xyz, const float *uv){ g_client_mode=1; g_client_xyz=xyz; g_client_uv=uv; g_basic_pos=1; g_basic_uv = uv?1:0; g_basic_nrm=0; g_basic_pos_dims=3; }
 static void gles_basic_texture(int on){ g_basic_tex_on = on?1:0; }
 static void gles_basic_bind(unsigned tex){ g_basic_tex = tex; }
+static int g_at_func;
+static float g_at_ref;
+static GLint g3_u_atfunc = -1;
+static GLint g3_u_atref = -1;
+
 static void gles_basic_bias(float bias){ (void)bias; }
 static void gles_basic_color(float r,float g,float b,float a){ g_basic_color[0]=r; g_basic_color[1]=g; g_basic_color[2]=b; g_basic_color[3]=a; }
 static void gles_basic_alpha_test(int func, float ref){
