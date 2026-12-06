@@ -203,9 +203,13 @@ void plat_pad_read(PlatPad *out) {
     if (g_keys[SDL_SCANCODE_LSHIFT]) out->buttons |= PLAT_BTN_RTRIGGER;
     if (g_keys[SDL_SCANCODE_A]) out->lx = 0;
     if (g_keys[SDL_SCANCODE_D]) out->lx = 255;
-    /* TASK035: the on-screen steering pad (analog) */
-    if (g_touch_steer_set && g_touch_steer != 0.0f)
+    /* TASK035: the on-screen steering pad (analog axis, and the d-pad buttons
+       for controller files that bind steering to buttons) */
+    if (g_touch_steer_set && g_touch_steer != 0.0f) {
         out->lx = (unsigned char)(128 + (int)(g_touch_steer * 127.0f));
+        if (g_touch_steer < -0.3f) out->buttons |= PLAT_BTN_LEFT;
+        if (g_touch_steer > 0.3f) out->buttons |= PLAT_BTN_RIGHT;
+    }
     if (g_keys[SDL_SCANCODE_W]) out->ly = 0;
     if (g_keys[SDL_SCANCODE_S]) out->ly = 255;
     out->touches = 0; out->touch_u = 0; out->touch_v = 0;

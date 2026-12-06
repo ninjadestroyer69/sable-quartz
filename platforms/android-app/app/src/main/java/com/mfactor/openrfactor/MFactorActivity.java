@@ -360,9 +360,10 @@ public class MFactorActivity extends SDLActivity {
 
     // ------------------------------------------------------------------ touch controls (draggable)
 
-    /* SDL scancodes */
-    private static final int SC_UP = 82, SC_DOWN = 81, SC_LEFT = 80, SC_RIGHT = 79;
-    private static final int SC_A = 4, SC_Z = 29, SC_C = 6, SC_RETURN = 40, SC_ESCAPE = 41;
+    /* SDL scancodes, chosen for the engine's own pad defaults
+       (controls.c: accelerate CROSS, brake SQUARE, shift RTRIGGER/LTRIGGER, cameras TRIANGLE) */
+    private static final int SC_RETURN = 40, SC_ESCAPE = 41, SC_SPACE = 44;
+    private static final int SC_LSHIFT = 225, SC_LCTRL = 224, SC_BACKSPACE = 42;
 
     private static final String PREFS_CTL = "pref_ctl_layout";
     private boolean editMode;   // drag the controls instead of pressing them
@@ -448,13 +449,13 @@ public class MFactorActivity extends SDLActivity {
             pad.setLayoutParams(lp);
             placeControl("pad", pad, 0.01f, 0.72f);
 
-            placeControl("gas",   ctrlButton("gas",   "GAS",        SC_UP,     92, 70, 0.88f, 0.72f), 0.88f, 0.72f);
-            placeControl("brake", ctrlButton("brake", "BRAKE",      SC_DOWN,   92, 54, 0.88f, 0.87f), 0.88f, 0.87f);
-            placeControl("sup",   ctrlButton("sup",   "\u25b2 SHIFT", SC_A,      70, 40, 0.78f, 0.72f), 0.78f, 0.72f);
-            placeControl("sdn",   ctrlButton("sdn",   "\u25bc SHIFT", SC_Z,      70, 40, 0.78f, 0.87f), 0.78f, 0.87f);
-            placeControl("cam",   ctrlButton("cam",   "CAM",        SC_C,      56, 40, 0.70f, 0.72f), 0.70f, 0.72f);
-            placeControl("ok",    ctrlButton("ok",    "OK",         SC_RETURN, 56, 40, 0.70f, 0.87f), 0.70f, 0.87f);
-            placeControl("esc",   ctrlButton("esc",   "ESC",        SC_ESCAPE, 56, 40, 0.62f, 0.72f), 0.62f, 0.72f);
+            placeControl("gas",   ctrlButton("gas",   "GAS",        SC_RETURN,    92, 70, 0.88f, 0.72f), 0.88f, 0.72f);
+            placeControl("brake", ctrlButton("brake", "BRAKE",      SC_SPACE,     92, 54, 0.88f, 0.87f), 0.88f, 0.87f);
+            placeControl("sup",   ctrlButton("sup",   "\u25b2 SHIFT", SC_LSHIFT,    70, 40, 0.78f, 0.72f), 0.78f, 0.72f);
+            placeControl("sdn",   ctrlButton("sdn",   "\u25bc SHIFT", SC_LCTRL,     70, 40, 0.78f, 0.87f), 0.78f, 0.87f);
+            placeControl("cam",   ctrlButton("cam",   "CAM",        SC_BACKSPACE, 56, 40, 0.70f, 0.72f), 0.70f, 0.72f);
+            placeControl("ok",    ctrlButton("ok",    "OK",         SC_RETURN,    56, 40, 0.70f, 0.87f), 0.70f, 0.87f);
+            placeControl("esc",   ctrlButton("esc",   "ESC",        SC_ESCAPE,    56, 40, 0.62f, 0.72f), 0.62f, 0.72f);
 
         } catch (Exception e) {
             Log.w(TAG, "Could not add controls", e);

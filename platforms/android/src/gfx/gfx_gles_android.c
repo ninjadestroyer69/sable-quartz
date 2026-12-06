@@ -75,6 +75,21 @@ static void log_gl(const char *where) {
     GLenum e = glGetError();
     if (e != GL_NO_ERROR) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
 }
+/* TASK035: which operation raises the per-frame GL_INVALID_OPERATION (each site logged 10 times at most) */
+static void gl_check(const char *where) {
+    static const char *seen[64];
+    static int count[64];
+    static int nseen;
+    GLenum e = glGetError();
+    int i;
+    if (e == GL_NO_ERROR) return;
+    for (i = 0; i < nseen; i++) if (seen[i] == where) {
+        if (count[i]++ < 10) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
+        return;
+    }
+    if (nseen < 64) { seen[nseen] = where; count[nseen] = 1; nseen++;
+        MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e); }
+}
 
 static GLuint compile_shader(GLenum type, const char *src) {
     GLuint s = glCreateShader(type);
@@ -373,6 +388,7 @@ static void gles_target_bind(const GlTarget *t) {
         snprintf(g_last_op, sizeof(g_last_op), "target bind fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h);
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)t->fbo);
         glViewport(0, 0, t->w, t->h);
+        gl_check("target_bind");
         if (t->w != last_w || t->h != last_h) { last_w = t->w; last_h = t->h;
             MF_GL_LOGI("target bind: fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h); }
     } else {
@@ -1304,10 +1320,12 @@ static void gles_draw_indexed(int first, int count) {
     if(ib && ib->gl){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
+        gl_check("draw_indexed_vbo");
     } else if(ib && ib->block){
         const uint16_t *idx = (const uint16_t*)ib->block;
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
+        gl_check("draw_indexed_client");
     } else {
         /* no index buffer */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
@@ -1339,6 +1357,7 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     snprintf(g_last_op, sizeof(g_last_op), "drawc prog=%u count=%d stride=%d", g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, count, g_prog_layout.stride);
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx);
+    gl_check("draw_indexed_client2");
     if (g_prog_draws < 20) {
         float mvp[16];
         g_prog_draws++;
@@ -1389,6 +1408,7 @@ static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
        0.5 before the 3D car/track drew, making every 3D fragment fail the depth test. */
     glDepthMask(GL_FALSE);
     glDrawArrays(GL_TRIANGLES,0,count);
+    gl_check("draw2d");
     glDepthMask(GL_TRUE);
     glDisableVertexAttribArray((GLuint)g2_a_pos);
     glDisableVertexAttribArray((GLuint)g2_a_uv);
