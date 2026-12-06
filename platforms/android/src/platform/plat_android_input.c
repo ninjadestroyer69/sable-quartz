@@ -24,6 +24,8 @@ static unsigned g_mouse_buttons;
 static int g_mouse_wheel;
 static float g_touch_steer;
 static int g_touch_steer_set;
+static float g_touch_look_x, g_touch_look_y;
+static int g_touch_look_set;
 static int g_text_active;
 static int g_text_done;
 static int g_text_overlay;      /* TASK036: a real EditText holds the keyboard (Gboard) */
@@ -115,6 +117,12 @@ JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeSteer(
     g_touch_steer = v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v;
     g_touch_steer_set = 1;
 }
+JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeLook(JNIEnv *env, jclass cls, jfloat x, jfloat y) {
+    (void)env; (void)cls;
+    g_touch_look_x = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x;
+    g_touch_look_y = y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y;
+    g_touch_look_set = 1;
+}
 #endif
 void android_input_init(void) { g_w=1280; g_h=720; g_focus=1; g_surface_seq=1; }
 
@@ -203,6 +211,11 @@ void plat_pad_read(PlatPad *out) {
     if (g_keys[SDL_SCANCODE_LSHIFT]) out->buttons |= PLAT_BTN_RTRIGGER;
     if (g_keys[SDL_SCANCODE_A]) out->lx = 0;
     if (g_keys[SDL_SCANCODE_D]) out->lx = 255;
+    /* TASK035: the look pad drives the right stick (look left/right, rear look, free look) */
+    if (g_touch_look_set && (g_touch_look_x != 0.0f || g_touch_look_y != 0.0f)) {
+        out->rx = (unsigned char)(128 + (int)(g_touch_look_x * 127.0f));
+        out->ry = (unsigned char)(128 + (int)(g_touch_look_y * 127.0f));
+    }
     /* TASK035: the on-screen steering pad (analog axis, and the d-pad buttons
        for controller files that bind steering to buttons) */
     if (g_touch_steer_set && g_touch_steer != 0.0f) {

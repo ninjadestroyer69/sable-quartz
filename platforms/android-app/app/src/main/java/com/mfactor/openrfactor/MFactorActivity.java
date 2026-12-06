@@ -71,6 +71,7 @@ public class MFactorActivity extends SDLActivity {
 
     private static native void nativeKey(int scancode, boolean down);
     private static native void nativeSteer(float v);
+    private static native void nativeLook(float x, float y);
 
     private boolean pendingRestart;  // the folder changed: START must restart the app
     private EditText overlayEdit;
@@ -436,6 +437,12 @@ public class MFactorActivity extends SDLActivity {
 
     private void addControls() {
         try {
+            LookPad look = new LookPad(this);
+            FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(dp(120), dp(120));
+            llp.gravity = Gravity.TOP | Gravity.START;
+            look.setLayoutParams(llp);
+            placeControl("look", look, 0.70f, 0.30f);
+
             SteerPad pad = new SteerPad(this);
             pad.setOnTouchListener((v, e) -> {
                 if (!editMode) return false;      // normal: the pad steers in onTouchEvent
@@ -456,6 +463,53 @@ public class MFactorActivity extends SDLActivity {
 
         } catch (Exception e) {
             Log.w(TAG, "Could not add controls", e);
+        }
+    }
+
+    /** Two-axis look pad (right stick): look around in the car. */
+    private static class LookPad extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float kx, ky;
+        private boolean active;
+
+        LookPad(Context c) { super(c); }
+
+        @Override
+        protected void onDraw(Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) - 8;
+            if (r <= 0) return;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3f);
+            paint.setColor(0x33FFFFFF);
+            cv.drawCircle(cx, cy, r, paint);
+            paint.setColor(0x22000000);
+            cv.drawLine(cx - r, cy, cx + r, cy, paint);
+            cv.drawLine(cx, cy - r, cx, cy + r, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(active ? 0x99E8611C : 0x55FFFFFF);
+            cv.drawCircle(cx + kx * r, cy + ky * r, r * 0.25f, paint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) - 8;
+                if (r <= 0) return false;
+                kx = Math.max(-1f, Math.min(1f, (e.getX() - cx) / r));
+                ky = Math.max(-1f, Math.min(1f, (e.getY() - cy) / r));
+                active = true;
+                nativeLook(kx, ky);
+                invalidate();
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                kx = ky = 0; active = false;
+                nativeLook(0, 0);
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(e);
         }
     }
 
