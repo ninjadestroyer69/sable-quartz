@@ -543,6 +543,7 @@ static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CUL
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
 static void gles_depth_bias(int bias) { (void)bias; }
 static GLuint g_tex_white = 0;
+static int g_max_tex = 0; /* the GPU's GL_MAX_TEXTURE_SIZE (queried once) */
 static GLuint g_tex_black = 0;
 static GLuint g_tex_flat = 0;
 static GLuint g_tex_cube_black = 0;
@@ -589,9 +590,36 @@ static int make_prog2d(void){
     return 1;
 }
 
+/* Halve an RGBA picture (box filter), for textures over the GPU's limit. */
+static uint8_t *halve_rgba(const uint8_t *src, int w, int h, int *ow, int *oh) {
+    int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1, x, y;
+    uint8_t *out = (uint8_t*)malloc((size_t)nw * nh * 4);
+    if (!out) return NULL;
+    for (y = 0; y < nh; y++) for (x = 0; x < nw; x++) {
+        int sx = x * 2, sy = y * 2, c;
+        for (c = 0; c < 4; c++) {
+            int x1 = sx + 1 < w ? sx + 1 : sx, y1 = sy + 1 < h ? sy + 1 : sy;
+            unsigned v = src[((size_t)sy*w+sx)*4+c] + src[((size_t)sy*w+x1)*4+c]
+                       + src[((size_t)y1*w+sx)*4+c] + src[((size_t)y1*w+x1)*4+c];
+            out[((size_t)y*nw+x)*4+c] = (uint8_t)(v / 4);
+        }
+    }
+    *ow = nw; *oh = nh;
+    return out;
+}
+
 static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, int mips) {
-    GlTex t={0,0,0}; GLuint tex=0; (void)mips;
+    GlTex t={0,0,0}; GLuint tex=0; uint8_t *shrunk = NULL; (void)mips;
     if(!g_inited || !rgba || w<=0 || h<=0) return t;
+    if (!g_max_tex) { glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_max_tex); if (g_max_tex <= 0) g_max_tex = 2048; }
+    while (w > g_max_tex || h > g_max_tex) {
+        int nw, nh;
+        uint8_t *n = halve_rgba(shrunk ? shrunk : rgba, w, h, &nw, &nh);
+        free(shrunk);
+        if (!n) break;
+        shrunk = n; w = nw; h = nh;
+    }
+    if (shrunk) rgba = shrunk;
     ensure_white_tex();
     glGenTextures(1,&tex); glBindTexture(GL_TEXTURE_2D,tex);
     /* mipmaps for power-of-two sides (GLES2: NPOT textures cannot have them) */
@@ -607,6 +635,7 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D);
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
     if (g_tex_count <= 5) MF_GL_LOGI("tex made: id=%u %dx%d repeat=%d", (unsigned)tex, w, h, repeat);
+    free(shrunk);
     t.tex=tex; t.w=w; t.h=h; return t;
 }
 static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, int repeat, int mip_mode, int skip, int plain, uint32_t key) {
