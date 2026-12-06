@@ -12,10 +12,14 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
+import android.view.KeyEvent;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -41,6 +45,12 @@ public class MFactorActivity extends SDLActivity {
     private static final String PREFS_GAME_ROOT = "pref_game_root";
     private static final String GAME_ROOT_FILE = "game_root_path";
     private static final String DEFAULT_ROOT = "/storage/emulated/0/Download/rFactor";
+
+    // TASK036: native-driven text input overlay (a real EditText so Gboard always attaches).
+    private EditText overlayEdit;
+    private volatile int overlayState;   // 0 idle, 1 active, 2 done (enter), 3 cancelled
+    private volatile String overlayText;
+    private AlertDialog currentDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,7 +87,7 @@ public class MFactorActivity extends SDLActivity {
 
     private void showPickFolderDialog(String message) {
         try {
-            new AlertDialog.Builder(this)
+            showDialog(new AlertDialog.Builder(this)
                     .setTitle("MFactor game data")
                     .setMessage(message + "\n\nSelect the folder of your original rFactor installation (it contains GameData and UIData).")
                     .setPositiveButton("Select Game Data Folder", (d, w) -> requestGameDataFolder())
@@ -87,7 +97,7 @@ public class MFactorActivity extends SDLActivity {
                         else toast("Not valid: " + DEFAULT_ROOT + "\n" + v.describe());
                     })
                     .setNegativeButton("Quit", (d, w) -> finish())
-                    .show();
+                    .create());
         } catch (Exception e) {
             Log.e(TAG, "Dialog failed", e);
         }
@@ -106,6 +116,7 @@ public class MFactorActivity extends SDLActivity {
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
             lp.gravity = Gravity.TOP | Gravity.END;
             b.setLayoutParams(lp);
+            b.setFocusable(false);
             b.setOnClickListener(v -> showManageDialog());
             root.addView(b);
         } catch (Exception e) {
@@ -125,7 +136,7 @@ public class MFactorActivity extends SDLActivity {
                     toast("Game data folder forgotten; the engine default is used");
                 })
                 .setNegativeButton("Cancel", null);
-        d.show();
+        showDialog(d.create());
     }
 
     // ---------------------------------------------------------------- SAF picker
@@ -168,6 +179,8 @@ public class MFactorActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        /* TASK036: give focus back to the game surface after any external activity. */
+        getWindow().getDecorView().post(() -> getWindow().getDecorView().requestFocus());
 
         if (requestCode == REQ_ALL_FILES_ACCESS) {
             if (Build.VERSION.SDK_INT >= 30)
@@ -194,13 +207,13 @@ public class MFactorActivity extends SDLActivity {
             if (v.isValid()) {
                 saveAndUse(path);
             } else {
-                new AlertDialog.Builder(this)
+                showDialog(new AlertDialog.Builder(this)
                         .setTitle("Invalid game data folder")
                         .setMessage(path + "\n\n" + v.describe()
                                 + "\n\nSelect another folder.")
                         .setPositiveButton("Select another", (d, w) -> requestGameDataFolder())
                         .setNegativeButton("Cancel", null)
-                        .show();
+                        .create());
             }
         }
     }
@@ -310,6 +323,88 @@ public class MFactorActivity extends SDLActivity {
 
     private void toast(String s) {
         try { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+    }
+
+    private void showDialog(AlertDialog d) {
+        try {
+            if (currentDialog != null && currentDialog.isShowing()) currentDialog.dismiss();
+            currentDialog = d;
+            d.show();
+        } catch (Exception e) {
+            Log.e(TAG, "Dialog failed", e);
+        }
+    }
+
+    // ------------------------------------------------- text input overlay (Gboard)
+
+    /** Called from the native engine (JNI) when a text box takes the keyboard. */
+    public void showTextInputOverlay(final String initial, final int maxLen) {
+        runOnUiThread(() -> {
+            try {
+                if (overlayEdit != null) return;
+                overlayText = initial == null ? "" : initial;
+                overlayState = 1;
+                overlayEdit = new EditText(this);
+                overlayEdit.setText(overlayText);
+                overlayEdit.setSelection(overlayEdit.getText().length());
+                overlayEdit.setInputType(InputType.TYPE_CLASS_TEXT);
+                overlayEdit.setSingleLine(true);
+                overlayEdit.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                overlayEdit.setOnEditorActionListener((v, actionId, ev) -> { finishOverlay(true); return true; });
+                overlayEdit.setOnKeyListener((v, keyCode, ev) -> {
+                    if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) {
+                        finishOverlay(false);
+                        return true;
+                    }
+                    return false;
+                });
+                FrameLayout root = (FrameLayout) getWindow().getDecorView();
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+                lp.gravity = Gravity.BOTTOM;
+                root.addView(overlayEdit, lp);
+                overlayEdit.requestFocus();
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(overlayEdit, InputMethodManager.SHOW_IMPLICIT);
+                Log.i(TAG, "text overlay shown (max " + maxLen + ")");
+            } catch (Exception e) {
+                Log.e(TAG, "text overlay failed", e);
+                overlayState = 3;
+            }
+        });
+    }
+
+    private void finishOverlay(boolean enter) {
+        runOnUiThread(() -> {
+            if (overlayEdit == null) return;
+            overlayText = overlayEdit.getText().toString();
+            overlayState = enter ? 2 : 3;
+            try {
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(overlayEdit.getWindowToken(), 0);
+                ((FrameLayout) getWindow().getDecorView()).removeView(overlayEdit);
+            } catch (Exception e) {
+                Log.w(TAG, "text overlay cleanup", e);
+            }
+            overlayEdit = null;
+            Log.i(TAG, "text overlay finished: " + (enter ? "enter" : "cancel"));
+        });
+    }
+
+    /** Native poll: 0 idle, 1 active, 2 done (enter), 3 cancelled. */
+    public int textInputOverlayState() { return overlayState; }
+
+    /** Native takes the text once after state 2/3; resets to idle. */
+    public String textInputOverlayText() {
+        String t = overlayText;
+        if (overlayState == 2 || overlayState == 3) overlayState = 0;
+        return t == null ? "" : t;
+    }
+
+    /** Native cancel (Escape / menu closed). */
+    public void cancelTextInputOverlay() {
+        if (overlayEdit != null) finishOverlay(false);
+        else overlayState = 3;
     }
 
     // ---------------------------------------------------------------- SDL wiring

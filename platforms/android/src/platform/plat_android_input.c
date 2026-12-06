@@ -2,8 +2,21 @@
 #include "plat.h"
 #include "plat_android.h"
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_system.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#include <SDL3/SDL_version.h>
+#include <SDL3/SDL_system.h>
+#if SDL_MAJOR_VERSION > 3 || (SDL_MAJOR_VERSION == 3 && SDL_MINOR_VERSION >= 4)
+#define RF_SDL_ANDROID_JNIENV SDL_GetAndroidJNIEnv
+#define RF_SDL_ANDROID_ACTIVITY SDL_GetAndroidActivity
+#else
+#define RF_SDL_ANDROID_JNIENV SDL_AndroidGetJNIEnv
+#define RF_SDL_ANDROID_ACTIVITY SDL_AndroidGetActivity
+#endif
+#endif
 
 static SDL_Window *g_win;
 static int g_w=1280,g_h=720;
@@ -16,8 +29,81 @@ static unsigned g_mouse_buttons;
 static int g_mouse_wheel;
 static int g_text_active;
 static int g_text_done;
+static int g_text_overlay;      /* TASK036: a real EditText holds the keyboard (Gboard) */
 static char g_text_buf[512];
 static int g_text_max = 255;
+
+/* TASK036: the SDL Android soft keyboard did not appear on the tablet (the menu
+   stayed modal with no keyboard), so text input goes through a real EditText
+   overlay: Gboard always attaches to an EditText. The port's ABCD keyboard is
+   the fallback when the overlay cannot be created. */
+#ifdef __ANDROID__
+static JNIEnv *overlay_env(jobject *activity) {
+    JNIEnv *env = (JNIEnv *)RF_SDL_ANDROID_JNIENV();
+    *activity = (jobject)RF_SDL_ANDROID_ACTIVITY();
+    return (env && *activity) ? env : NULL;
+}
+static int overlay_show(const char *initial, int max_len) {
+    JNIEnv *env; jobject activity; jclass cls; jmethodID m; jstring js; int ok = 0;
+    if (!(env = overlay_env(&activity))) return 0;
+    cls = (*env)->GetObjectClass(env, activity);
+    if (!cls) return 0;
+    m = (*env)->GetMethodID(env, cls, "showTextInputOverlay", "(Ljava/lang/String;I)V");
+    if (m) {
+        js = (*env)->NewStringUTF(env, initial ? initial : "");
+        if (js) {
+            (*env)->CallVoidMethod(env, activity, m, js, (jint)max_len);
+            (*env)->DeleteLocalRef(env, js);
+            ok = !(*env)->ExceptionCheck(env);
+            if (!ok) (*env)->ExceptionClear(env);
+        }
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    return ok;
+}
+static int overlay_state(void) {
+    JNIEnv *env; jobject activity; jclass cls; jmethodID m; jint st = 0;
+    if (!(env = overlay_env(&activity))) return 0;
+    cls = (*env)->GetObjectClass(env, activity);
+    if (!cls) return 0;
+    m = (*env)->GetMethodID(env, cls, "textInputOverlayState", "()I");
+    if (m) { st = (*env)->CallIntMethod(env, activity, m); if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); st = 0; } }
+    (*env)->DeleteLocalRef(env, cls);
+    return (int)st;
+}
+static void overlay_text(char *out, size_t cap) {
+    JNIEnv *env; jobject activity; jclass cls; jmethodID m;
+    out[0] = 0;
+    if (!(env = overlay_env(&activity))) return;
+    cls = (*env)->GetObjectClass(env, activity);
+    if (!cls) return;
+    m = (*env)->GetMethodID(env, cls, "textInputOverlayText", "()Ljava/lang/String;");
+    if (m) {
+        jstring js = (jstring)(*env)->CallObjectMethod(env, activity, m);
+        if (js) {
+            const char *u = (*env)->GetStringUTFChars(env, js, NULL);
+            if (u) { snprintf(out, cap, "%s", u); (*env)->ReleaseStringUTFChars(env, js, u); }
+            (*env)->DeleteLocalRef(env, js);
+        }
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    }
+    (*env)->DeleteLocalRef(env, cls);
+}
+static void overlay_cancel(void) {
+    JNIEnv *env; jobject activity; jclass cls; jmethodID m;
+    if (!(env = overlay_env(&activity))) return;
+    cls = (*env)->GetObjectClass(env, activity);
+    if (!cls) return;
+    m = (*env)->GetMethodID(env, cls, "cancelTextInputOverlay", "()V");
+    if (m) { (*env)->CallVoidMethod(env, activity, m); if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env); }
+    (*env)->DeleteLocalRef(env, cls);
+}
+#else
+static int overlay_show(const char *initial, int max_len) { (void)initial; (void)max_len; return 0; }
+static int overlay_state(void) { return 0; }
+static void overlay_text(char *out, size_t cap) { if (out && cap) out[0] = 0; }
+static void overlay_cancel(void) {}
+#endif
 
 SDL_Window *android_window(void) { return g_win; }
 void android_input_init(void) { g_w=1280; g_h=720; g_focus=1; g_surface_seq=1; }
@@ -144,13 +230,24 @@ int plat_text_start(const char *title, const char *initial, int max_len) {
     (void)title; g_text_active = 1; g_text_done = PLAT_TEXT_RUNNING;
     snprintf(g_text_buf,sizeof(g_text_buf),"%s", initial?initial:"");
     g_text_max = max_len > 0 && max_len < (int)sizeof(g_text_buf) ? max_len : (int)sizeof(g_text_buf)-1;
-    ensure_window();
-    if (!g_win) return 0;                       /* no window: the port's own keyboard serves */
-    SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
-    SDL_StartTextInput(g_win);                  /* TASK035: Android IME (Gboard) */
-    return 1;                                  /* was 0: the engine always fell back to the ABCD keyboard */
+    /* TASK036: a real EditText overlay so Gboard attaches. 0: the port's ABCD keyboard. */
+    g_text_overlay = overlay_show(g_text_buf, g_text_max);
+    return g_text_overlay;
 }
 int plat_text_poll(char *out, size_t cap) {
+    if (g_text_overlay) {
+        int st = overlay_state();
+        if (st == 1) return PLAT_TEXT_RUNNING;
+        if (st == 2 || st == 3) {
+            char t[512];
+            overlay_text(t, sizeof(t));
+            if (st == 2) snprintf(g_text_buf, sizeof(g_text_buf), "%s", t);
+            g_text_overlay = 0; g_text_active = 0;
+            if (out && cap) snprintf(out, cap, "%s", g_text_buf);
+            return st == 2 ? PLAT_TEXT_ENTER : PLAT_TEXT_CANCEL;
+        }
+        g_text_overlay = 0; g_text_active = 0;
+    }
     if (out && cap) snprintf(out,cap,"%s",g_text_buf);
     if (!g_text_active) {
         if (g_win) SDL_StopTextInput(g_win);
@@ -158,7 +255,11 @@ int plat_text_poll(char *out, size_t cap) {
     }
     return PLAT_TEXT_RUNNING;
 }
-void plat_text_cancel(void) { g_text_active = 0; g_text_done = PLAT_TEXT_CANCEL; if (g_win) SDL_StopTextInput(g_win); }
+void plat_text_cancel(void) {
+    if (g_text_overlay) { overlay_cancel(); g_text_overlay = 0; }
+    g_text_active = 0; g_text_done = PLAT_TEXT_CANCEL;
+    if (g_win) SDL_StopTextInput(g_win);
+}
 
 void plat_joy_enumerate(void) { /* no hotplug enumeration in termux milestone */ }
 int plat_joy_info(int slot, PlatJoyInfo *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); return 0; }
