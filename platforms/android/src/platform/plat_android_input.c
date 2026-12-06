@@ -22,6 +22,8 @@ static float g_mouse_dx, g_mouse_dy;
 static int g_mouse_x, g_mouse_y, g_mouse_inside = 1;
 static unsigned g_mouse_buttons;
 static int g_mouse_wheel;
+static float g_touch_steer;
+static int g_touch_steer_set;
 static int g_text_active;
 static int g_text_done;
 static int g_text_overlay;      /* TASK036: a real EditText holds the keyboard (Gboard) */
@@ -101,6 +103,19 @@ static void overlay_cancel(void) {}
 #endif
 
 SDL_Window *android_window(void) { return g_win; }
+
+#ifdef __ANDROID__
+/* TASK035: the on-screen controls call these (MFactorActivity native methods). */
+JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeKey(JNIEnv *env, jclass cls, jint sc, jboolean down) {
+    (void)env; (void)cls;
+    if (sc >= 0 && sc < (jint)sizeof(g_keys)) g_keys[sc] = down ? 1 : 0;
+}
+JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeSteer(JNIEnv *env, jclass cls, jfloat v) {
+    (void)env; (void)cls;
+    g_touch_steer = v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v;
+    g_touch_steer_set = 1;
+}
+#endif
 void android_input_init(void) { g_w=1280; g_h=720; g_focus=1; g_surface_seq=1; }
 
 static void ensure_window(void) {
@@ -188,6 +203,9 @@ void plat_pad_read(PlatPad *out) {
     if (g_keys[SDL_SCANCODE_LSHIFT]) out->buttons |= PLAT_BTN_RTRIGGER;
     if (g_keys[SDL_SCANCODE_A]) out->lx = 0;
     if (g_keys[SDL_SCANCODE_D]) out->lx = 255;
+    /* TASK035: the on-screen steering pad (analog) */
+    if (g_touch_steer_set && g_touch_steer != 0.0f)
+        out->lx = (unsigned char)(128 + (int)(g_touch_steer * 127.0f));
     if (g_keys[SDL_SCANCODE_W]) out->ly = 0;
     if (g_keys[SDL_SCANCODE_S]) out->ly = 255;
     out->touches = 0; out->touch_u = 0; out->touch_v = 0;

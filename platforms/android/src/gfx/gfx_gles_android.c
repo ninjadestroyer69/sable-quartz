@@ -142,6 +142,7 @@ static void mat_translate(float *m,float x,float y,float z){ float t[16]; mat_id
 static void mat_rotate_y(float *m,float a){ float r[16]; mat_identity(r); r[0]=cosf(a); r[2]=-sinf(a); r[8]=sinf(a); r[10]=cosf(a); mat_mul(m,m,r); }
 static void mat_rotate_x(float *m,float a){ float r[16]; mat_identity(r); r[5]=cosf(a); r[6]=sinf(a); r[9]=-sinf(a); r[10]=cosf(a); mat_mul(m,m,r); }
 
+static void draw_diagnostic_cube(void) __attribute__((unused));
 static void draw_diagnostic_cube(void) {
     /* Simple colored cube to prove real 3D rendering. */
     static const float v[] = {
@@ -308,10 +309,8 @@ static unsigned g_fps_frames = 0;
 static void gles_frame_end(int system_dialog) {
     (void)system_dialog;
     if (!g_inited) return;
-    /* Fallback: if engine issued no draw calls this frame, show diagnostic cube. */
-    if (g_frame_draw2d == 0 && g_frame_drawi == 0) draw_diagnostic_cube();
-    draw_overlay_bars();
-    /* TASK035: the SHOT button writes a request file; capture the screen to Download/ as TGA. */
+    /* TASK035: no debug overlay: the game's own picture only.
+       (the SHOT button writes a request file; capture the screen to Download/ as TGA) */
     if ((g_frame % 30) == 0) {
         char req[1200], out[1200];
         snprintf(req, sizeof(req), "%s/shot_request", android_port_dir());
@@ -1301,6 +1300,15 @@ static void gles_draw_indexed(int first, int count) {
     }
     if (g_prog_draws < 20) log_gl("prog draw");
     if ((g_drawi_count % 5000) == 0) MF_GL_LOGI("draw mark: %u draws, target fbo=%d", g_drawi_count, 0);
+    if ((g_drawi_count % 250000) == 0) {
+        GLint vp[4] = {0,0,0,0}; GLboolean dt = 0, bl = 0;
+        glGetIntegerv(GL_VIEWPORT, vp);
+        dt = glIsEnabled(GL_DEPTH_TEST);
+        bl = glIsEnabled(GL_BLEND);
+        MF_GL_LOGI("draw state: n=%u vp=%d,%d %dx%d depth=%d blend=%d mvp0=%.2f,%.2f,%.2f,%.2f mvp3=%.2f,%.2f,%.2f,%.2f",
+                   g_drawi_count, vp[0], vp[1], vp[2], vp[3], (int)dt, (int)bl,
+                   g_proj[0], g_proj[1], g_proj[2], g_proj[3], g_proj[12], g_proj[13], g_proj[14], g_proj[15]);
+    }
     g_drawi_count++; g_frame_drawi++;
 }
 static void gles_draw_indexed_client(const uint16_t *idx, int count) {

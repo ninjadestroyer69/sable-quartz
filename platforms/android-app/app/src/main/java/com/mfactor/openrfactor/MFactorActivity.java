@@ -8,6 +8,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -21,6 +23,8 @@ import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -63,6 +67,9 @@ public class MFactorActivity extends SDLActivity {
     private static final int C_ACCENT = 0xFFE8611C;
     private static final int C_DARK = 0xFF0E0E12;
 
+    private static native void nativeKey(int scancode, boolean down);
+    private static native void nativeSteer(float v);
+
     private FrameLayout cardLayer;   // scrim + card
     private boolean pendingRestart;  // the folder changed: START must restart the app
     private EditText overlayEdit;
@@ -97,6 +104,7 @@ public class MFactorActivity extends SDLActivity {
         }
 
         getWindow().getDecorView().post(this::addChips);
+        getWindow().getDecorView().post(this::addControls);
     }
 
     // ------------------------------------------------------------------ modern card
@@ -145,6 +153,7 @@ public class MFactorActivity extends SDLActivity {
             cardLayer.setLayoutParams(new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             cardLayer.setFocusable(false);
+            cardLayer.setClickable(true);
 
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -326,12 +335,121 @@ public class MFactorActivity extends SDLActivity {
         TextView b = new TextView(this);
         b.setText(label);
         b.setTextColor(0xB0FFFFFF);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(14), dp(6), dp(14), dp(8));
-        b.setBackground(rounded(0x66000000, 16, 0x22FFFFFF));
+        b.setPadding(dp(10), dp(3), dp(10), dp(4));
+        b.setAlpha(0.45f);
+        b.setBackground(rounded(0x44000000, 12, 0x14FFFFFF));
         b.setFocusable(false);
         return b;
+    }
+
+    // ------------------------------------------------------------------ touch controls
+
+    /* SDL scancodes */
+    private static final int SC_UP = 82, SC_DOWN = 81, SC_LEFT = 80, SC_RIGHT = 79;
+    private static final int SC_A = 4, SC_Z = 29, SC_C = 6, SC_RETURN = 40, SC_ESCAPE = 41;
+
+    private View ctrlButton(String label, int sc, int wDp, int hDp) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextColor(0xCCFFFFFF);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setAlpha(0.5f);
+        b.setBackground(rounded(0x55000000, 14, 0x22FFFFFF));
+        b.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) { nativeKey(sc, true); v.setAlpha(0.95f); return true; }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { nativeKey(sc, false); v.setAlpha(0.5f); return true; }
+            return false;
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(wDp), dp(hDp));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void place(View v, int gravity, int mx, int my) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+        lp.gravity = gravity;
+        lp.leftMargin = mx; lp.rightMargin = mx;
+        lp.topMargin = my; lp.bottomMargin = my;
+        ((FrameLayout) getWindow().getDecorView()).addView(v, lp);
+    }
+
+    private void addControls() {
+        try {
+            /* steering pad: bottom-left, analog */
+            SteerPad pad = new SteerPad(this);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(140), dp(140));
+            lp.gravity = Gravity.BOTTOM | Gravity.START;
+            lp.leftMargin = dp(12); lp.bottomMargin = dp(12);
+            ((FrameLayout) getWindow().getDecorView()).addView(pad, lp);
+
+            /* right side: gas above brake */
+            View gas = ctrlButton("GAS", SC_UP, 92, 70);
+            place(gas, Gravity.BOTTOM | Gravity.END, 12, 96);
+            View brake = ctrlButton("BRAKE", SC_DOWN, 92, 54);
+            place(brake, Gravity.BOTTOM | Gravity.END, 12, 30);
+
+            /* middle row: shift up / down / camera / enter / esc */
+            View sUp = ctrlButton("\u25b2 SHIFT", SC_A, 70, 40);
+            place(sUp, Gravity.BOTTOM | Gravity.END, 112, 30);
+            View sDn = ctrlButton("\u25bc SHIFT", SC_Z, 70, 40);
+            place(sDn, Gravity.BOTTOM | Gravity.END, 112, 78);
+            View cam = ctrlButton("CAM", SC_C, 56, 40);
+            place(cam, Gravity.BOTTOM | Gravity.END, 190, 30);
+            View enter = ctrlButton("OK", SC_RETURN, 56, 40);
+            place(enter, Gravity.BOTTOM | Gravity.END, 190, 78);
+            View esc = ctrlButton("ESC", SC_ESCAPE, 56, 40);
+            place(esc, Gravity.BOTTOM | Gravity.END, 254, 30);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not add controls", e);
+        }
+    }
+
+    /** Horizontal analog steering pad. */
+    private static class SteerPad extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float knob;   // -1..1
+        private boolean active;
+
+        SteerPad(Context c) { super(c); }
+
+        @Override
+        protected void onDraw(Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) - 8;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3f);
+            paint.setColor(0x33FFFFFF);
+            cv.drawCircle(cx, cy, r, paint);
+            paint.setColor(0x22000000);
+            cv.drawLine(cx - r, cy, cx + r, cy, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(active ? 0x99E8611C : 0x55FFFFFF);
+            cv.drawCircle(cx + knob * r, cy, r * 0.28f, paint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                float cx = getWidth() / 2f, r = Math.min(cx, getHeight() / 2f) - 8;
+                knob = Math.max(-1f, Math.min(1f, (e.getX() - cx) / r));
+                active = true;
+                nativeSteer(knob);
+                invalidate();
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                knob = 0; active = false;
+                nativeSteer(0);
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(e);
+        }
     }
 
     // ------------------------------------------------------------------ SAF picker
