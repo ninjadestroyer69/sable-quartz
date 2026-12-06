@@ -371,6 +371,10 @@ public class MFactorActivity extends SDLActivity {
                 overlayEdit.setInputType(InputType.TYPE_CLASS_TEXT);
                 overlayEdit.setSingleLine(true);
                 overlayEdit.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                overlayEdit.setHint("Type here, then press Done");
+                overlayEdit.setTextColor(Color.BLACK);
+                overlayEdit.setBackgroundColor(Color.WHITE);
+                overlayEdit.setPadding(24, 16, 24, 16);
                 overlayEdit.setOnEditorActionListener((v, actionId, ev) -> { finishOverlay(true); return true; });
                 overlayEdit.setOnKeyListener((v, keyCode, ev) -> {
                     if (ev.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) {
@@ -380,9 +384,10 @@ public class MFactorActivity extends SDLActivity {
                     return false;
                 });
                 FrameLayout root = (FrameLayout) getWindow().getDecorView();
+                /* TASK035/036: at the TOP - the soft keyboard covers the bottom of the screen. */
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-                lp.gravity = Gravity.BOTTOM;
+                lp.gravity = Gravity.TOP;
                 root.addView(overlayEdit, lp);
                 overlayEdit.requestFocus();
                 InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
