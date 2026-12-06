@@ -979,7 +979,6 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o, 0.0, 1.0) * fTint;\n");
-    sb_add(&fsw, " o.rgb = mix(vFogColor.rgb, o.rgb, clamp(vN.w, 0.0, 1.0));\n");
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     sb_add(&fsw, " if (uTestOn > 0 && o.a < fRef) discard;\n");
