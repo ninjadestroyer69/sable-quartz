@@ -70,7 +70,6 @@ public class MFactorActivity extends SDLActivity {
     private static native void nativeKey(int scancode, boolean down);
     private static native void nativeSteer(float v);
 
-    private FrameLayout cardLayer;   // scrim + card
     private boolean pendingRestart;  // the folder changed: START must restart the app
     private EditText overlayEdit;
     private volatile int overlayState;
@@ -82,32 +81,32 @@ public class MFactorActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            try {
-                startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName())), REQ_ALL_FILES_ACCESS);
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to open All files access settings", e);
-            }
-        }
-
         String saved = loadSavedRoot();
         if (saved != null && validateGameRoot(saved).isValid()) {
+            /* Usable folder remembered: straight to the game menu, no prompt. */
             writeGameRootForNative(saved);
             Log.i(TAG, "Restored game root: " + saved);
-            final String s0 = saved;
-            getWindow().getDecorView().post(() -> showReadyCard(s0, false));
+        } else if (saved != null) {
+            Log.w(TAG, "Saved game root is no longer usable: " + saved);
+            getWindow().getDecorView().post(() -> showPickerPage("The selected folder is not accessible any more."));
         } else {
-            if (saved != null) Log.w(TAG, "Saved game root is no longer valid: " + saved);
-            final String msg = saved == null ? null : "The previously selected folder is missing or incomplete.";
-            getWindow().getDecorView().post(() -> showPickerCard(msg, true));
+            getWindow().getDecorView().post(() -> showPickerPage(null));
         }
 
         getWindow().getDecorView().post(this::addChips);
         getWindow().getDecorView().post(this::addControls);
     }
 
-    // ------------------------------------------------------------------ modern card
+    // ------------------------------------------------------------------ full-screen pages
+
+    private LinearLayout pageLayer;
+
+    private static class Row {
+        final String label;
+        final Runnable action;
+        final int colour;
+        Row(String label, Runnable action, int colour) { this.label = label; this.action = action; this.colour = colour; }
+    }
 
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -121,149 +120,123 @@ public class MFactorActivity extends SDLActivity {
         return g;
     }
 
-    private TextView button(String label, int bg, int fg, int stroke) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextColor(fg);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(16), dp(12), dp(16), dp(12));
-        b.setBackground(rounded(bg, 12, stroke));
-        return b;
-    }
-
-    private void dismissCard() {
-        if (cardLayer != null) {
-            try { ((FrameLayout) getWindow().getDecorView()).removeView(cardLayer); } catch (Exception ignored) {}
-            cardLayer = null;
+    private void dismissPage() {
+        if (pageLayer != null) {
+            try { ((FrameLayout) getWindow().getDecorView()).removeView(pageLayer); } catch (Exception ignored) {}
+            pageLayer = null;
         }
     }
 
-    /** The modern dark card over the game: pick / manage / invalid. */
-    private void showCard(String title, String message, String path, String error,
-                          String primary, Runnable onPrimary,
-                          String secondary, Runnable onSecondary,
-                          String tertiary, Runnable onTertiary) {
-        try {
-            dismissCard();
-            FrameLayout root = (FrameLayout) getWindow().getDecorView();
-            cardLayer = new FrameLayout(this);
-            cardLayer.setBackgroundColor(0xC0000000);
-            cardLayer.setLayoutParams(new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            cardLayer.setFocusable(false);
-            cardLayer.setClickable(true);
+    private void pageRow(LinearLayout page, Row r) {
+        TextView b = new TextView(this);
+        b.setText(r.label);
+        b.setTextColor(r.colour);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        b.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        b.setPadding(dp(16), dp(15), dp(16), dp(15));
+        GradientDrawable g = rounded(0x14FFFFFF, 10, 0x10FFFFFF);
+        b.setBackground(g);
+        b.setOnClickListener(v -> {
+            g.setColor(0x33E8611C);
+            b.postDelayed(() -> {
+                dismissPage();
+                if (r.action != null) r.action.run();
+            }, 90);
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        page.addView(b, lp);
+    }
 
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(rounded(C_CARD, 22, C_STROKE));
-            int pad = dp(22);
-            card.setPadding(pad, pad, pad, dp(14));
+    /** A full-screen menu page in the game's style (not a floating dialog). */
+    private void showPage(String title, String subtitle, String path, String error, final Row... rows) {
+        try {
+            dismissPage();
+            FrameLayout root = (FrameLayout) getWindow().getDecorView();
+            LinearLayout page = new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            page.setBackgroundColor(0xF00C0C10);
+            page.setPadding(dp(48), dp(32), dp(48), dp(32));
+            page.setClickable(true);
 
             TextView t = new TextView(this);
             t.setText(title);
-            t.setTextColor(C_TITLE);
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-            t.setTypeface(Typeface.DEFAULT_BOLD);
-            card.addView(t);
+            t.setTextColor(0xFFFFFFFF);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
+            t.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC));
+            page.addView(t);
 
-            if (message != null) {
-                TextView m = new TextView(this);
-                m.setText(message);
-                m.setTextColor(C_TEXT);
-                m.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                m.setPadding(0, dp(6), 0, 0);
-                card.addView(m);
+            if (subtitle != null) {
+                TextView st = new TextView(this);
+                st.setText(subtitle);
+                st.setTextColor(0xFF9A9AA6);
+                st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                st.setPadding(0, dp(4), 0, 0);
+                page.addView(st);
             }
 
             if (path != null) {
                 TextView chip = new TextView(this);
                 chip.setText(path);
-                chip.setTextColor(C_PATH);
+                chip.setTextColor(0xFF9FD4FF);
                 chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 chip.setTypeface(Typeface.MONOSPACE);
                 chip.setPadding(dp(12), dp(8), dp(12), dp(8));
-                chip.setBackground(rounded(0x66101018, 10, 0x22FFFFFF));
+                chip.setBackground(rounded(0x66101018, 8, 0x22FFFFFF));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(12);
-                chip.setLayoutParams(lp);
-                card.addView(chip);
+                lp.topMargin = dp(14);
+                page.addView(chip, lp);
             }
 
             if (error != null) {
                 TextView e = new TextView(this);
                 e.setText(error);
-                e.setTextColor(C_ERR);
+                e.setTextColor(0xFFFF6B6B);
                 e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                e.setPadding(0, dp(10), 0, 0);
-                card.addView(e);
+                e.setPadding(0, dp(8), 0, 0);
+                page.addView(e);
             }
 
-            LinearLayout buttons = new LinearLayout(this);
-            buttons.setOrientation(LinearLayout.VERTICAL);
-            buttons.setPadding(0, dp(16), 0, 0);
-            card.addView(buttons);
+            TextView gap = new TextView(this);
+            gap.setPadding(0, dp(10), 0, 0);
+            page.addView(gap);
+            for (Row r : rows) pageRow(page, r);
 
-            if (primary != null) {
-                TextView b = button(primary, C_ACCENT, Color.WHITE, 0);
-                b.setOnClickListener(v -> { dismissCard(); if (onPrimary != null) onPrimary.run(); });
-                buttons.addView(b, rowLp());
-            }
-            if (secondary != null) {
-                TextView b = button(secondary, 0x22FFFFFF, Color.WHITE, 0x44FFFFFF);
-                b.setOnClickListener(v -> { dismissCard(); if (onSecondary != null) onSecondary.run(); });
-                buttons.addView(b, rowLp());
-            }
-            if (tertiary != null) {
-                TextView b = button(tertiary, Color.TRANSPARENT, C_TEXT, 0);
-                b.setOnClickListener(v -> { dismissCard(); if (onTertiary != null) onTertiary.run(); });
-                buttons.addView(b, rowLp());
-            }
-
-            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(360), FrameLayout.LayoutParams.WRAP_CONTENT);
-            clp.gravity = Gravity.CENTER;
-            cardLayer.addView(card, clp);
-            root.addView(cardLayer);
+            root.addView(page, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            pageLayer = page;
         } catch (Exception e) {
-            Log.e(TAG, "Card failed", e);
+            Log.e(TAG, "Page failed", e);
         }
     }
 
-    private LinearLayout.LayoutParams rowLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
-        return lp;
-    }
-
-    private void showPickerCard(String note, boolean canQuit) {
-        showCard("MFactor",
-                note != null ? note : "Choose the folder of your original rFactor installation (it contains GameData and UIData).",
-                loadSavedRoot() != null ? loadSavedRoot() : "default: " + DEFAULT_ROOT,
+    /** Where the player is if the remembered folder cannot be used. */
+    private void showPickerPage(String note) {
+        String cur = loadSavedRoot();
+        showPage("MFactor",
+                (note != null ? note + " " : "") + "Select your original rFactor installation folder.",
+                cur != null ? cur : "default: " + DEFAULT_ROOT,
                 null,
-                "Browse folders", this::requestGameDataFolder,
-                "Use Download/rFactor", () -> {
+                new Row("Select Game Data Folder", this::requestGameDataFolder, 0xFFFFFFFF),
+                new Row("Use Download/rFactor", () -> {
                     Validation v = validateGameRoot(DEFAULT_ROOT);
                     if (v.isValid()) saveAndUse(DEFAULT_ROOT);
-                    else showCard("MFactor", "That folder is not a valid rFactor installation.", DEFAULT_ROOT, v.describe(),
-                            "Browse folders", this::requestGameDataFolder, null, null, "Cancel", null);
-                },
-                canQuit ? "Quit" : "Cancel", canQuit ? this::finish : null);
+                    else showPickerPage("That folder is not a valid rFactor installation: " + v.describe());
+                }, 0xFFD8D8E0),
+                new Row("Quit", this::finish, 0xFF9A9AA6));
     }
 
-    /** Folder accepted: START (restarts if the root changed), Change, or Mods/graphics info. */
-    private void showReadyCard(String path, boolean restartNeeded) {
+    /** Folder accepted: START (restarts when the root changed), Change, Mods/graphics. */
+    private void showReadyPage(String path, boolean restartNeeded) {
         pendingRestart = restartNeeded;
-        String mods = modsLine(path);
-        String gfx = graphicsLine();
-        showCard("MFactor",
-                (restartNeeded ? "Game data folder set - START restarts MFactor to load it." : "Ready to play.") + "\n\n" + mods + "\n" + gfx,
+        showPage("MFactor",
+                (restartNeeded ? "Game data folder set." : "Ready to play.") + "\n" + modsLine(path) + "\n" + graphicsLine(),
                 path, null,
-                restartNeeded ? "OK \u00b7 START (restart)" : "START", () -> { if (pendingRestart) restartApp(); },
-                "Change folder", this::requestGameDataFolder,
-                "Cancel", null);
+                new Row(restartNeeded ? "START  (restart)" : "START", () -> { if (pendingRestart) restartApp(); }, 0xFFE8611C),
+                new Row("Change folder", this::requestGameDataFolder, 0xFFFFFFFF),
+                new Row("Cancel", null, 0xFF9A9AA6));
     }
 
     private String modsLine(String root) {
@@ -281,19 +254,17 @@ public class MFactorActivity extends SDLActivity {
         return "Graphics: OpenGL ES 2.0  \u00b7  " + dm.widthPixels + "\u00d7" + dm.heightPixels + "  \u00b7  landscape";
     }
 
-    private void showManageCard() {
+    private void showManagePage() {
         String cur = loadSavedRoot();
         Validation v = cur != null ? validateGameRoot(cur) : null;
-        showCard("Game data",
-                cur == null ? "No folder selected - the engine uses its default." : (v.isValid() ? "Valid rFactor installation." : "The selected folder is not valid."),
+        showPage("Game data",
+                cur == null ? "No folder selected - the engine uses its default." :
+                        (v.isValid() ? "Valid rFactor installation." : "The selected folder is not valid."),
                 cur != null ? cur : DEFAULT_ROOT,
                 (v != null && !v.isValid()) ? v.describe() : null,
-                "Change folder", this::requestGameDataFolder,
-                "Forget", () -> {
-                    forgetRoot();
-                    toast("Folder forgotten");
-                },
-                "Cancel", null);
+                new Row("Change folder", this::requestGameDataFolder, 0xFFFFFFFF),
+                new Row("Forget folder", () -> { forgetRoot(); toast("Folder forgotten"); }, 0xFFFF8080),
+                new Row("Back to game", null, 0xFF9A9AA6));
     }
 
     // ------------------------------------------------------------------ chips
@@ -306,7 +277,7 @@ public class MFactorActivity extends SDLActivity {
             col.setOrientation(LinearLayout.VERTICAL);
 
             TextView menu = chip("MENU");
-            menu.setOnClickListener(v -> showManageCard());
+            menu.setOnClickListener(v -> showManagePage());
             TextView shot = chip("SHOT");
             shot.setOnClickListener(v -> {
                 try {
@@ -510,6 +481,16 @@ public class MFactorActivity extends SDLActivity {
     // ------------------------------------------------------------------ SAF picker
 
     public void requestGameDataFolder() {
+        /* Ask for All files access only now, not at launch. */
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            try {
+                startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())), REQ_ALL_FILES_ACCESS);
+                return;
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to open All files access settings", e);
+            }
+        }
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -549,6 +530,9 @@ public class MFactorActivity extends SDLActivity {
         if (requestCode == REQ_ALL_FILES_ACCESS) {
             if (Build.VERSION.SDK_INT >= 30)
                 Log.i(TAG, "All files access result: " + Environment.isExternalStorageManager());
+            if (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) {
+                getWindow().getDecorView().postDelayed(this::requestGameDataFolder, 300);
+            }
             return;
         }
 
@@ -563,8 +547,10 @@ public class MFactorActivity extends SDLActivity {
             }
             String path = treeUriToPath(uri);
             if (path == null) {
-                showCard("MFactor", "This folder provider is not supported.", uri.toString(),
-                        "Choose a folder on internal storage.", "Browse folders", this::requestGameDataFolder, null, null, "Cancel", null);
+                showPage("MFactor", "This folder provider is not supported. Choose a folder on internal storage.",
+                        uri.toString(), null,
+                        new Row("Select Game Data Folder", this::requestGameDataFolder, 0xFFFFFFFF),
+                        new Row("Cancel", null, 0xFF9A9AA6));
                 return;
             }
             Validation v = validateGameRoot(path);
@@ -572,8 +558,9 @@ public class MFactorActivity extends SDLActivity {
                 saveAndUse(path);
             } else {
                 final String p = path;
-                showCard("Invalid game data folder", "Select another folder.", p, v.describe(),
-                        "Select another", this::requestGameDataFolder, null, null, "Cancel", null);
+                showPage("Invalid game data folder", "Select another folder.", p, v.describe(),
+                        new Row("Select another folder", this::requestGameDataFolder, 0xFFFFFFFF),
+                        new Row("Cancel", null, 0xFF9A9AA6));
             }
         }
     }
@@ -643,7 +630,7 @@ public class MFactorActivity extends SDLActivity {
     private void saveAndUse(String path) {
         getSharedPreferences(PREFS_GAME_ROOT, MODE_PRIVATE).edit().putString("selected_root", path).apply();
         writeGameRootForNative(path);
-        showReadyCard(path, true);
+        showReadyPage(path, true);
     }
 
     private void forgetRoot() {
