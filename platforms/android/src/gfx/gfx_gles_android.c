@@ -1219,14 +1219,14 @@ static void gles_prog_material(GfxProg *p, const GfxMatParams *m) {
 static void gles_prog_projector(GfxProg *p, const GfxProjParams *pp) { (void)p;(void)pp; }
 static void gles_prog_shadow(GfxProg *p, const GfxShadowParams *sp) { (void)p;(void)sp; }
 static void gles_prog_sky(GfxProg *p, const GfxSkyParams *sp) { (void)p;(void)sp; }
-static int gles_sun_shadow_make(int side, int n) { (void)side;(void)n; return 1; }
-static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void)k;(void)proj;(void)keep; return 1; }
+static int gles_sun_shadow_make(int side, int n) { (void)side;(void)n; return 0; /* no shadow maps: the engine skips the pass instead of drawing casters on screen */ }
+static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void)k;(void)proj;(void)keep; return 0; }
 static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }
 static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
 static void gles_sun_shadow_set(const GfxSunShadow *s) { (void)s; }
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }
-static int gles_car_cover_make(int k, int side) { (void)k;(void)side; return 1; }
+static int gles_car_cover_make(int k, int side) { (void)k;(void)side; return 0; /* no cover maps */ }
 static void gles_car_cover_begin(int k, const float proj[16]) { (void)k;(void)proj; }
 static void gles_car_cover_end(void) {}
 static unsigned gles_car_cover_tex(int k) { (void)k; return 0; }
