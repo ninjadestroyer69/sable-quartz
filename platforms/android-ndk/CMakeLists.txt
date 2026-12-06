@@ -37,6 +37,7 @@ set(RF_ANDROID_PLATFORM
   ${RFPC_REPO_DIR}/platforms/android/src/platform/plat_android_fs.c
   ${RFPC_REPO_DIR}/platforms/android/src/platform/plat_android_input.c
   ${RFPC_REPO_DIR}/platforms/android/src/platform/plat_android_net.c
+  ${RFPC_REPO_DIR}/platforms/android/src/platform/android_entry.c
 )
 set(RF_ANDROID_GFX
   ${RFPC_REPO_DIR}/platforms/android/src/gfx/gfx_android_stub.c
