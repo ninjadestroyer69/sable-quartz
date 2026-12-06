@@ -68,6 +68,7 @@ jobs:
             -DANDROID_ABI=${ANDROID_ABI} \
             -DANDROID_PLATFORM=android-${ANDROID_API} \
             -DCMAKE_BUILD_TYPE=Release \
+            -DMF_BUILD_SHA="$GITHUB_SHA" \
             -DSDL3_DIR="$PWD/build/android-deps/sdl3/lib/cmake/SDL3"
           cmake --build build/android-ndk -j$(nproc)
 

@@ -64,6 +64,9 @@ target_include_directories(Open-rFactor PRIVATE
   ${CMAKE_BINARY_DIR}/gen)
 
 target_compile_definitions(Open-rFactor PRIVATE ${RFV_DEFINITIONS_PC} RF_ANDROID=1)
+if(MF_BUILD_SHA)
+  target_compile_definitions(Open-rFactor PRIVATE MF_BUILD_SHA="${MF_BUILD_SHA}")
+endif()
 target_compile_options(Open-rFactor PRIVATE -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-function)
 find_library(ANDROID_GLESV2_LIB GLESv2)
 target_link_libraries(Open-rFactor PRIVATE rfpc_lua SDL3::SDL3 ${ANDROID_ZLIB} m dl ${ANDROID_LOG_LIB} ${ANDROID_GLESV2_LIB})

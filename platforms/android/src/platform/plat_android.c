@@ -197,6 +197,9 @@ int plat_id(void) { return PLAT_PC; /* reuse PC data/profile layout semantics */
 
 void plat_start(void) {
     g_boot_ns = (uint64_t)SDL_GetTicksNS();
+#ifdef MF_BUILD_SHA
+    android_log("MFactor build: %s", MF_BUILD_SHA);
+#endif
     mf_crash_handlers();
     android_paths_init();
     android_fs_init();
