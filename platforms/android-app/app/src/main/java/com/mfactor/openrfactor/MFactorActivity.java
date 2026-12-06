@@ -344,13 +344,18 @@ public class MFactorActivity extends SDLActivity {
         return b;
     }
 
-    // ------------------------------------------------------------------ touch controls
+    // ------------------------------------------------------------------ touch controls (draggable)
 
     /* SDL scancodes */
     private static final int SC_UP = 82, SC_DOWN = 81, SC_LEFT = 80, SC_RIGHT = 79;
     private static final int SC_A = 4, SC_Z = 29, SC_C = 6, SC_RETURN = 40, SC_ESCAPE = 41;
 
-    private View ctrlButton(String label, int sc, int wDp, int hDp) {
+    private static final String PREFS_CTL = "pref_ctl_layout";
+    private boolean editMode;   // drag the controls instead of pressing them
+
+    private SharedPreferences ctlPrefs() { return getSharedPreferences(PREFS_CTL, MODE_PRIVATE); }
+
+    private View ctrlButton(String name, String label, int sc, int wDp, int hDp, float dx, float dy) {
         TextView b = new TextView(this);
         b.setText(label);
         b.setTextColor(0xCCFFFFFF);
@@ -360,50 +365,95 @@ public class MFactorActivity extends SDLActivity {
         b.setAlpha(0.5f);
         b.setBackground(rounded(0x55000000, 14, 0x22FFFFFF));
         b.setOnTouchListener((v, e) -> {
+            if (editMode) return dragControl(name, v, e);
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) { nativeKey(sc, true); v.setAlpha(0.95f); return true; }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { nativeKey(sc, false); v.setAlpha(0.5f); return true; }
             return false;
         });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(wDp), dp(hDp));
+        lp.gravity = Gravity.TOP | Gravity.START;
         b.setLayoutParams(lp);
         return b;
     }
 
-    private void place(View v, int gravity, int mx, int my) {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-        lp.gravity = gravity;
-        lp.leftMargin = mx; lp.rightMargin = mx;
-        lp.topMargin = my; lp.bottomMargin = my;
-        ((FrameLayout) getWindow().getDecorView()).addView(v, lp);
+    /** Place a control at its saved position (fractions of the screen), or the default. */
+    private void placeControl(String name, View v, float dx, float dy) {
+        FrameLayout root = (FrameLayout) getWindow().getDecorView();
+        root.addView(v);
+        root.post(() -> {
+            float fx = ctlPrefs().getFloat(name + "_x", dx);
+            float fy = ctlPrefs().getFloat(name + "_y", dy);
+            v.setX(fx * root.getWidth());
+            v.setY(fy * root.getHeight());
+        });
+    }
+
+    /** In edit mode: drag, and save on release. */
+    private boolean dragControl(String name, View v, MotionEvent e) {
+        FrameLayout root = (FrameLayout) getWindow().getDecorView();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                v.setTag(new float[]{ e.getRawX(), e.getRawY(), v.getX(), v.getY() });
+                v.setAlpha(0.95f);
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                float[] t = (float[]) v.getTag();
+                if (t == null) return true;
+                float x = t[2] + (e.getRawX() - t[0]);
+                float y = t[3] + (e.getRawY() - t[1]);
+                x = Math.max(0, Math.min(root.getWidth() - v.getWidth(), x));
+                y = Math.max(0, Math.min(root.getHeight() - v.getHeight(), y));
+                v.setX(x);
+                v.setY(y);
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                v.setAlpha(0.5f);
+                if (root.getWidth() > 0 && root.getHeight() > 0) {
+                    ctlPrefs().edit()
+                            .putFloat(name + "_x", v.getX() / root.getWidth())
+                            .putFloat(name + "_y", v.getY() / root.getHeight())
+                            .apply();
+                }
+                return true;
+        }
+        return true;
     }
 
     private void addControls() {
         try {
-            /* steering pad: bottom-left, analog */
             SteerPad pad = new SteerPad(this);
+            pad.setOnTouchListener((v, e) -> {
+                if (!editMode) return false;      // normal: the pad steers in onTouchEvent
+                return dragControl("pad", v, e);
+            });
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(140), dp(140));
-            lp.gravity = Gravity.BOTTOM | Gravity.START;
-            lp.leftMargin = dp(12); lp.bottomMargin = dp(12);
-            ((FrameLayout) getWindow().getDecorView()).addView(pad, lp);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            pad.setLayoutParams(lp);
+            placeControl("pad", pad, 0.01f, 0.72f);
 
-            /* right side: gas above brake */
-            View gas = ctrlButton("GAS", SC_UP, 92, 70);
-            place(gas, Gravity.BOTTOM | Gravity.END, 12, 96);
-            View brake = ctrlButton("BRAKE", SC_DOWN, 92, 54);
-            place(brake, Gravity.BOTTOM | Gravity.END, 12, 30);
+            placeControl("gas",   ctrlButton("gas",   "GAS",        SC_UP,     92, 70, 0.88f, 0.72f), 0.88f, 0.72f);
+            placeControl("brake", ctrlButton("brake", "BRAKE",      SC_DOWN,   92, 54, 0.88f, 0.87f), 0.88f, 0.87f);
+            placeControl("sup",   ctrlButton("sup",   "\u25b2 SHIFT", SC_A,      70, 40, 0.78f, 0.72f), 0.78f, 0.72f);
+            placeControl("sdn",   ctrlButton("sdn",   "\u25bc SHIFT", SC_Z,      70, 40, 0.78f, 0.87f), 0.78f, 0.87f);
+            placeControl("cam",   ctrlButton("cam",   "CAM",        SC_C,      56, 40, 0.70f, 0.72f), 0.70f, 0.72f);
+            placeControl("ok",    ctrlButton("ok",    "OK",         SC_RETURN, 56, 40, 0.70f, 0.87f), 0.70f, 0.87f);
+            placeControl("esc",   ctrlButton("esc",   "ESC",        SC_ESCAPE, 56, 40, 0.62f, 0.72f), 0.62f, 0.72f);
 
-            /* middle row: shift up / down / camera / enter / esc */
-            View sUp = ctrlButton("\u25b2 SHIFT", SC_A, 70, 40);
-            place(sUp, Gravity.BOTTOM | Gravity.END, 112, 30);
-            View sDn = ctrlButton("\u25bc SHIFT", SC_Z, 70, 40);
-            place(sDn, Gravity.BOTTOM | Gravity.END, 112, 78);
-            View cam = ctrlButton("CAM", SC_C, 56, 40);
-            place(cam, Gravity.BOTTOM | Gravity.END, 190, 30);
-            View enter = ctrlButton("OK", SC_RETURN, 56, 40);
-            place(enter, Gravity.BOTTOM | Gravity.END, 190, 78);
-            View esc = ctrlButton("ESC", SC_ESCAPE, 56, 40);
-            place(esc, Gravity.BOTTOM | Gravity.END, 254, 30);
+            /* edit toggle */
+            TextView ed = chip("\u270e EDIT");
+            ed.setOnClickListener(v -> {
+                editMode = !editMode;
+                ed.setAlpha(editMode ? 1.0f : 0.45f);
+                toast(editMode ? "Drag the controls; tap EDIT again to save" : "Layout saved");
+            });
+            FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            elp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            elp.topMargin = dp(6);
+            ((FrameLayout) getWindow().getDecorView()).addView(ed, elp);
         } catch (Exception e) {
             Log.w(TAG, "Could not add controls", e);
         }
@@ -420,6 +470,7 @@ public class MFactorActivity extends SDLActivity {
         @Override
         protected void onDraw(Canvas cv) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) - 8;
+            if (r <= 0) return;
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(3f);
             paint.setColor(0x33FFFFFF);
@@ -436,6 +487,7 @@ public class MFactorActivity extends SDLActivity {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
                 float cx = getWidth() / 2f, r = Math.min(cx, getHeight() / 2f) - 8;
+                if (r <= 0) return false;
                 knob = Math.max(-1f, Math.min(1f, (e.getX() - cx) / r));
                 active = true;
                 nativeSteer(knob);

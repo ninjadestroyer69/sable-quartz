@@ -1130,8 +1130,12 @@ static void gles_buf_free(unsigned *buf){ if(!buf||!*buf) return; GBuf *b=gbuf_s
 static const void *gles_buf_peek(int kind, unsigned buf){ GBuf *b=gbuf_slot(buf); (void)kind; return b?b->cpu:NULL; }
 static const void *gles_buf_storage(unsigned buf){ GBuf *b=gbuf_slot(buf); if(!b) return NULL; if(b->block) return b->block; return b->cpu; }
 static void *gles_block_new(size_t bytes){ void *p=calloc(1,bytes?bytes:1); return p; }
-static void gles_block_free(void *block){ free(block); }
+static void gles_block_free(void *block){
+    MF_GL_LOGI("block free: %p", block);
+    free(block);
+}
 static void gles_buf_block(int kind, unsigned buf, const void *block){
+    MF_GL_LOGI("block set: buf=%u kind=%d ptr=%p", buf, kind, block);
     if(buf && kind==GFX_INDICES) g_bind_ibo=buf; else if(buf) g_bind_vbo=buf;
     if(!buf) buf = (kind==GFX_INDICES)?g_bind_ibo:g_bind_vbo;
     GBuf *b=gbuf_slot(buf); if(!b) return;
@@ -1290,9 +1294,12 @@ static void gles_draw_indexed(int first, int count) {
         bind_basic_arrays_for_draw(0);
     }
     GBuf *ib = gbuf_slot(g_bind_ibo);
-    snprintf(g_last_op, sizeof(g_last_op), "draw prog=%u count=%d stride=%d ibo=%s tex0=%u",
+    { GBuf *vbb = gbuf_slot(g_bind_vbo);
+      snprintf(g_last_op, sizeof(g_last_op), "draw prog=%u count=%d stride=%d ibo=%s idx=%p vb=%s vptr=%p off0=%u",
              g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, count, g_prog_layout.stride,
-             (ib && ib->gl) ? "gl" : "client", g_maps_n > 0 ? g_maps_tex[0] : 0u);
+             (ib && ib->gl) ? "gl" : "client", ib ? (ib->gl ? (void*)0 : ib->block) : (void*)0,
+             (vbb && vbb->gl) ? "gl" : "client", vbb ? (vbb->gl ? (void*)0 : (vbb->block ? vbb->block : vbb->cpu)) : (void*)0,
+             (unsigned)g_prog_layout.off[0]); }
     if(ib && ib->gl){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
