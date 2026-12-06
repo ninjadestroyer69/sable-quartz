@@ -1024,7 +1024,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, " o = clamp(o, 0.0, 1.0) * fTint;\n");
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
-    sb_add(&fsw, " if (uTestOn > 0 && o.a < fRef) discard;\n");
+    /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
+    sb_add(&fsw, " if (uTestOn > 0 && t0.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
 
     prog = prog_compile(vs, fs, what);
