@@ -7,15 +7,10 @@
 #include <stdlib.h>
 #ifdef __ANDROID__
 #include <jni.h>
-#include <SDL3/SDL_version.h>
 #include <SDL3/SDL_system.h>
-#if SDL_MAJOR_VERSION > 3 || (SDL_MAJOR_VERSION == 3 && SDL_MINOR_VERSION >= 4)
+/* SDL 3.2.0+ names (the CI builds with SDL 3.2.8). */
 #define RF_SDL_ANDROID_JNIENV SDL_GetAndroidJNIEnv
 #define RF_SDL_ANDROID_ACTIVITY SDL_GetAndroidActivity
-#else
-#define RF_SDL_ANDROID_JNIENV SDL_AndroidGetJNIEnv
-#define RF_SDL_ANDROID_ACTIVITY SDL_AndroidGetActivity
-#endif
 #endif
 
 static SDL_Window *g_win;
