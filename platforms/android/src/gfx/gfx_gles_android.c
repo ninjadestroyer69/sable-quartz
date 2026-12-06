@@ -702,7 +702,7 @@ static GLuint prog_compile(const char *vs_src, const char *fs_src, const char *w
 /* Build one material program from its description. */
 static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     SB vsw, fsw;
-    static char vs[16384], fs[24576];
+    static char vs[65536], fs[65536];
     char body[8192];
     GfxProgNeeds nd;
     GfxProg *p;
@@ -712,8 +712,11 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!k || !g_inited) return &g_prog_stub;
     shader_prog_needs(k, &nd);
 
-    for (i = 0; i < RS_COUNT; i++)
-        if (k->has_tex[i] && k->uv[i] + 1 > n_uv) n_uv = k->uv[i] + 1;
+    for (i = 0; i < RS_COUNT; i++) {
+        int uvi = k->uv[i];
+        if (uvi < 0 || uvi > 3) uvi = 0;
+        if (k->has_tex[i] && uvi + 1 > n_uv) n_uv = uvi + 1;
+    }
 
     /* ---------------- vertex shader ---------------- */
     vsw.p = vs; vsw.n = 0; vsw.cap = sizeof(vs);
@@ -798,7 +801,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "void main() {\n");
     for (i = 0; i < RS_COUNT; i++) {
         if (!k->has_tex[i]) continue;
-        sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, i, (int)k->uv[i]);
+        { int uvi = k->uv[i]; if (uvi < 0 || uvi > 3) uvi = 0;
+          sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, i, uvi); }
     }
     /* the maps a material has none of: white, a flat bump */
     for (i = 0; i < RS_COUNT; i++) {
@@ -1075,7 +1079,7 @@ static int make_prog3d(void){
     const char *fs =
         "precision mediump float;\nvarying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
         "uniform sampler2D u_tex; uniform float u_use_tex; uniform vec4 u_color; uniform vec3 u_lightdir; uniform vec3 u_lightcol; uniform vec3 u_ambient; uniform float u_lighting; uniform int u_alpha_test_func; uniform float u_alpha_test_ref;\n"
-        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n = length(v_nrm) > 0.000001 ? normalize(v_nrm) : vec3(0.0,0.0,1.0); float ndl = 0.0; if(dot(u_lightdir,u_lightdir) > 0.000001) ndl = max(dot(n, normalize(-u_lightdir)), 0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); if(u_alpha_test_func >= 0){ float a = base.a * texc.a; if(u_alpha_test_func == 1) { /* GFX_LESS: pass if alpha < ref */ if(a >= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 2) { /* GFX_EQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) > 0.001) discard; } else if(u_alpha_test_func == 3) { /* GFX_LEQUAL: discard if alpha > ref */ if(a > u_alpha_test_ref) discard; } else if(u_alpha_test_func == 4) { /* GFX_GREATER: discard if alpha <= ref */ if(a <= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 5) { /* GFX_NOTEQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) <= 0.001) discard; } else if(u_alpha_test_func == 6) { /* GFX_GEQUAL: pass if alpha >= ref */ if(a < u_alpha_test_ref) discard; } gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
+        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n = length(v_nrm) > 0.000001 ? normalize(v_nrm) : vec3(0.0,0.0,1.0); float ndl = 0.0; if(dot(u_lightdir,u_lightdir) > 0.000001) ndl = max(dot(n, normalize(-u_lightdir)), 0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); if(u_alpha_test_func >= 0){ float a = base.a * texc.a; if(u_alpha_test_func == 1) { /* GFX_LESS: pass if alpha < ref */ if(a >= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 2) { /* GFX_EQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) > 0.001) discard; } else if(u_alpha_test_func == 3) { /* GFX_LEQUAL: discard if alpha > ref */ if(a > u_alpha_test_ref) discard; } else if(u_alpha_test_func == 4) { /* GFX_GREATER: discard if alpha <= ref */ if(a <= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 5) { /* GFX_NOTEQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) <= 0.001) discard; } else if(u_alpha_test_func == 6) { /* GFX_GEQUAL: pass if alpha >= ref */ if(a < u_alpha_test_ref) discard; } } gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
     GLuint v=compile_shader(GL_VERTEX_SHADER,vs), f=compile_shader(GL_FRAGMENT_SHADER,fs); GLint ok=0;
     if(!v||!f){ if(v)glDeleteShader(v); if(f)glDeleteShader(f); return 0; }
     g_prog3d=glCreateProgram(); glAttachShader(g_prog3d,v); glAttachShader(g_prog3d,f);
