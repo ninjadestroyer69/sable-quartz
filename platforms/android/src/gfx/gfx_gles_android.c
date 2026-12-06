@@ -170,7 +170,7 @@ static void draw_overlay_bars(void) {
 static int gles_init(void) {
     const char *ver;
     MF_GL_LOGI("gles_init: starting (SDL3 GLES2 diagnostic backend)");
-    SDL_SetHint(SDL_HINT_VIDEO_ORIENTATIONS, "landscape");
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "landscape");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         /* may already be initialized by plat_start; that's ok */
         MF_GL_LOGI("SDL_Init(video) note: %s (may already be init)", SDL_GetError());
