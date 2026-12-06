@@ -20,8 +20,10 @@
 #include <stdint.h>
 #include <stdarg.h>
 
-#define MF_GL_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MFactorGL", __VA_ARGS__)
-#define MF_GL_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "MFactorGL", __VA_ARGS__)
+/* TASK035: GL diagnostics go both to logcat and to the mirrored log file
+   (platforms/android/src/platform/plat_android.c android_log_line). */
+#define MF_GL_LOGI(...) do { char _mfb[512]; snprintf(_mfb, sizeof(_mfb), __VA_ARGS__); __android_log_print(ANDROID_LOG_INFO, "MFactorGL", "%s", _mfb); android_log_line(_mfb); } while (0)
+#define MF_GL_LOGE(...) do { char _mfb[512]; snprintf(_mfb, sizeof(_mfb), __VA_ARGS__); __android_log_print(ANDROID_LOG_ERROR, "MFactorGL", "%s", _mfb); android_log_line(_mfb); } while (0)
 
 static SDL_Window *g_win = NULL;
 static SDL_GLContext g_ctx = NULL;
@@ -367,6 +369,10 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
         if (depth) glDeleteRenderbuffers(1, &depth);
         return 0;
     }
+    /* depth and colour are undefined until cleared: nothing would ever pass the depth test */
+    glClearColor(0, 0, 0, 0);
+    glDepthMask(GL_TRUE);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     t->fbo = fbo; t->tex = tex; t->depth = depth; t->w = w; t->h = h;
     g_target_made++;
@@ -463,14 +469,14 @@ static void gles_state(const GfxState *s) {
     if(s->blend){ glEnable(GL_BLEND); glBlendFunc(gl_blend_factor(s->src), gl_blend_factor(s->dst)); } else glDisable(GL_BLEND);
     if(s->depth_test){ glEnable(GL_DEPTH_TEST); glDepthFunc(gl_depth_func(s->depth_func)); } else glDisable(GL_DEPTH_TEST);
     glDepthMask(s->depth_write?GL_TRUE:GL_FALSE);
-    if(s->cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */
 }
 static void gles_blend(int on) { if(!g_inited) return; if(on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
 static void gles_blend_func(int src, int dst) { if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
 static void gles_depth_test(int on) { if(!g_inited) return; if(on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
 static void gles_depth_write(int on) { if(g_inited) glDepthMask(on?GL_TRUE:GL_FALSE); }
 static void gles_depth_func(int func) { if(g_inited) glDepthFunc(gl_depth_func(func)); }
-static void gles_cull(int on) { if(!g_inited) return; if(on) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE); }
+static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */ }
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
 static void gles_depth_bias(int bias) { (void)bias; }
 static GLuint g_tex_white = 0;
@@ -1190,9 +1196,15 @@ static void gles_draw_indexed(int first, int count) {
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
-        if (g_prog_draws < 3) {
+        if (g_prog_draws < 20) {
+            float mvp[16];
             g_prog_draws++;
-            MF_GL_LOGI("prog draw: count=%d stride=%d present=0x%x packed=%d", count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
+            mat_mul(mvp, g_proj, g_mv);
+            MF_GL_LOGI("prog draw %u: count=%d stride=%d present=0x%x packed=%d vbo=%s ibo=%s mvp0=%.2f,%.2f,%.2f,%.2f mvp3=%.2f,%.2f,%.2f,%.2f",
+                       g_prog_draws, count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed,
+                       (gbuf_slot(g_bind_vbo) && gbuf_slot(g_bind_vbo)->gl) ? "gl" : "client",
+                       (gbuf_slot(g_bind_ibo) && gbuf_slot(g_bind_ibo)->gl) ? "gl" : "client",
+                       mvp[0], mvp[1], mvp[2], mvp[3], mvp[12], mvp[13], mvp[14], mvp[15]);
         }
     } else {
         apply_basic_uniforms();
@@ -1210,6 +1222,7 @@ static void gles_draw_indexed(int first, int count) {
         /* no index buffer */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     }
+    if (g_prog_draws < 20) log_gl("prog draw");
     g_drawi_count++; g_frame_drawi++;
 }
 static void gles_draw_indexed_client(const uint16_t *idx, int count) {

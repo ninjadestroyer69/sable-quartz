@@ -7,6 +7,7 @@
 #include <stdarg.h>
 
 void android_log(const char *fmt, ...);
+void android_log_line(const char *line);
 const char *android_game_root(void);
 const char *android_run_root(void);
 const char *android_port_dir(void);

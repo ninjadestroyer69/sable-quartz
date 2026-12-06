@@ -60,6 +60,7 @@ static void mf_log_file(const char *line) {
     fflush(g_logf); /* flushed per line: a hang still leaves the last lines on disk */
 }
 
+void android_log_line(const char *line) { if (line) mf_log_file(line); }
 void plat_log_echo(const char *line) { if (line) mf_log_file(line); }
 void android_log(const char *fmt, ...) {
     va_list ap;
