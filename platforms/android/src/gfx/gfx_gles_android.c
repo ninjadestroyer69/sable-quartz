@@ -731,7 +731,9 @@ static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, 
     { int rw=x1-x0, rh=y1-y0; uint8_t *tmp=(uint8_t*)malloc((size_t)rw*rh*4);
       if(!tmp) return 0;
       for(int yy=0; yy<rh; yy++) memcpy(tmp + (size_t)yy*rw*4, rgba + ((size_t)(y0+yy)*w + x0)*4, (size_t)rw*4);
-      glTexSubImage2D(GL_TEXTURE_2D,0,x0,y0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,tmp); free(tmp); }
+      glTexSubImage2D(GL_TEXTURE_2D,0,x0,y0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,tmp); free(tmp);
+      /* a partial write leaves the mip levels stale: the text would sample empty at any minified scale */
+      if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D); }
     return 1;
 }
 static void gles_tex_repeat(unsigned tex, int repeat) { if(!tex) return; glBindTexture(GL_TEXTURE_2D,(GLuint)tex); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE); }
