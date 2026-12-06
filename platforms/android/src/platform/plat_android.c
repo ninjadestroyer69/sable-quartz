@@ -15,6 +15,9 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <errno.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <strings.h>
 #include <android/log.h>
 
 static char g_game_root[1024];
@@ -53,12 +56,66 @@ const char *android_port_dir(void) { return g_port_dir; }
 
 static void ensure_dir(const char *p) { if (p && *p) mkdir(p, 0755); }
 
-void android_paths_init(void) {
+/* TASK033: the app's private dir. In the Android app HOME is unset and the
+   Termux home is not writable by the app (different UID), so probe the
+   package's own files directory. In Termux, HOME is used as before. */
+static const char *android_private_dir(void) {
+    static char buf[512];
     const char *home = getenv("HOME");
+    if (home && *home) { snprintf(buf, sizeof(buf), "%s", home); return buf; }
+    if (buf[0]) return buf;
+    {
+        const char *cands[] = {
+            "/data/user/0/com.mfactor.openrfactor/files",
+            "/data/data/com.mfactor.openrfactor/files",
+        };
+        unsigned i;
+        for (i = 0; i < sizeof(cands)/sizeof(cands[0]); i++) {
+            if (access(cands[i], W_OK | X_OK) == 0) { snprintf(buf, sizeof(buf), "%s", cands[i]); return buf; }
+        }
+        snprintf(buf, sizeof(buf), "%s", cands[0]);
+    }
+    return buf;
+}
+
+/* Read the first line of a small file (the Java side's selected game root). */
+static int read_line_file(const char *path, char *out, size_t cap) {
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    out[0] = 0;
+    if (fgets(out, (int)cap, f)) {
+        size_t len = strlen(out);
+        while (len > 0 && (out[len-1] == '\n' || out[len-1] == '\r')) out[--len] = 0;
+    }
+    fclose(f);
+    return out[0] != 0;
+}
+
+void android_paths_init(void) {
+    const char *home = android_private_dir();
     const char *gr = getenv("RF_GAME_ROOT");
-    if (!home || !*home) home = "/data/data/com.termux/files/home";
-    if (!gr || !*gr) gr = "/storage/emulated/0/Download/rFactor";
-    snprintf(g_game_root, sizeof(g_game_root), "%s", gr);
+    g_game_root[0] = 0;
+    if (gr && *gr) {
+        snprintf(g_game_root, sizeof(g_game_root), "%s", gr);
+        android_log("rfandroid: game_root from RF_GAME_ROOT=%s", gr);
+    } else {
+        /* Java writes the SAF-selected root to files/game_root_path (TASK033). */
+        char fallback_path[1024];
+        snprintf(fallback_path, sizeof(fallback_path), "%s/game_root_path", home);
+        if (read_line_file(fallback_path, g_game_root, sizeof(g_game_root))) {
+            android_log("rfandroid: game_root from %s: %s", fallback_path, g_game_root);
+        } else {
+            /* Older layout kept it under .openrfactor/. */
+            snprintf(fallback_path, sizeof(fallback_path), "%s/.openrfactor/game_root_path", home);
+            if (read_line_file(fallback_path, g_game_root, sizeof(g_game_root))) {
+                android_log("rfandroid: game_root from %s: %s", fallback_path, g_game_root);
+            }
+        }
+        if (!g_game_root[0]) {
+            snprintf(g_game_root, sizeof(g_game_root), "%s", "/storage/emulated/0/Download/rFactor");
+            android_log("rfandroid: game_root default: %s", g_game_root);
+        }
+    }
     snprintf(g_port_dir, sizeof(g_port_dir), "%s/.openrfactor", home);
     snprintf(g_run_root, sizeof(g_run_root), "%s/run", g_port_dir);
     snprintf(g_cache_dir, sizeof(g_cache_dir), "%s/cache", g_port_dir);
@@ -86,22 +143,47 @@ void plat_start(void) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS)) {
         android_log("SDL_Init failed: %s", SDL_GetError());
     }
-    android_log("rfandroid: game_root=%s (from env: %s)", g_game_root, getenv("RF_GAME_ROOT") ? "set" : "not set");
+    android_log("rfandroid: game_root=%s (env: %s)", g_game_root, getenv("RF_GAME_ROOT") ? "set" : "not set");
     android_log("rfandroid: run_root=%s", g_run_root);
-    /* Runtime diagnostics for game-root detection */
+    /* Runtime diagnostics for game-root detection (TASK033) */
     {
-        const char *rg = getenv("RF_GAME_ROOT");
-        const char *dp = "/storage/emulated/0/Download/rFactor";
-        const char *dp_old = "/storage/emulated/0/Download/CHTProject-2025";
-        int df = access(dp, F_OK) == 0;
-        int df_old = access(dp_old, F_OK) == 0;
-        android_log("rfandroid: RF_GAME_ROOT env: %s", rg ? rg : "<not set>");
-        android_log("rfandroid: path exists new: %s (%d)", df ? "YES" : "NO", df);
-        android_log("rfandroid: path exists old: %s (%d)", df_old ? "YES" : "NO", df_old);
-        /* Check UIData subdirectory */
-        char uipath[1024];
+        char uipath[1200];
+        int root_ok = access(g_game_root, R_OK | X_OK) == 0;
+        android_log("rfandroid: root readable: %s (errno=%d %s)", root_ok ? "YES" : "NO", root_ok ? 0 : errno, root_ok ? "" : strerror(errno));
         snprintf(uipath, sizeof(uipath), "%s/UIData", g_game_root);
-        android_log("rfandroid: UIData path: %s (exists: %d)", uipath, access(uipath, F_OK) == 0);
+        {
+            DIR *d = opendir(uipath);
+            if (!d) {
+                android_log("rfandroid: UIData opendir FAILED: %s (errno=%d %s)", uipath, errno, strerror(errno));
+            } else {
+                struct dirent *de;
+                int n = 0, ui_osc_found = 0;
+                char ui_osc_name[256] = "";
+                while ((de = readdir(d)) != NULL) {
+                    n++;
+                    if (strcasecmp(de->d_name, "UI.OSC") == 0) {
+                        ui_osc_found = 1;
+                        snprintf(ui_osc_name, sizeof(ui_osc_name), "%s", de->d_name);
+                    }
+                }
+                closedir(d);
+                android_log("rfandroid: UIData opendir OK: %s (%d entries, UI.OSC %s: %s)", uipath, n, ui_osc_found ? "found" : "NOT found", ui_osc_found ? ui_osc_name : "");
+            }
+        }
+        {
+            char osc[1400];
+            int fd;
+            snprintf(osc, sizeof(osc), "%s/UIData/UI.OSC", g_game_root);
+            fd = open(osc, O_RDONLY);
+            if (fd < 0) {
+                android_log("rfandroid: UI.OSC open FAILED: %s (errno=%d %s)", osc, errno, strerror(errno));
+            } else {
+                struct stat st;
+                if (fstat(fd, &st) == 0)
+                    android_log("rfandroid: UI.OSC open OK: %s (%lld bytes)", osc, (long long)st.st_size);
+                close(fd);
+            }
+        }
     }
 }
 

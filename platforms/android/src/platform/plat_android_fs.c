@@ -66,6 +66,14 @@ static int open_impl(const char *path, int flags, int sys_only) {
     if (flags & PLAT_O_TRUNC) of |= O_TRUNC;
     if (flags & PLAT_O_APPEND) of |= O_APPEND;
     fd = open(rp, of, 0644);
+    if (fd < 0) {
+        /* TASK033: log the exact I/O failure (path + errno) for the first failures */
+        static int logged;
+        if (logged < 40) {
+            logged++;
+            android_log("rfandroid: open FAILED: %s (errno=%d %s)", rp, errno, strerror(errno));
+        }
+    }
     return fd; /* negative on fail as plat expects */
 }
 
