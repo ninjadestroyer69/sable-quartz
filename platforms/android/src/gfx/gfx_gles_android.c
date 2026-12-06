@@ -28,6 +28,19 @@ static unsigned g_frame = 0;
 static int g_inited = 0;
 static GLuint g_prog = 0;
 static GLint g_a_pos = -1;
+
+/* Forward declarations for shader programs and helpers (called before their definitions below) */
+static int make_program(void);
+static int make_prog2d(void);
+static int make_prog3d(void);
+static void ensure_white_tex(void);
+
+/* Basic material state (used before full definitions are available) */
+static int g_basic_lighting = 0;
+static float g_basic_ambient[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static float g_basic_lightcol[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static float g_basic_color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static int g_basic_tex_on = 0;
 static GLint g_a_col = -1;
 static GLint g_u_mvp = -1;
 
