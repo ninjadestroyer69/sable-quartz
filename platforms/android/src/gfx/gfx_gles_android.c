@@ -523,6 +523,8 @@ static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CUL
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
 static void gles_depth_bias(int bias) { (void)bias; }
 static GLuint g_tex_white = 0;
+static GLuint g_tex_black = 0;
+static GLuint g_tex_flat = 0;
 static GLuint g_prog2d = 0;
 static GLint g2_a_pos=-1,g2_a_uv=-1,g2_a_col=-1,g2_u_mvp=-1,g2_u_tex=-1,g2_u_use_tex=-1;
 static void ensure_white_tex(void){
@@ -534,6 +536,13 @@ static void ensure_white_tex(void){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+    { uint8_t bk[4] = {0,0,0,255}, fl[4] = {128,128,255,255};
+      glGenTextures(1,&g_tex_black); glBindTexture(GL_TEXTURE_2D,g_tex_black);
+      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+      glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,bk);
+      glGenTextures(1,&g_tex_flat); glBindTexture(GL_TEXTURE_2D,g_tex_flat);
+      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+      glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,fl); }
 }
 static int make_prog2d(void){
     const char *vs =
@@ -963,7 +972,10 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uW0 >= 0) { glUniform3f(p->uW0, 1, 0, 0); glUniform3f(p->uW1, 0, 1, 0); glUniform3f(p->uW2, 0, 0, 1); }
     /* maps: entry i goes to sampler unit[i] (the engine's contract) */
     for (i = 0; i < RS_COUNT; i++)
-        if (p->uMap[i] >= 0) { glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, g_tex_white); glUniform1i(p->uMap[i], i); }
+        if (p->uMap[i] >= 0) {
+            GLuint def = (i == RS_SPEC || i == RS_CUBE) ? g_tex_black : (i == RS_BUMP ? g_tex_flat : g_tex_white);
+            glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, def); glUniform1i(p->uMap[i], i);
+        }
     for (i = 0; i < g_maps_n; i++) {
         int u = g_maps_unit[i];
         if (u < 0 || u >= RS_COUNT || p->uMap[u] < 0) continue;
