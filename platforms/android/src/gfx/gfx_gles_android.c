@@ -1237,6 +1237,16 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx);
+    if (g_prog_draws < 20) {
+        float mvp[16];
+        g_prog_draws++;
+        mat_mul(mvp, g_proj, g_mv);
+        MF_GL_LOGI("prog drawc %u: count=%d stride=%d present=0x%x packed=%d vbo=%s mvp0=%.2f,%.2f,%.2f,%.2f mvp3=%.2f,%.2f,%.2f,%.2f",
+                   g_prog_draws, count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed,
+                   (gbuf_slot(g_bind_vbo) && gbuf_slot(g_bind_vbo)->gl) ? "gl" : "client",
+                   mvp[0], mvp[1], mvp[2], mvp[3], mvp[12], mvp[13], mvp[14], mvp[15]);
+        log_gl("prog drawc");
+    }
     g_drawi_count++; g_frame_drawi++;
 }
 static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
