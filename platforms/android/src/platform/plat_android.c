@@ -15,6 +15,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <errno.h>
+#include <android/log.h>
 
 static char g_game_root[1024];
 static char g_run_root[1024];
@@ -43,6 +44,7 @@ void android_log(const char *fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     fprintf(stderr, "%s\n", buf);
+    __android_log_print(ANDROID_LOG_INFO, "MFactor", "%s", buf);
 }
 
 const char *android_game_root(void) { return g_game_root; }

@@ -6,13 +6,15 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
-/* Milestone 1: no Vulkan backend; alias to null. */
-const GfxBackend gfx_vk_backend = {0};
+/* Task 011: Android uses a real GLES diagnostic backend (gfx_gles_android.c).
+ * Do NOT force Headless=1 and do NOT alias vk backend to null here.
+ */
 
 /* pc_* symbols expected by reused gfx_pc.c */
 const char *pc_setting(const char *key, const char *def) {
     if (!key) return def;
-    if (strcmp(key, "Headless") == 0) return "1";
+    /* Real Android render path: no forced Headless */
+    if (strcmp(key, "Headless") == 0) return "0";
     if (strcmp(key, "Width") == 0) return "1280";
     if (strcmp(key, "Height") == 0) return "720";
     if (strcmp(key, "VSync") == 0) return "1";
@@ -31,6 +33,6 @@ int pc_dedicated(void) { return 0; }
 int pc_window_exclusive(void) { return 0; }
 struct SDL_Window *pc_window_open(void) { return android_window(); }
 struct SDL_Window *pc_window(void) { return android_window(); }
-int pc_window_windowed(void) { return 1; }
+int pc_window_windowed(void) { return 0; }
 int pc_quit_requested(void) { return 0; }
 void pc_gfx_test_lost(int surface) { (void)surface; }

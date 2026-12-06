@@ -41,6 +41,7 @@ set(RF_ANDROID_PLATFORM
 )
 set(RF_ANDROID_GFX
   ${RFPC_REPO_DIR}/platforms/android/src/gfx/gfx_android_stub.c
+  ${RFPC_REPO_DIR}/platforms/android/src/gfx/gfx_gles_android.c
   ${RFPC_REPO_DIR}/platforms/pc/src/gfx/gfx_pc.c
   ${RFPC_REPO_DIR}/platforms/pc/src/gfx/gfx_null.c
 )
@@ -64,4 +65,5 @@ target_include_directories(Open-rFactor PRIVATE
 
 target_compile_definitions(Open-rFactor PRIVATE ${RFV_DEFINITIONS_PC} RF_ANDROID=1)
 target_compile_options(Open-rFactor PRIVATE -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-function)
-target_link_libraries(Open-rFactor PRIVATE rfpc_lua SDL3::SDL3 ${ANDROID_ZLIB} m dl ${ANDROID_LOG_LIB})
+find_library(ANDROID_GLESV2_LIB GLESv2)
+target_link_libraries(Open-rFactor PRIVATE rfpc_lua SDL3::SDL3 ${ANDROID_ZLIB} m dl ${ANDROID_LOG_LIB} ${ANDROID_GLESV2_LIB})

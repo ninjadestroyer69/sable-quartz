@@ -1,0 +1,39 @@
+{
+  "task": "TASK011_ANDROID_GRAPHICS_BACKEND",
+  "backup": "/data/data/com.termux/files/home/src/Open-rFactor-Android.publish.pre_task011_20261206-095405",
+  "repo": "/data/data/com.termux/files/home/src/Open-rFactor-Android.publish",
+  "commit_before_changes": "2a6de85c2d49e98edafc8200444a67650f2f39e2",
+  "changed_files": [
+    "platforms/android/src/gfx/gfx_gles_android.c",
+    "platforms/android/src/gfx/gfx_android_stub.c",
+    "platforms/android/src/platform/plat_android_input.c",
+    "platforms/android/src/platform/plat_android.c",
+    "platforms/android-ndk/CMakeLists.txt",
+    "reports/TASK011_ANDROID_GRAPHICS_BACKEND.md",
+    "reports/TASK011_ANDROID_GRAPHICS_EVIDENCE.json"
+  ],
+  "backend_architecture": {
+    "interface": "GfxBackend table in platforms/pc/src/gfx/gfx_pc.h; gfx_pc.c delegates to selected backend",
+    "android_before": "gfx_android_stub forced Headless=1 and null backend; no present path",
+    "android_after": "minimal GLES2 diagnostic backend exported as gfx_vk_backend (gfx_gles_android.c); Headless no longer forced; CMake links GLESv2"
+  },
+  "build": {
+    "local_build": "NOT_RUN",
+    "github_actions_triggered": false,
+    "apk_built": false,
+    "apk_size": null,
+    "apk_sha256": null
+  },
+  "runtime_validation": {
+    "adb_available": false,
+    "device_tested": false,
+    "renderer_initialized": "UNKNOWN",
+    "real_frame_presented": "NOT_VERIFIED",
+    "resize_pause_resume_tested": "NOT_VERIFIED"
+  },
+  "status": {
+    "visible_frame_verified": "NOT_VERIFIED",
+    "track_rendering": "NOT_VERIFIED",
+    "playable_driving": "NOT_VERIFIED"
+  }
+}

@@ -21,18 +21,18 @@ static int g_text_max = 255;
 SDL_Window *android_window(void) { return g_win; }
 void android_input_init(void) { g_w=1280; g_h=720; g_focus=1; g_surface_seq=1; }
 
-static int g_window_tried;
 static void ensure_window(void) {
-    if (g_win || g_window_tried) return;
-    g_window_tried = 1;
-    g_win = SDL_CreateWindow("Open-rFactor (Android/Termux)", g_w, g_h, SDL_WINDOW_RESIZABLE);
-    if (!g_win) android_log("SDL_CreateWindow failed: %s (continuing headless)", SDL_GetError());
-    else SDL_ShowWindow(g_win);
+    if (g_win) return;
+    /* gfx backend may create the real window; reuse it if present */
+    g_win = SDL_GL_GetCurrentWindow();
+    if (g_win) return;
+    /* fallback: do not create a competing "Termux" window on Android */
 }
 
 unsigned plat_surface_size(int *w, int *h) {
     ensure_window();
-    if (g_win) SDL_GetWindowSize(g_win, &g_w, &g_h);
+    if (!g_win) g_win = SDL_GL_GetCurrentWindow();
+    if (g_win) SDL_GetWindowSizeInPixels(g_win, &g_w, &g_h);
     if (w) *w = g_w; if (h) *h = g_h;
     return g_surface_seq;
 }
