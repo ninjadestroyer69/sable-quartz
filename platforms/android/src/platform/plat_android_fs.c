@@ -58,6 +58,8 @@ void android_fs_init(void) {
 static int open_impl(const char *path, int flags, int sys_only) {
     char rp[1024];
     int fd, of = 0;
+    static unsigned long opens;
+    static uint64_t t0;
     if (sys_only) resolve_sys_path(path, rp, sizeof(rp));
     else resolve_path(path, rp, sizeof(rp));
     if (flags & PLAT_O_WRITE) of |= O_RDWR;
@@ -66,6 +68,14 @@ static int open_impl(const char *path, int flags, int sys_only) {
     if (flags & PLAT_O_TRUNC) of |= O_TRUNC;
     if (flags & PLAT_O_APPEND) of |= O_APPEND;
     fd = open(rp, of, 0644);
+    /* TASK036: progress every 2000 opens, in Download/MFactor-log.txt (via android_log).
+       Tells "still loading" from "stuck": the count and the seconds keep moving or they stop. */
+    {
+        uint64_t now = SDL_GetTicksNS();
+        if (!t0) t0 = now;
+        if ((++opens % 2000) == 0)
+            android_log("fs: %lu file opens, %.1f s elapsed, last: %s", opens, (double)(now - t0) / 1e9, rp);
+    }
     if (fd < 0) {
         /* TASK033: log the exact I/O failure (path + errno) for the first failures */
         static int logged;

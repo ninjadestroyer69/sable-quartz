@@ -39,7 +39,28 @@ static int g_close_asked;
 static int g_close_hold;
 static uint64_t g_boot_ns;
 
-void plat_log_echo(const char *line) { (void)line; /* stderr already receives android_log */ }
+/* TASK036: the engine's log and the platform log are mirrored to a plain text
+   file the user can open and send without a PC. It lives in Download/, outside
+   any rFactor folder, and never touches game data. */
+#define MF_LOG_FILE "/storage/emulated/0/Download/MFactor-log.txt"
+static FILE *g_logf;
+static unsigned g_log_attempts;
+static unsigned g_log_lines;
+
+static void mf_log_file(const char *line) {
+    if (!g_logf) {
+        /* Before the first successful open, retry every 100 calls (All files access may be granted late). */
+        if (g_log_attempts++ % 100 != 0) return;
+        g_logf = fopen(MF_LOG_FILE, g_log_lines ? "a" : "w");
+        if (!g_logf) return;
+    }
+    g_log_lines++;
+    fputs(line, g_logf);
+    fputc('\n', g_logf);
+    fflush(g_logf); /* flushed per line: a hang still leaves the last lines on disk */
+}
+
+void plat_log_echo(const char *line) { if (line) mf_log_file(line); }
 void android_log(const char *fmt, ...) {
     va_list ap;
     char buf[1024];
@@ -48,6 +69,7 @@ void android_log(const char *fmt, ...) {
     va_end(ap);
     fprintf(stderr, "%s\n", buf);
     __android_log_print(ANDROID_LOG_INFO, "MFactor", "%s", buf);
+    mf_log_file(buf);
 }
 
 const char *android_game_root(void) { return g_game_root; }
