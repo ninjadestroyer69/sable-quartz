@@ -71,6 +71,9 @@ static unsigned long long g_tex_bytes = 0, g_buf_bytes = 0;
 static uint64_t g_last_cam_log_ns = 0;
 static float g_last_frustum[6];
 
+/* the engine's sampler ranking (game/shaders.c) */
+void shader_prog_units(const GfxProgDesc *k, int unit[RS_COUNT]);
+
 static void log_gl(const char *where) {
     GLenum e = glGetError();
     if (e != GL_NO_ERROR) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
@@ -542,6 +545,7 @@ static void gles_depth_bias(int bias) { (void)bias; }
 static GLuint g_tex_white = 0;
 static GLuint g_tex_black = 0;
 static GLuint g_tex_flat = 0;
+static GLuint g_tex_cube_black = 0;
 static GLuint g_prog2d = 0;
 static GLint g2_a_pos=-1,g2_a_uv=-1,g2_a_col=-1,g2_u_mvp=-1,g2_u_tex=-1,g2_u_use_tex=-1;
 static void ensure_white_tex(void){
@@ -559,7 +563,10 @@ static void ensure_white_tex(void){
       glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,bk);
       glGenTextures(1,&g_tex_flat); glBindTexture(GL_TEXTURE_2D,g_tex_flat);
       glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-      glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,fl); }
+      glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,fl);
+      glGenTextures(1,&g_tex_cube_black); glBindTexture(GL_TEXTURE_CUBE_MAP,g_tex_cube_black);
+      glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+      { int face; for (face = 0; face < 6; face++) glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,bk); } }
 }
 static int make_prog2d(void){
     const char *vs =
@@ -778,6 +785,7 @@ struct GfxProg {
     GLint uTestOn, uRef;
     int test_on;
     int is_sky;
+    int cube_unit;
     GLint uBone;
     GLint uW0, uW1, uW2;
     int n_maps;
@@ -834,6 +842,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     GfxProg *p;
     GLuint prog;
     int i, n_uv = 1, use5_o = 0, use6_o = 0;
+    int unit[RS_COUNT];
 
     if (!k || !g_inited) return &g_prog_stub;
     if (k->f.sky == 1 || k->f.sky == 8) {
@@ -872,9 +881,11 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         return p;
     }
     shader_prog_needs(k, &nd);
-
+    /* The engine's own sampler ranks (T0 first, then the other declared ones in RS order). */
+    shader_prog_units(k, unit);
     for (i = 0; i < RS_COUNT; i++) {
         int uvi = k->uv[i];
+        if (unit[i] < 0) continue;
         if (uvi < 0 || uvi > 3) uvi = 0;
         if (uvi + 1 > n_uv) n_uv = uvi + 1;
     }
@@ -939,8 +950,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (use6_o) sb_add(&fsw, "varying vec3 o6;\n");
     if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&fsw, "varying vec4 oO;\n");
     for (i = 0; i < n_uv; i++) sb_add(&fsw, "varying vec2 vUV%d;\n", i);
-    for (i = 0; i < RS_CUBE; i++) sb_add(&fsw, "uniform sampler2D uMap%d;\n", i);
-    if (k->f.cube) sb_add(&fsw, "uniform samplerCube uMap6;\n");
+    for (i = 0; i < RS_COUNT; i++)
+        if (unit[i] >= 0) sb_add(&fsw, "uniform %s uMap%d;\n", i == RS_CUBE ? "samplerCube" : "sampler2D", unit[i]);
     sb_add(&fsw, "uniform vec3 fSun; uniform vec4 fAmb; uniform vec3 fDif; uniform vec4 fSpc;\n");
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
@@ -960,10 +971,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (use5_o) sb_add(&fsw, "#define vS o5\n#define vH o5\n#define vL o5\n#define vT o5\n");
 
     sb_add(&fsw, "void main() {\n");
-    for (i = 0; i < RS_CUBE; i++) {
+    for (i = 0; i < RS_COUNT; i++) {
         int uvi = k->uv[i];
+        if (i == RS_CUBE) continue;
         if (uvi < 0 || uvi > 3) uvi = 0;
-        sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, i, uvi);
+        if (unit[i] >= 0) sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, unit[i], uvi);
+        else sb_add(&fsw, " vec4 t%d = %s;\n", i, i == RS_BUMP ? "vec4(0.5, 0.5, 1.0, 1.0)" : "vec4(1.0)");
     }
     sb_add(&fsw, " vec4 E = vec4(0.0);\n");
     /* defaults for names a form may use but the body does not declare in that combination */
@@ -974,7 +987,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     body[0] = 0;
     shader_pixel_body(k, 0, body, sizeof(body));
     sb_add(&fsw, "%s", body);
-    if (k->f.cube) sb_add(&fsw, " E = textureCube(uMap6, float3(dot(fW0, R), dot(fW1, R), dot(fW2, R)));\n");
+    if (k->f.cube && unit[RS_CUBE] >= 0)
+        sb_add(&fsw, " E = textureCube(uMap%d, float3(dot(fW0, R), dot(fW1, R), dot(fW2, R)));\n", unit[RS_CUBE]);
     body[0] = 0;
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
@@ -1020,7 +1034,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW1 = glGetUniformLocation(prog, "fW1");
     p->uW2 = glGetUniformLocation(prog, "fW2");
     p->n_maps = 0;
-    for (i = 0; i < RS_COUNT; i++) if (k->has_tex[i]) p->n_maps++;
+    p->cube_unit = (k->f.cube && unit[RS_CUBE] >= 0) ? unit[RS_CUBE] : -1;
     MF_GL_LOGI("prog made (%s): feat light=%d dx8=%d bump=%d cube=%d skin=%d maps=%d",
                what ? what : "", k->f.light, k->f.dx8, k->f.bump, k->f.cube, k->skin, p->n_maps);
     return p;
@@ -1100,14 +1114,16 @@ static void prog_set_uniforms(GfxProg *p) {
     /* maps: entry i goes to sampler unit[i] (the engine's contract) */
     for (i = 0; i < RS_COUNT; i++)
         if (p->uMap[i] >= 0) {
-            GLuint def = (i == RS_SPEC || i == RS_CUBE) ? g_tex_black : (i == RS_BUMP ? g_tex_flat : g_tex_white);
-            glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, def); glUniform1i(p->uMap[i], i);
+            glActiveTexture(GL_TEXTURE0 + i);
+            if (i == p->cube_unit) { glBindTexture(GL_TEXTURE_CUBE_MAP, g_tex_cube_black); }
+            else glBindTexture(GL_TEXTURE_2D, i == RS_SPEC ? g_tex_black : (i == RS_BUMP ? g_tex_flat : g_tex_white));
+            glUniform1i(p->uMap[i], i);
         }
     for (i = 0; i < g_maps_n; i++) {
         int u = g_maps_unit[i];
         if (u < 0 || u >= RS_COUNT || p->uMap[u] < 0) continue;
         glActiveTexture(GL_TEXTURE0 + u);
-        if (u == RS_CUBE) {
+        if (u == p->cube_unit) {
             glBindTexture(GL_TEXTURE_CUBE_MAP, (GLuint)g_maps_tex[i]);
         } else {
             glBindTexture(GL_TEXTURE_2D, g_maps_tex[i] ? (GLuint)g_maps_tex[i] : g_tex_white);
