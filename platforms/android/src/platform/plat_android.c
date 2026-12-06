@@ -57,7 +57,7 @@ void android_paths_init(void) {
     const char *home = getenv("HOME");
     const char *gr = getenv("RF_GAME_ROOT");
     if (!home || !*home) home = "/data/data/com.termux/files/home";
-    if (!gr || !*gr) gr = "/storage/emulated/0/Download/CHTProject-2025";
+    if (!gr || !*gr) gr = "/storage/emulated/0/Download/rFactor";
     snprintf(g_game_root, sizeof(g_game_root), "%s", gr);
     snprintf(g_port_dir, sizeof(g_port_dir), "%s/.openrfactor", home);
     snprintf(g_run_root, sizeof(g_run_root), "%s/run", g_port_dir);
@@ -86,8 +86,23 @@ void plat_start(void) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS)) {
         android_log("SDL_Init failed: %s", SDL_GetError());
     }
-    android_log("rfandroid: game_root=%s", g_game_root);
+    android_log("rfandroid: game_root=%s (from env: %s)", g_game_root, getenv("RF_GAME_ROOT") ? "set" : "not set");
     android_log("rfandroid: run_root=%s", g_run_root);
+    /* Runtime diagnostics for game-root detection */
+    {
+        const char *rg = getenv("RF_GAME_ROOT");
+        const char *dp = "/storage/emulated/0/Download/rFactor";
+        const char *dp_old = "/storage/emulated/0/Download/CHTProject-2025";
+        int df = access(dp, F_OK) == 0;
+        int df_old = access(dp_old, F_OK) == 0;
+        android_log("rfandroid: RF_GAME_ROOT env: %s", rg ? rg : "<not set>");
+        android_log("rfandroid: path exists new: %s (%d)", df ? "YES" : "NO", df);
+        android_log("rfandroid: path exists old: %s (%d)", df_old ? "YES" : "NO", df_old);
+        /* Check UIData subdirectory */
+        char uipath[1024];
+        snprintf(uipath, sizeof(uipath), "%s/UIData", g_game_root);
+        android_log("rfandroid: UIData path: %s (exists: %d)", uipath, access(uipath, F_OK) == 0);
+    }
 }
 
 void plat_at_exit(void (*fn)(void)) { if (fn && g_at_exit_n < (int)(sizeof(g_at_exit)/sizeof(g_at_exit[0]))) g_at_exit[g_at_exit_n++] = fn; }
