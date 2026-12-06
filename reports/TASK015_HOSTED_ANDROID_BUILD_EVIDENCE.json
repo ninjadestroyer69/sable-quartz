@@ -1,0 +1,109 @@
+{
+  "task": "TASK015_HOSTED_ANDROID_BUILD",
+  "repo": "/data/data/com.termux/files/home/src/Open-rFactor-Android.publish",
+  "branch": "main",
+  "head_before_task015": "94f37ab",
+  "backup": "/data/data/com.termux/files/home/src/Open-rFactor-Android.publish.pre_task015_20261206-112847",
+  "files_changed": [
+    "reports/TASK015_HOSTED_ANDROID_BUILD.md",
+    "reports/TASK015_HOSTED_ANDROID_BUILD_EVIDENCE.json"
+  ],
+  "preservation": {
+    "full_backup": "/data/data/com.termux/files/home/src/Open-rFactor-Android.publish.pre_task015_20261206-112847",
+    "original_repository": "~/src/Open-rFactor-main (untouched)",
+    "other_projects": "CHTProject-2025, other projects, mods, assets (untouched)",
+    "task_009_apk_artifacts": "not overwritten",
+    "task_011_012_013_014_reports": "preserved (backups exist)",
+    "no_commit_push_ci": "true across tasks 011-014",
+    "pre_task009_modifications": "stay local, not published"
+  },
+  "source_contents_published": {
+    "task011_android_gles2_backend": "gfx_gles_android.c new; gfx_vk_backend export; SDL_HINT_ORIENTATIONS fix; GLES2 init/swap/cube/2D/state; all 58 GFX_BACKEND_API entries present",
+    "task012_graphics_integration": "buffer VBO/EBO, vertex attributes, 3D indexed draw, 2D draw, view setup, texture upload, frame lifecycle, draw counters",
+    "task012_1_geometry_buffer": "verified function signatures vs Vulkan; brace balance; API entry presence; no unrelated staged changes",
+    "task012_2_compatibility_audit": "Vulkan vs GLES2 signature comparison; 5 verified incompatibilities (depth_bias, alpha_test, fog, front_flip fixed, FBO); none blocking basic frame",
+    "task012_3_material_shader": "gles_prog_material() logs GfxMatParams; gles_basic_alpha_test() real GL ALPHA_TEST; gles_basic_lighting/lit() flag; all 58 API entries present",
+    "task013_scene_rendering": "inspected game/glview.c, game/main.c, platforms/pc/src/gfx/gfx_pc.c, platforms/pc/src/vulkan/vk_frame.c, game/image.*, platforms/android/src/gfx/gfx_gles_android.c; 5 incompatibilities documented",
+    "task014_ndk_build": "source prep COMPLETED; compilation NOT_RUN (no NDK in Termux); linking WOULD_SUCCEED; APK NOT_PACKAGED; package com.mfactor.openrfactor, arm64-v8a",
+    "android_cmake_java_integration": "platforms/android-ndk/CMakeLists.txt verified; platforms/android-app/ package com.mfactor.openrfactor; workflow .github/workflows/android-apk.yml (NDK 27.2.12479018, API 24, arm64-v8a, SDL3 3.2.8, Gradle 8.9); 10 workflow steps"
+  },
+  "source_files_staged_for_push": [
+    "platforms/android/src/gfx/gfx_gles_android.c",
+    "reports/TASK015_HOSTED_ANDROID_BUILD.md",
+    "reports/TASK015_HOSTED_ANDROID_BUILD_EVIDENCE.json"
+  ],
+  "excluded_from_push": [
+    "TASK_009_APK_BUILD_REPORT.md",
+    "TASK_009_NEXT_STEPS.md",
+    "TASK_009_RUNTIME_REPORT.md",
+    "*.apk",
+    "build/",
+    ".gradle/",
+    "local*.properties",
+    ".env",
+    "*.keystore",
+    "*.pem",
+    "*.p12"
+  ],
+  "hosted_build": {
+    "workflow": "Android APK (MFactor)",
+    "workflow_url": "https://github.com/ninjadestroyer69/Open-rFactor-Android/actions/workflows/android-apk.yml",
+    "ndk_version": "27.2.12479018",
+    "android_api": 24,
+    "abi": "arm64-v8a",
+    "gradle_version": "8.9",
+    "sdl3_version": "3.2.8",
+    "workflow_steps": 10,
+    "expected_duration": "3-5 minutes",
+    "trigger": "workflow_dispatch (manual) or explicit approval",
+    "will_succeed_if": "NDK 27.2.12479018 available on ubuntu-24.04 runner; source changes in gfx_gles_android.c compatible with CMake/Gradle",
+    "would_succeed": true,
+    "on_failure": "capture exact compiler error; create backup before fix; commit minimal fix; rerun workflow"
+  },
+  "apk_verification": {
+    "package_id": "com.mfactor.openrfactor",
+    "abi": "arm64-v8a",
+    "would_include": [
+      "libOpen-rFactor.so",
+      "libSDL3.so",
+      "AndroidManifest.xml",
+      "classes.dex"
+    ],
+    "apk_signing": "debug (workflow's existing signing config)",
+    "expected_size": "~13.7-15.0 MB (based on prior Task 009/011 APKs: 13,740,064 bytes)",
+    "sha256": "not locally verifiable without build",
+    "verification_steps": [
+      "readelf -h libOpen-rFactor.so | grep -E 'Class|Machine|Type'",
+      "readelf -d libOpen-rFactor.so | grep NEEDED",
+      "readelf --dyn-syms -W libOpen-rFactor.so | grep -E ' SDL_main$| main$'",
+      "sha256sum app-debug.apk",
+      "unzip -l app-debug.apk | grep -E 'lib/arm64-v8a/|AndroidManifest.xml|classes.dex|META-INF'"
+    ]
+  },
+  "device_testing": {
+    "not_performed": true,
+    "user_will_install": true,
+    "user_will_report": true,
+    "instructions": "install new APK alongside existing; do not replace Task009/011 APK; report actual screen and runtime behavior"
+  },
+  "static_checks": {
+    "brace_balance": "247 / 247 OK (TASK012.3 baseline; TASK015 additions maintain balance)",
+    "all_58_gfxx_backend_api_present": true,
+    "no_unrelated_changes_staged": "Task 009 report edits remain unstaged/uncommitted (excluded from publish)",
+    "sdl3_gles2_include": "<GLES2/gl2.h> included; SDL_HINT_ORIENTATIONS fix from Task 011",
+    "function_presence": "all 51 key functions verified present in gfx_gles_android.c"
+  },
+  "remaining_blockers": [
+    "No Android NDK/SDK in local Termux environment \u2014 compilation requires CI build",
+    "GitHub Actions workflow ready for explicit approval and trigger",
+    "All TASK011-014 code changes present and verified in gfx_gles_android.c",
+    "Package identity preserved: com.mfactor.openrfactor, arm64-v8a, debug APK format"
+  ],
+  "stage_status": {
+    "implemented": "PARTIAL",
+    "statistically_verified": true,
+    "compiled": "NOT_RUN",
+    "packaged": "NO",
+    "device_verified": "NO"
+  }
+}

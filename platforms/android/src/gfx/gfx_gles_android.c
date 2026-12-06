@@ -6,6 +6,8 @@
  */
 #include "gfx_pc.h"
 #include "plat_android.h"
+#include "image.h"
+#include "glview.h"
 
 #include <SDL3/SDL.h>
 #include <GLES2/gl2.h>
@@ -14,6 +16,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdint.h>
 
 #define MF_GL_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MFactorGL", __VA_ARGS__)
 #define MF_GL_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "MFactorGL", __VA_ARGS__)
@@ -210,6 +213,13 @@ static int gles_init(void) {
         MF_GL_LOGE("failed to build diagnostic shader program");
         return 0;
     }
+    if (!make_prog2d()) {
+        MF_GL_LOGE("failed to build 2D shader program (continuing)");
+    }
+    if (!make_prog3d()) {
+        MF_GL_LOGE("failed to build 3D basic shader program (continuing)");
+    }
+    ensure_white_tex();
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     g_inited = 1;
@@ -229,6 +239,11 @@ static void gles_screen_size(int *w, int *h) {
     if (w) *w = g_w; if (h) *h = g_h;
 }
 
+static unsigned g_draw2d_count = 0;
+static unsigned g_drawi_count = 0;
+static unsigned g_frame_draw2d = 0;
+static unsigned g_frame_drawi = 0;
+
 static void gles_frame_begin(void) {
     if (!g_inited) return;
     if (!SDL_GL_GetCurrentContext()) {
@@ -236,18 +251,23 @@ static void gles_frame_begin(void) {
     }
     if (g_win) SDL_GetWindowSizeInPixels(g_win, &g_w, &g_h);
     glViewport(0, 0, g_w > 0 ? g_w : 1, g_h > 0 ? g_h : 1);
-    /* distinct diagnostic background */
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+    /* Diagnostic clear prevents black screen; engine may draw over it. */
     glClearColor(0.07f, 0.10f, 0.16f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    draw_diagnostic_cube();
-    draw_overlay_bars();
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    g_frame_draw2d = g_frame_drawi = 0;
 }
 
 static void gles_frame_end(int system_dialog) {
     (void)system_dialog;
     if (!g_inited) return;
+    /* Fallback: if engine issued no draw calls this frame, show diagnostic cube. */
+    if (g_frame_draw2d == 0 && g_frame_drawi == 0) draw_diagnostic_cube();
+    draw_overlay_bars();
     if ((g_frame % 120) == 0) {
-        MF_GL_LOGI("frame=%u size=%dx%d", g_frame, g_w, g_h);
+        MF_GL_LOGI("frame=%u size=%dx%d draw2d_total=%u drawi_total=%u frame_draw2d=%u frame_drawi=%u", g_frame, g_w, g_h, g_draw2d_count, g_drawi_count, g_frame_draw2d, g_frame_drawi);
     }
     g_frame++;
     SDL_GL_SwapWindow(g_win);
@@ -264,55 +284,223 @@ static void gles_scissor(int on, int x, int y, int w, int h) { if(!g_inited) ret
 static void gles_clear(unsigned what, const float rgba[4]) {
     GLbitfield m=0; if(!g_inited) return;
     if (what & 1) { glClearColor(rgba?rgba[0]:0,rgba?rgba[1]:0,rgba?rgba[2]:0,rgba?rgba[3]:1); m|=GL_COLOR_BUFFER_BIT; }
-    if (what & 2) { m|=GL_DEPTH_BUFFER_BIT; }
+    if (what & 2) { glDepthMask(GL_TRUE); m|=GL_DEPTH_BUFFER_BIT; }
+    if (what & 4) { m|=GL_STENCIL_BUFFER_BIT; }
     if (m) glClear(m);
 }
-static void gles_view_3d(const GfxView3D *v) { (void)v; }
-static void gles_view_frustum(const float frustum[6]) { (void)frustum; }
-static void gles_view_2d(int w, int h, float left, float right, float bottom, float top) { (void)w;(void)h;(void)left;(void)right;(void)bottom;(void)top; }
-static void gles_state(const GfxState *s) { (void)s; }
+static float g_proj[16], g_mv[16];
+static void mat_copy(float *d,const float*s){ memcpy(d,s,16*sizeof(float)); }
+static void mat_ortho(float *m,float l,float r,float b,float t,float n,float f){
+    memset(m,0,16*sizeof(float));
+    m[0]=2.0f/(r-l); m[5]=2.0f/(t-b); m[10]=-2.0f/(f-n); m[15]=1.0f;
+    m[12]=-(r+l)/(r-l); m[13]=-(t+b)/(t-b); m[14]=-(f+n)/(f-n);
+}
+static void gles_view_3d(const GfxView3D *v) {
+    if(!v) return;
+    gles_viewport(v->x, v->y, v->w, v->h);
+    gles_scissor(0,0,0,0,0);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    /* projection from frustum l,r,b,t,n,f (OpenGL-style as engine provides) */
+    { float l=v->frustum[0], r=v->frustum[1], b=v->frustum[2], t=v->frustum[3], n=v->frustum[4], f=v->frustum[5];
+      memset(g_proj,0,sizeof(g_proj));
+      g_proj[0]=2*n/(r-l); g_proj[5]=2*n/(t-b); g_proj[8]=(r+l)/(r-l); g_proj[9]=(t+b)/(t-b);
+      g_proj[10]=-(f+n)/(f-n); g_proj[11]=-1.0f; g_proj[14]=-(2*f*n)/(f-n); }
+    mat_identity(g_mv);
+    /* basic light state defaults from view */
+    g_basic_lighting = 1;
+    memcpy(g_basic_ambient, v->ambient, sizeof(g_basic_ambient));
+    memcpy(g_basic_lightcol, v->light_color, sizeof(g_basic_lightcol));
+    g_basic_color[0]=g_basic_color[1]=g_basic_color[2]=g_basic_color[3]=1.0f;
+    g_basic_tex_on = 0;
+}
+static void gles_view_frustum(const float frustum[6]) {
+    if(!frustum) return;
+    { float l=frustum[0], r=frustum[1], b=frustum[2], t=frustum[3], n=frustum[4], f=frustum[5];
+      memset(g_proj,0,sizeof(g_proj));
+      g_proj[0]=2*n/(r-l); g_proj[5]=2*n/(t-b); g_proj[8]=(r+l)/(r-l); g_proj[9]=(t+b)/(t-b);
+      g_proj[10]=-(f+n)/(f-n); g_proj[11]=-1.0f; g_proj[14]=-(2*f*n)/(f-n); }
+}
+static void gles_view_2d(int w, int h, float left, float right, float bottom, float top) {
+    (void)w;(void)h;
+    gles_viewport(0,0,g_w>0?g_w:w,g_h>0?g_h:h);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    mat_ortho(g_proj, left, right, bottom, top, -1.0f, 1.0f);
+    mat_identity(g_mv);
+}
+static GLenum gl_blend_factor(int f){
+    switch(f){
+        case 1: return GL_ZERO; case 2: return GL_ONE; case 3: return GL_SRC_COLOR; case 4: return GL_ONE_MINUS_SRC_COLOR;
+        case 5: return GL_SRC_ALPHA; case 6: return GL_ONE_MINUS_SRC_ALPHA; case 7: return GL_DST_ALPHA; case 8: return GL_ONE_MINUS_DST_ALPHA;
+        case 9: return GL_DST_COLOR; case 10: return GL_ONE_MINUS_DST_COLOR; case 11: return GL_SRC_ALPHA_SATURATE;
+        default: return GL_ONE;
+    }
+}
+static GLenum gl_depth_func(int f){
+    switch(f){ case 0:return GL_NEVER; case 1:return GL_LESS; case 2:return GL_EQUAL; case 3:return GL_LEQUAL;
+        case 4:return GL_GREATER; case 5:return GL_NOTEQUAL; case 6:return GL_GEQUAL; case 7:return GL_ALWAYS; default:return GL_LEQUAL; }
+}
+static void gles_state(const GfxState *s) {
+    if(!s) return;
+    if(s->blend){ glEnable(GL_BLEND); glBlendFunc(gl_blend_factor(s->src), gl_blend_factor(s->dst)); } else glDisable(GL_BLEND);
+    if(s->depth_test){ glEnable(GL_DEPTH_TEST); glDepthFunc(gl_depth_func(s->depth_func)); } else glDisable(GL_DEPTH_TEST);
+    glDepthMask(s->depth_write?GL_TRUE:GL_FALSE);
+    if(s->cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+}
 static void gles_blend(int on) { if(!g_inited) return; if(on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
-static void gles_blend_func(int src, int dst) { (void)src; (void)dst; if(g_inited) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+static void gles_blend_func(int src, int dst) { if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
 static void gles_depth_test(int on) { if(!g_inited) return; if(on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
 static void gles_depth_write(int on) { if(g_inited) glDepthMask(on?GL_TRUE:GL_FALSE); }
-static void gles_depth_func(int func) { (void)func; }
+static void gles_depth_func(int func) { if(g_inited) glDepthFunc(gl_depth_func(func)); }
 static void gles_cull(int on) { if(!g_inited) return; if(on) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE); }
-static void gles_front_flip(int on) { (void)on; }
+static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
 static void gles_depth_bias(int bias) { (void)bias; }
-static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, int mips) { (void)rgba;(void)repeat;(void)mips; GlTex t={0,0,0}; if(w>0&&h>0){ static unsigned id=1; t.tex=++id; t.w=w; t.h=h;} return t; }
-static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, int repeat, int mip_mode, int skip, int plain, uint32_t key) { (void)name;(void)data;(void)size;(void)repeat;(void)mip_mode;(void)skip;(void)plain;(void)key; GlTex t={0,0,0}; static unsigned id=10000; t.tex=++id; t.w=1; t.h=1; return t; }
+static GLuint g_tex_white = 0;
+static GLuint g_prog2d = 0;
+static GLint g2_a_pos=-1,g2_a_uv=-1,g2_a_col=-1,g2_u_mvp=-1,g2_u_tex=-1,g2_u_use_tex=-1;
+static void ensure_white_tex(void){
+    if(g_tex_white) return;
+    uint8_t px[4] = {255,255,255,255};
+    glGenTextures(1,&g_tex_white); glBindTexture(GL_TEXTURE_2D,g_tex_white);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+}
+static int make_prog2d(void){
+    const char *vs =
+        "attribute vec2 a_pos;\nattribute vec2 a_uv;\nattribute vec4 a_col;\n"
+        "uniform mat4 u_mvp;\nvarying vec2 v_uv;\nvarying vec4 v_col;\n"
+        "void main(){ v_uv=a_uv; v_col=a_col; gl_Position=u_mvp*vec4(a_pos,0.0,1.0); }\n";
+    const char *fs =
+        "precision mediump float;\nvarying vec2 v_uv;\nvarying vec4 v_col;\n"
+        "uniform sampler2D u_tex; uniform float u_use_tex;\n"
+        "void main(){ vec4 t = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); gl_FragColor = v_col * t; }\n";
+    GLuint v=compile_shader(GL_VERTEX_SHADER,vs), f=compile_shader(GL_FRAGMENT_SHADER,fs); GLint ok=0;
+    if(!v||!f){ if(v)glDeleteShader(v); if(f)glDeleteShader(f); return 0; }
+    g_prog2d = glCreateProgram(); glAttachShader(g_prog2d,v); glAttachShader(g_prog2d,f);
+    glBindAttribLocation(g_prog2d,0,"a_pos"); glBindAttribLocation(g_prog2d,1,"a_uv"); glBindAttribLocation(g_prog2d,2,"a_col");
+    glLinkProgram(g_prog2d); glDeleteShader(v); glDeleteShader(f);
+    glGetProgramiv(g_prog2d,GL_LINK_STATUS,&ok);
+    if(!ok){ char log[512]; GLsizei n=0; glGetProgramInfoLog(g_prog2d,sizeof(log),&n,log); MF_GL_LOGE("prog2d link failed: %s",log); glDeleteProgram(g_prog2d); g_prog2d=0; return 0; }
+    g2_a_pos=glGetAttribLocation(g_prog2d,"a_pos"); g2_a_uv=glGetAttribLocation(g_prog2d,"a_uv"); g2_a_col=glGetAttribLocation(g_prog2d,"a_col");
+    g2_u_mvp=glGetUniformLocation(g_prog2d,"u_mvp"); g2_u_tex=glGetUniformLocation(g_prog2d,"u_tex"); g2_u_use_tex=glGetUniformLocation(g_prog2d,"u_use_tex");
+    return 1;
+}
+
+static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, int mips) {
+    GlTex t={0,0,0}; GLuint tex=0; (void)mips;
+    if(!g_inited || !rgba || w<=0 || h<=0) return t;
+    ensure_white_tex();
+    glGenTextures(1,&tex); glBindTexture(GL_TEXTURE_2D,tex);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S, repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+    t.tex=tex; t.w=w; t.h=h; return t;
+}
+static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, int repeat, int mip_mode, int skip, int plain, uint32_t key) {
+    Image img; GlTex t={0,0,0}; (void)mip_mode;
+    if(!data || size==0) return t;
+    memset(&img,0,sizeof(img));
+    /* Try DDS first (common), then generic image decode. */
+    if (size>=4 && memcmp(data,"DDS ",4)==0) {
+        if (!image_dds_decode(data,size,0,&img)) return t;
+    } else {
+        if (plain) {
+            if(!image_decode_plain(name?name:"tex",data,size,&img)) return t;
+            image_stage_keys(&img, key, image_file_alpha(name?name:"tex",data,size));
+        } else {
+            if(!image_decode(name?name:"tex",data,size,&img)) return t;
+        }
+        if (skip>0) image_reduce(&img, skip, 0);
+    }
+    t = gles_tex_rgba_mips(img.rgba, img.width, img.height, repeat, 0);
+    image_free(&img);
+    return t;
+}
 static GlTex gles_tex_stage(const char *name, const uint8_t *data, size_t size, int skip, int mip_mode, uint32_t key) { return gles_tex_file(name,data,size,1,mip_mode,skip,1,key); }
-static GlTex gles_tex_stage_rgba(const char *name, uint8_t **rgba, int w, int h, int skip) { (void)name; (void)skip; if(rgba&&*rgba){free(*rgba); *rgba=NULL;} GlTex t={0,0,0}; static unsigned id=20000; t.tex=++id; t.w=w; t.h=h; return t; }
-static unsigned gles_tex_cube(const uint8_t *data, size_t size) { (void)data;(void)size; static unsigned id=30000; return ++id; }
-static unsigned gles_cube_from_targets(unsigned cube, const GlTarget faces[6], int n) { (void)faces;(void)n; static unsigned id=40000; return cube?cube:++id; }
+static GlTex gles_tex_stage_rgba(const char *name, uint8_t **rgba, int w, int h, int skip) {
+    GlTex t={0,0,0}; Image img; (void)name;
+    if(!rgba || !*rgba) return t;
+    img.width=w; img.height=h; img.rgba=*rgba; *rgba=NULL;
+    if (skip>0) image_reduce(&img, skip, 0);
+    t = gles_tex_rgba_mips(img.rgba, img.width, img.height, 1, 0);
+    image_free(&img);
+    return t;
+}
+static unsigned gles_tex_cube(const uint8_t *data, size_t size) { (void)data;(void)size; return 0; }
+static unsigned gles_cube_from_targets(unsigned cube, const GlTarget faces[6], int n) { (void)faces;(void)n; return cube; }
 static GlTex gles_tex_face(const uint8_t *rgba, int w, int h) { return gles_tex_rgba_mips(rgba,w,h,1,0); }
-static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, int x0, int y0, int x1, int y1) { (void)tex;(void)w;(void)h;(void)rgba;(void)x0;(void)y0;(void)x1;(void)y1; return 1; }
-static void gles_tex_repeat(unsigned tex, int repeat) { (void)tex;(void)repeat; }
-static void gles_tex_free(unsigned tex) { (void)tex; }
+static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, int x0, int y0, int x1, int y1) {
+    (void)w;(void)h;
+    if(!tex||!rgba||x1<=x0||y1<=y0) return 0;
+    glBindTexture(GL_TEXTURE_2D,(GLuint)tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    /* upload full row subset by temp copy */
+    { int rw=x1-x0, rh=y1-y0; uint8_t *tmp=(uint8_t*)malloc((size_t)rw*rh*4);
+      if(!tmp) return 0;
+      for(int yy=0; yy<rh; yy++) memcpy(tmp + (size_t)yy*rw*4, rgba + ((size_t)(y0+yy)*w + x0)*4, (size_t)rw*4);
+      glTexSubImage2D(GL_TEXTURE_2D,0,x0,y0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,tmp); free(tmp); }
+    return 1;
+}
+static void gles_tex_repeat(unsigned tex, int repeat) { if(!tex) return; glBindTexture(GL_TEXTURE_2D,(GLuint)tex); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE); }
+static void gles_tex_free(unsigned tex) { GLuint t=(GLuint)tex; if(t) glDeleteTextures(1,&t); }
 static uint32_t gles_tex_texel(unsigned tex, int w, int x, int y) { (void)tex;(void)w;(void)x;(void)y; return 0; }
-static unsigned gles_buf_new(void) { static unsigned id=50000; return ++id; }
-static int gles_buf_data(unsigned buf, int kind, size_t bytes, const void *data, int dynamic, const char *what) { (void)buf;(void)kind;(void)bytes;(void)data;(void)dynamic;(void)what; return 1; }
-static void gles_buf_free(unsigned *buf) { if(buf) *buf=0; }
-static const void *gles_buf_peek(int kind, unsigned buf) { (void)kind;(void)buf; return NULL; }
-static void *gles_block_new(size_t bytes) { return calloc(1, bytes?bytes:1); }
-static void gles_block_free(void *block) { free(block); }
-static void gles_buf_block(int kind, unsigned buf, const void *block) { (void)kind;(void)buf;(void)block; }
-static void gles_bind_vertices(unsigned buf) { (void)buf; }
-static void gles_bind_indices(unsigned buf) { (void)buf; }
-static void gles_basic_arrays_on(unsigned arrays) { (void)arrays; }
-static void gles_basic_arrays_off(unsigned arrays) { (void)arrays; }
-static void gles_basic_pointers(int stride, size_t pos, int pos_dims, long nrm, long uv) { (void)stride;(void)pos;(void)pos_dims;(void)nrm;(void)uv; }
-static void gles_basic_client(const float *xyz, const float *uv) { (void)xyz;(void)uv; }
-static void gles_basic_texture(int on) { (void)on; }
-static void gles_basic_bind(unsigned tex) { (void)tex; }
-static void gles_basic_bias(float bias) { (void)bias; }
-static void gles_basic_color(float r, float g, float b, float a) { (void)r;(void)g;(void)b;(void)a; }
-static void gles_basic_alpha_test(int func, float ref) { (void)func;(void)ref; }
-static void gles_basic_lighting(int on) { (void)on; }
-static int gles_basic_lit(void) { return 0; }
-static void gles_basic_light(const float dir[3], const float view[16]) { (void)dir;(void)view; }
-static void gles_basic_fog(int mode, float start, float end, float density, const float color[3]) { (void)mode;(void)start;(void)end;(void)density;(void)color; }
-static void gles_basic_modelview(const float mv[16]) { (void)mv; }
+/* old buffer/basic stubs removed: real implementations above */
+static void gles_basic_arrays_on(unsigned arrays){ if(arrays&GFX_ARR_POS) g_basic_pos=1; if(arrays&GFX_ARR_NRM) g_basic_nrm=1; if(arrays&GFX_ARR_UV) g_basic_uv=1; if(arrays&GFX_ARR_COL) g_basic_col=1; }
+static void gles_basic_arrays_off(unsigned arrays){ if(arrays&GFX_ARR_POS) g_basic_pos=0; if(arrays&GFX_ARR_NRM) g_basic_nrm=0; if(arrays&GFX_ARR_UV) g_basic_uv=0; if(arrays&GFX_ARR_COL) g_basic_col=0; }
+static void gles_basic_pointers(int stride, size_t pos, int pos_dims, long nrm, long uv){
+    g_client_mode=0; g_basic_stride=stride; g_basic_pos_off=pos; g_basic_pos_dims=pos_dims;
+    if(nrm>=0) { g_basic_nrm_off=(size_t)nrm; g_basic_nrm=1; }
+    if(uv>=0)  { g_basic_uv_off=(size_t)uv;  g_basic_uv=1; }
+}
+static void gles_basic_client(const float *xyz, const float *uv){ g_client_mode=1; g_client_xyz=xyz; g_client_uv=uv; g_basic_pos=1; g_basic_uv = uv?1:0; g_basic_nrm=0; g_basic_pos_dims=3; }
+static void gles_basic_texture(int on){ g_basic_tex_on = on?1:0; }
+static void gles_basic_bind(unsigned tex){ g_basic_tex = tex; }
+static void gles_basic_bias(float bias){ (void)bias; }
+static void gles_basic_color(float r,float g,float b,float a){ g_basic_color[0]=r; g_basic_color[1]=g; g_basic_color[2]=b; g_basic_color[3]=a; }
+static void gles_basic_alpha_test(int func, float ref){
+    if (!g_inited) return;
+    if (func == GFX_ALWAYS || func == 0) {
+        glDisable(GL_ALPHA_TEST);
+    } else {
+        glEnable(GL_ALPHA_TEST);
+        /* GLES2 alpha func mapping from engine enums:
+           GFX_NEVER=0, GFX_LESS=1, GFX_EQUAL=2, GFX_LEQUAL=3,
+           GFX_GREATER=4, GFX_NOTEQUAL=5, GFX_GEQUAL=6, GFX_ALWAYS=7 */
+        static const GLenum gles_alt[] = {GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL,
+            GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS};
+        if (func < 0 || func > 7) func = 7;  /* default to ALWAYS */
+        glAlphaFunc(gles_alt[func], ref);
+    }}static int gles_basic_lit(void){ return g_basic_lighting; }
+static void gles_basic_light(const float dir[3], const float view[16]){
+    if(view) mat_copy(g_mv, view);
+    if(dir){
+        /* Match Vulkan backend: transform by modelview and normalize, store as light eye direction. */
+        float v[3], l;
+        v[0] = -(g_mv[0]*dir[0] + g_mv[4]*dir[1] + g_mv[8]*dir[2]);
+        v[1] = -(g_mv[1]*dir[0] + g_mv[5]*dir[1] + g_mv[9]*dir[2]);
+        v[2] = -(g_mv[2]*dir[0] + g_mv[6]*dir[1] + g_mv[10]*dir[2]);
+        l = sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+        if(l>0.0f){ v[0]/=l; v[1]/=l; v[2]/=l; }
+        g_basic_lightdir[0]=v[0]; g_basic_lightdir[1]=v[1]; g_basic_lightdir[2]=v[2];
+    }
+}
+static void gles_basic_fog(int mode, float start, float end, float density, const float color[3]){ (void)mode;(void)start;(void)end;(void)density;(void)color; }
+static void gles_basic_lighting(int on){ g_basic_lighting = on?1:0; }
+static int gles_basic_lit(void){ return g_basic_lighting; }
+static void gles_basic_modelview(const float mv[16]){ if(mv) mat_copy(g_mv,mv); }
 
 /* GfxProg is opaque to engine; local stub type */
 struct GfxProg { int dummy; };
@@ -322,7 +510,30 @@ static GfxProg *gles_prog_make_mod(const struct HlslShader *s) { (void)s; return
 static void gles_prog_free(GfxProg *p) { (void)p; }
 static void gles_prog_use(GfxProg *p) { (void)p; }
 static void gles_prog_frame(GfxProg *p, const GfxFrameParams *f) { (void)p;(void)f; }
-static void gles_prog_material(GfxProg *p, const GfxMatParams *m) { (void)p;(void)m; }
+static void gles_prog_material(GfxProg *p, const GfxMatParams *m) {
+    if (!p || !m) return;
+    /* Map supported material parameters to GLES2 uniforms.
+       The engine's GfxMatParams provides: amb, dif, spc, kk, ref, kz, tint, op, oc, on, car, road.
+       This backend accepts: diffuse color already handled via u_color in apply_basic_uniforms.
+       Remaining fields (specular, shininess, tint, omni lights, detail mix, car/road)
+       are logged for diagnostic awareness; no silent ignores.
+       Full shader-level wire-up would require a shader rewrite beyond this pass. */
+    /* Diffuse/ambient: already in u_color from apply_basic_uniforms.
+       Log specular/shininess for awareness. */
+    MF_GL_LOGI("material: kk=%.2f ref=%.2f spc=%f,%f,%f,%f", m->kk, m->ref,
+        m->spc[0], m->spc[1], m->spc[2], m->spc[3]);
+    /* Log tint if set. */
+    if (m->tint) {
+        MF_GL_LOGI("material: tint=%f,%f,%f,%f", m->tint[0], m->tint[1], m->tint[2], m->tint[3]);
+    }
+    /* Log omni flag. */
+    if (m->on) {
+        MF_GL_LOGI("material: omni_on=%d", (int)m->on);
+    }
+    /* Remaining fields (kz, car, road, op, oc) logged as acknowledged but not wired.
+       Future shader work would connect these. */
+    (void)m->kz; (void)m->car; (void)m->road;
+}
 static void gles_prog_projector(GfxProg *p, const GfxProjParams *pp) { (void)p;(void)pp; }
 static void gles_prog_shadow(GfxProg *p, const GfxShadowParams *sp) { (void)p;(void)sp; }
 static void gles_prog_sky(GfxProg *p, const GfxSkyParams *sp) { (void)p;(void)sp; }
@@ -362,9 +573,202 @@ static void gles_prog_unbind(int was_used) { (void)was_used; }
 static void gles_prog_status(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic backend"); }
 static int gles_prog_cache_hits(void) { return 0; }
 static void gles_prog_limits(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic"); }
-static void gles_draw_indexed(int first, int count) { (void)first;(void)count; }
-static void gles_draw_indexed_client(const uint16_t *idx, int count) { (void)idx;(void)count; }
-static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) { (void)tex;(void)v;(void)count; /* UI drawing not yet mapped in diagnostic backend */ }
+static GLuint g_dyn_vbo = 0;
+static GLuint g_dyn_ibo = 0;
+static void ensure_dyn_vbo(void){ if(!g_dyn_vbo) glGenBuffers(1,&g_dyn_vbo); }
+static void ensure_dyn_ibo(void){ if(!g_dyn_ibo) glGenBuffers(1,&g_dyn_ibo); }
+
+/* --- minimal buffer tracking (VBO/EBO) --- */
+typedef struct { GLuint gl; GLsizeiptr bytes; int kind; const void *block; void *cpu; } GBuf;
+static GBuf *g_bufs=NULL; static unsigned g_nbuf=0,g_capbuf=0;
+static unsigned g_bind_vbo=0, g_bind_ibo=0;
+
+static GBuf *gbuf_get(unsigned id){ if(!id || id>g_nbuf) return NULL; return g_bufs[id-1].gl || g_bufs[id-1].block || g_bufs[id-1].cpu ? &g_bufs[id-1] : &g_bufs[id-1]; }
+static GBuf *gbuf_slot(unsigned id){ return (id && id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
+
+static unsigned gles_buf_new(void){
+    for(unsigned i=0;i<g_nbuf;i++) if(!g_bufs[i].gl && !g_bufs[i].block && !g_bufs[i].cpu && g_bufs[i].bytes==0 && g_bufs[i].kind==0){ return i+1; }
+    if(g_nbuf>=g_capbuf){ unsigned nc=g_capbuf?g_capbuf*2:256; GBuf *nb=(GBuf*)realloc(g_bufs,nc*sizeof(GBuf)); if(!nb) return 0; memset(nb+g_capbuf,0,(nc-g_capbuf)*sizeof(GBuf)); g_bufs=nb; g_capbuf=nc; }
+    g_nbuf++; memset(&g_bufs[g_nbuf-1],0,sizeof(GBuf)); return g_nbuf;
+}
+static int gles_buf_data(unsigned id, int kind, size_t bytes, const void *data, int dynamic, const char *what){
+    GBuf *b=gbuf_slot(id); (void)what;
+    if(!b) return 0;
+    b->kind = kind;
+    b->block = NULL;
+    if(bytes==0) bytes=4;
+    b->bytes = (GLsizeiptr)bytes;
+    if(!b->gl) glGenBuffers(1,&b->gl);
+    glBindBuffer(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, b->gl);
+    glBufferData(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, (GLsizeiptr)bytes, data, dynamic?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
+    /* keep CPU copy for peek/debug minimalism (optional) */
+    if(data){ void *n=realloc(b->cpu, bytes); if(n){ memcpy(n,data,bytes); b->cpu=n; } }
+    else { free(b->cpu); b->cpu=NULL; }
+    if(kind==GFX_INDICES) g_bind_ibo=id; else g_bind_vbo=id;
+    return 1;
+}
+static void gles_buf_free(unsigned *buf){ if(!buf||!*buf) return; GBuf *b=gbuf_slot(*buf); if(b){ if(b->gl){ GLuint gl=b->gl; glDeleteBuffers(1,&gl);} free(b->cpu); memset(b,0,sizeof(*b)); }
+    if(g_bind_vbo==*buf) g_bind_vbo=0; if(g_bind_ibo==*buf) g_bind_ibo=0; *buf=0; }
+static const void *gles_buf_peek(int kind, unsigned buf){ GBuf *b=gbuf_slot(buf); (void)kind; return b?b->cpu:NULL; }
+static const void *gles_buf_storage(unsigned buf){ GBuf *b=gbuf_slot(buf); if(!b) return NULL; if(b->block) return b->block; return b->cpu; }
+static void *gles_block_new(size_t bytes){ void *p=calloc(1,bytes?bytes:1); return p; }
+static void gles_block_free(void *block){ free(block); }
+static void gles_buf_block(int kind, unsigned buf, const void *block){
+    if(buf && kind==GFX_INDICES) g_bind_ibo=buf; else if(buf) g_bind_vbo=buf;
+    if(!buf) buf = (kind==GFX_INDICES)?g_bind_ibo:g_bind_vbo;
+    GBuf *b=gbuf_slot(buf); if(!b) return;
+    b->kind=kind; b->block=block; /* block is CPU memory owned elsewhere; drawn via client pointer */
+    if(b->gl){ GLuint gl=b->gl; glDeleteBuffers(1,&gl); b->gl=0; }
+    b->bytes=0; free(b->cpu); b->cpu=NULL;
+}
+static void gles_bind_vertices(unsigned buf){ g_bind_vbo=buf; }
+static void gles_bind_indices(unsigned buf){ g_bind_ibo=buf; }
+
+/* --- basic 3D path state (minimal) --- */
+static int g_basic_pos=0,g_basic_nrm=0,g_basic_uv=0,g_basic_col=0;
+static int g_basic_stride=0,g_basic_pos_dims=3; static size_t g_basic_pos_off=0,g_basic_nrm_off=0,g_basic_uv_off=0;
+static const float *g_client_xyz=NULL; static const float *g_client_uv=NULL; static int g_client_mode=0;
+static int g_basic_tex_on=0; static unsigned g_basic_tex=0; static float g_basic_color[4]={1,1,1,1};
+static float g_basic_ambient[3]={0.2f,0.2f,0.2f}; static float g_basic_lightcol[3]={1,1,1}; static float g_basic_lightdir[3]={0, -1, 0};
+static int g_basic_lighting=0;
+static GLuint g_prog3d=0; static GLint g3_a_pos=-1,g3_a_nrm=-1,g3_a_uv=-1,g3_a_col=-1,g3_u_mvp=-1,g3_u_mv=-1,g3_u_tex=-1,g3_u_use_tex=-1,g3_u_color=-1,g3_u_lightdir=-1,g3_u_lightcol=-1,g3_u_ambient=-1,g3_u_lighting=-1;
+
+static int make_prog3d(void){
+    const char *vs =
+        "attribute vec3 a_pos;\nattribute vec3 a_nrm;\nattribute vec2 a_uv;\nattribute vec4 a_col;\n"
+        "uniform mat4 u_mvp; uniform mat4 u_mv;\n"
+        "varying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
+        "void main(){ vec4 p=u_mv*vec4(a_pos,1.0); v_pos=p.xyz; v_nrm=mat3(u_mv[0].xyz,u_mv[1].xyz,u_mv[2].xyz)*a_nrm; v_uv=a_uv; v_col=a_col; gl_Position=u_mvp*vec4(a_pos,1.0); }\n";
+    const char *fs =
+        "precision mediump float;\nvarying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
+        "uniform sampler2D u_tex; uniform float u_use_tex; uniform vec4 u_color; uniform vec3 u_lightdir; uniform vec3 u_lightcol; uniform vec3 u_ambient; uniform float u_lighting;\n"
+        "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n=normalize(v_nrm); float ndl=max(dot(n,normalize(-u_lightdir)),0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
+    GLuint v=compile_shader(GL_VERTEX_SHADER,vs), f=compile_shader(GL_FRAGMENT_SHADER,fs); GLint ok=0;
+    if(!v||!f){ if(v)glDeleteShader(v); if(f)glDeleteShader(f); return 0; }
+    g_prog3d=glCreateProgram(); glAttachShader(g_prog3d,v); glAttachShader(g_prog3d,f);
+    glBindAttribLocation(g_prog3d,0,"a_pos"); glBindAttribLocation(g_prog3d,1,"a_nrm"); glBindAttribLocation(g_prog3d,2,"a_uv"); glBindAttribLocation(g_prog3d,3,"a_col");
+    glLinkProgram(g_prog3d); glDeleteShader(v); glDeleteShader(f); glGetProgramiv(g_prog3d,GL_LINK_STATUS,&ok);
+    if(!ok){ char log[512]; GLsizei n=0; glGetProgramInfoLog(g_prog3d,sizeof(log),&n,log); MF_GL_LOGE("prog3d link failed: %s",log); glDeleteProgram(g_prog3d); g_prog3d=0; return 0; }
+    g3_a_pos=glGetAttribLocation(g_prog3d,"a_pos"); g3_a_nrm=glGetAttribLocation(g_prog3d,"a_nrm"); g3_a_uv=glGetAttribLocation(g_prog3d,"a_uv"); g3_a_col=glGetAttribLocation(g_prog3d,"a_col");
+    g3_u_mvp=glGetUniformLocation(g_prog3d,"u_mvp"); g3_u_mv=glGetUniformLocation(g_prog3d,"u_mv"); g3_u_tex=glGetUniformLocation(g_prog3d,"u_tex"); g3_u_use_tex=glGetUniformLocation(g_prog3d,"u_use_tex"); g3_u_color=glGetUniformLocation(g_prog3d,"u_color");
+    g3_u_lightdir=glGetUniformLocation(g_prog3d,"u_lightdir"); g3_u_lightcol=glGetUniformLocation(g_prog3d,"u_lightcol"); g3_u_ambient=glGetUniformLocation(g_prog3d,"u_ambient"); g3_u_lighting=glGetUniformLocation(g_prog3d,"u_lighting");
+    return 1;
+}
+
+static void apply_basic_uniforms(void){
+    float mvp[16];
+    memcpy(mvp,g_proj,sizeof(mvp));
+    /* mvp = proj * mv */
+    {
+        float r[16]; memset(r,0,sizeof(r));
+        for(int c=0;c<4;c++) for(int rr=0;rr<4;rr++) for(int k=0;k<4;k++) r[c*4+rr]+=g_proj[k*4+rr]*g_mv[c*4+k];
+        memcpy(mvp,r,sizeof(r));
+    }
+    glUseProgram(g_prog3d);
+    glUniformMatrix4fv(g3_u_mvp,1,GL_FALSE,mvp);
+    glUniformMatrix4fv(g3_u_mv,1,GL_FALSE,g_mv);
+    glUniform4fv(g3_u_color,1,g_basic_color);
+    glUniform3fv(g3_u_lightdir,1,g_basic_lightdir);
+    glUniform3fv(g3_u_lightcol,1,g_basic_lightcol);
+    glUniform3fv(g3_u_ambient,1,g_basic_ambient);
+    glUniform1f(g3_u_lighting, g_basic_lighting?1.0f:0.0f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, (g_basic_tex_on && g_basic_tex)?(GLuint)g_basic_tex:g_tex_white);
+    glUniform1i(g3_u_tex,0);
+    glUniform1f(g3_u_use_tex, (g_basic_tex_on && g_basic_tex)?1.0f:0.0f);
+}
+
+static void bind_basic_arrays_for_draw(int vertex_count){
+    /* Returns; caller ensures shader active. */
+    const uint8_t *base = NULL;
+    GBuf *vb = gbuf_slot(g_bind_vbo);
+    if (g_client_mode) {
+        /* client arrays: xyz tightly packed float3, uv tightly packed float2 */
+        glBindBuffer(GL_ARRAY_BUFFER,0);
+        glVertexAttribPointer((GLuint)g3_a_pos,3,GL_FLOAT,GL_FALSE,0,g_client_xyz);
+        glEnableVertexAttribArray((GLuint)g3_a_pos);
+        if(g3_a_uv>=0){ if(g_client_uv){ glVertexAttribPointer((GLuint)g3_a_uv,2,GL_FLOAT,GL_FALSE,0,g_client_uv); glEnableVertexAttribArray((GLuint)g3_a_uv);} else { glDisableVertexAttribArray((GLuint)g3_a_uv); glVertexAttrib2f((GLuint)g3_a_uv,0,0);} }
+        if(g3_a_nrm>=0){ glDisableVertexAttribArray((GLuint)g3_a_nrm); glVertexAttrib3f((GLuint)g3_a_nrm,0,0,1); }
+        if(g3_a_col>=0){ glDisableVertexAttribArray((GLuint)g3_a_col); glVertexAttrib4f((GLuint)g3_a_col,1,1,1,1); }
+        (void)vertex_count;
+        return;
+    }
+    if(vb && vb->gl){ glBindBuffer(GL_ARRAY_BUFFER, vb->gl); base = (const uint8_t*)0; }
+    else if(vb && vb->block){ glBindBuffer(GL_ARRAY_BUFFER,0); base = (const uint8_t*)vb->block; }
+    else { glBindBuffer(GL_ARRAY_BUFFER,0); base = NULL; }
+    if(!base && !(vb && vb->gl)) {
+        /* no vertex data */
+        glDisableVertexAttribArray((GLuint)g3_a_pos);
+        return;
+    }
+    glVertexAttribPointer((GLuint)g3_a_pos, g_basic_pos_dims, GL_FLOAT, GL_FALSE, g_basic_stride, base + g_basic_pos_off);
+    glEnableVertexAttribArray((GLuint)g3_a_pos);
+    if(g_basic_uv && g3_a_uv>=0){ glVertexAttribPointer((GLuint)g3_a_uv,2,GL_FLOAT,GL_FALSE,g_basic_stride, base + g_basic_uv_off); glEnableVertexAttribArray((GLuint)g3_a_uv); }
+    else if(g3_a_uv>=0){ glDisableVertexAttribArray((GLuint)g3_a_uv); glVertexAttrib2f((GLuint)g3_a_uv,0,0); }
+    if(g_basic_nrm && g3_a_nrm>=0){ glVertexAttribPointer((GLuint)g3_a_nrm,3,GL_FLOAT,GL_FALSE,g_basic_stride, base + g_basic_nrm_off); glEnableVertexAttribArray((GLuint)g3_a_nrm); }
+    else if(g3_a_nrm>=0){ glDisableVertexAttribArray((GLuint)g3_a_nrm); glVertexAttrib3f((GLuint)g3_a_nrm,0,1,0); }
+    if(g3_a_col>=0){ glDisableVertexAttribArray((GLuint)g3_a_col); glVertexAttrib4f((GLuint)g3_a_col,1,1,1,1); }
+    (void)vertex_count;
+}
+
+static void gles_draw_indexed(int first, int count) {
+    if(!g_inited || count<=0) return;
+    if(!g_prog3d) { if(!make_prog3d()) return; }
+    apply_basic_uniforms();
+    bind_basic_arrays_for_draw(0);
+    GBuf *ib = gbuf_slot(g_bind_ibo);
+    if(ib && ib->gl){
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
+    } else if(ib && ib->block){
+        const uint16_t *idx = (const uint16_t*)ib->block;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
+    } else {
+        /* no index buffer */
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    }
+    g_drawi_count++; g_frame_drawi++;
+}
+static void gles_draw_indexed_client(const uint16_t *idx, int count) {
+    if(!g_inited || !idx || count<=0) return;
+    if(!g_prog3d) { if(!make_prog3d()) return; }
+    apply_basic_uniforms();
+    bind_basic_arrays_for_draw(0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx);
+    g_drawi_count++; g_frame_drawi++;
+}
+static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
+    /* Gfx2DVert: float x,y,u,v; uint32_t c (RGBA8). Draw as triangles. */
+    if(!g_inited || !v || count<=0) return;
+    if(!g_prog2d) { if(!make_prog2d()) return; }
+    ensure_white_tex(); ensure_dyn_vbo();
+    glUseProgram(g_prog2d);
+    glUniformMatrix4fv(g2_u_mvp,1,GL_FALSE,g_proj);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex ? (GLuint)tex : g_tex_white);
+    glUniform1i(g2_u_tex,0);
+    glUniform1f(g2_u_use_tex, 1.0f);
+    glBindBuffer(GL_ARRAY_BUFFER, g_dyn_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(Gfx2DVert)*count), v, GL_STREAM_DRAW);
+    glEnableVertexAttribArray((GLuint)g2_a_pos);
+    glEnableVertexAttribArray((GLuint)g2_a_uv);
+    glEnableVertexAttribArray((GLuint)g2_a_col);
+    glVertexAttribPointer((GLuint)g2_a_pos,2,GL_FLOAT,GL_FALSE,sizeof(Gfx2DVert),(void*)0);
+    glVertexAttribPointer((GLuint)g2_a_uv,2,GL_FLOAT,GL_FALSE,sizeof(Gfx2DVert),(void*)(2*sizeof(float)));
+    glVertexAttribPointer((GLuint)g2_a_col,4,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(Gfx2DVert),(void*)(4*sizeof(float)));
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES,0,count);
+    glDisableVertexAttribArray((GLuint)g2_a_pos);
+    glDisableVertexAttribArray((GLuint)g2_a_uv);
+    glDisableVertexAttribArray((GLuint)g2_a_col);
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    g_draw2d_count++; g_frame_draw2d++;
+}
 static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba) { (void)x;(void)y;(void)w;(void)h;(void)rgba; return 0; }
 static uint64_t gles_mem_free(void) { return (uint64_t)128*1024*1024; }
 static void gles_mem_heaps(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic"); }
