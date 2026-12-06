@@ -647,13 +647,13 @@ static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, i
     memset(&img,0,sizeof(img));
     /* Try DDS first (common), then generic image decode. */
     if (size>=4 && memcmp(data,"DDS ",4)==0) {
-        if (!image_dds_decode(data,size,0,&img)) return t;
+        if (!image_dds_decode(data,size,0,&img)) { MF_GL_LOGE("tex decode FAILED (DDS): %s (%u bytes)", name?name:"?", (unsigned)size); return t; }
     } else {
         if (plain) {
-            if(!image_decode_plain(name?name:"tex",data,size,&img)) return t;
+            if(!image_decode_plain(name?name:"tex",data,size,&img)) { MF_GL_LOGE("tex decode FAILED (plain): %s (%u bytes)", name?name:"?", (unsigned)size); return t; }
             image_stage_keys(&img, key, image_file_alpha(name?name:"tex",data,size));
         } else {
-            if(!image_decode(name?name:"tex",data,size,&img)) return t;
+            if(!image_decode(name?name:"tex",data,size,&img)) { MF_GL_LOGE("tex decode FAILED: %s (%u bytes)", name?name:"?", (unsigned)size); return t; }
         }
         if (skip>0) image_reduce(&img, skip, 0);
     }
