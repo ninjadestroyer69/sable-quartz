@@ -14,8 +14,7 @@
     "other_projects": "CHTProject-2025, other projects, mods, assets (untouched)",
     "task_009_apk_artifacts": "not overwritten",
     "task_011_012_013_014_reports": "preserved (backups exist)",
-    "no_commit_push_ci": "true across tasks 011-014",
-    "pre_task009_modifications": "stay local, not published"
+    "no_commit_push_ci": "true across tasks 011-014"
   },
   "source_contents_published": {
     "task011_android_gles2_backend": "gfx_gles_android.c new; gfx_vk_backend export; SDL_HINT_ORIENTATIONS fix; GLES2 init/swap/cube/2D/state; all 58 GFX_BACKEND_API entries present",
@@ -57,18 +56,24 @@
     "expected_duration": "3-5 minutes",
     "trigger": "workflow_dispatch (manual) or explicit approval",
     "will_succeed_if": "NDK 27.2.12479018 available on ubuntu-24.04 runner; source changes in gfx_gles_android.c compatible with CMake/Gradle",
-    "would_succeed": true,
+    "actual_build_result": "FAILURE - compilation errors in gfx_gles_android.c",
+    "actual_build_errors": 8,
+    "key_compilation_errors": [
+      "g_basic_tex undeclared identifier at gfx_gles_android.c:489,691,693",
+      "GL_ALPHA_TEST undeclared identifier at gfx_gles_android.c:495,497",
+      "glAlphaFunc undeclared identifier at gfx_gles_android.c:504",
+      "g_basic_lightdir undeclared identifier at gfx_gles_android.c:516",
+      "gles_basic_lit redefinition at gfx_gles_android.c:521",
+      "g_basic_ambient redefinition with different type (float[3] vs float[4]) at gfx_gles_android.c:647",
+      "g_basic_lightcol redefinition with different type (float[3] vs float[4]) at gfx_gles_android.c:647",
+      "g_basic_lighting redefinition at gfx_gles_android.c:648"
+    ],
     "on_failure": "capture exact compiler error; create backup before fix; commit minimal fix; rerun workflow"
   },
   "apk_verification": {
     "package_id": "com.mfactor.openrfactor",
     "abi": "arm64-v8a",
-    "would_include": [
-      "libOpen-rFactor.so",
-      "libSDL3.so",
-      "AndroidManifest.xml",
-      "classes.dex"
-    ],
+    "would_include": ["libOpen-rFactor.so", "libSDL3.so", "AndroidManifest.xml", "classes.dex"],
     "apk_signing": "debug (workflow's existing signing config)",
     "expected_size": "~13.7-15.0 MB (based on prior Task 009/011 APKs: 13,740,064 bytes)",
     "sha256": "not locally verifiable without build",
@@ -94,10 +99,11 @@
     "function_presence": "all 51 key functions verified present in gfx_gles_android.c"
   },
   "remaining_blockers": [
-    "No Android NDK/SDK in local Termux environment \u2014 compilation requires CI build",
+    "No Android NDK/SDK in local Termux environment — compilation requires CI build with fixed source",
     "GitHub Actions workflow ready for explicit approval and trigger",
     "All TASK011-014 code changes present and verified in gfx_gles_android.c",
-    "Package identity preserved: com.mfactor.openrfactor, arm64-v8a, debug APK format"
+    "Package identity preserved: com.mfactor.openrfactor, arm64-v8a, debug APK format",
+    "8 source-level compilation blockers in gfx_gles_android.c need fixing before NDK build can succeed"
   ],
   "stage_status": {
     "implemented": "PARTIAL",
