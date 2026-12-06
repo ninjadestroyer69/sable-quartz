@@ -952,7 +952,13 @@ static void prog_set_uniforms(GfxProg *p) {
         if (l > 1e-6f) { s[0] /= l; s[1] /= l; s[2] /= l; } else { s[0] = 0; s[1] = 0; s[2] = 1; }
         glUniform3fv(p->uSun, 1, s);
     }
-    if (p->uFog >= 0) glUniform4fv(p->uFog, 1, g_frame_par.fog);
+    if (p->uFog >= 0) {
+        float fog[4];
+        memcpy(fog, g_frame_par.fog, sizeof(fog));
+        /* a degenerate range with fog on would fog everything to one colour: no fog then */
+        if (fog[3] >= 0.5f && fog[1] <= fog[0] + 0.5f) fog[3] = 0.0f;
+        glUniform4fv(p->uFog, 1, fog);
+    }
     if (p->uFogColor >= 0) glUniform4fv(p->uFogColor, 1, g_frame_par.fog_color);
     if (p->uFogM >= 0) glUniform1f(p->uFogM, 0.0f);
     if (p->uOn >= 0) glUniform1f(p->uOn, g_mat.on);
