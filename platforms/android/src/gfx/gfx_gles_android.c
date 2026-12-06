@@ -78,20 +78,13 @@ static void log_gl(const char *where) {
     GLenum e = glGetError();
     if (e != GL_NO_ERROR) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
 }
-/* TASK035: which operation raises the per-frame GL_INVALID_OPERATION (each site logged 10 times at most) */
+/* TASK035: which operation raises the per-frame GL_INVALID_OPERATION.
+   Ordered and uncapped for the first 300 errors, so the FIRST failing call is unambiguous. */
 static void gl_check(const char *where) {
-    static const char *seen[64];
-    static int count[64];
-    static int nseen;
+    static int total;
     GLenum e = glGetError();
-    int i;
     if (e == GL_NO_ERROR) return;
-    for (i = 0; i < nseen; i++) if (seen[i] == where) {
-        if (count[i]++ < 10) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
-        return;
-    }
-    if (nseen < 64) { seen[nseen] = where; count[nseen] = 1; nseen++;
-        MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e); }
+    if (total++ < 300) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
 }
 
 static GLuint compile_shader(GLenum type, const char *src) {
