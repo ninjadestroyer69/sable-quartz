@@ -1008,6 +1008,17 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uMV = glGetUniformLocation(prog, "uMV");
     p->uModel = glGetUniformLocation(prog, "uModel");
     { char nm[16]; for (i = 0; i < RS_COUNT; i++) { snprintf(nm, sizeof(nm), "uMap%d", i); p->uMap[i] = glGetUniformLocation(prog, nm); } }
+    /* the sampler types the driver really linked (sampler2D 0x8B5E, samplerCube 0x8B60) */
+    {
+        GLint nu = 0, j;
+        glGetProgramiv(prog, GL_ACTIVE_UNIFORMS, &nu);
+        for (j = 0; j < nu && j < 64; j++) {
+            char nm[64]; GLint sz = 0; GLenum ty = 0; GLsizei len = 0;
+            glGetActiveUniform(prog, (GLuint)j, sizeof(nm), &len, &sz, &ty, nm);
+            if (strncmp(nm, "uMap", 4) == 0)
+                MF_GL_LOGI("prog %u uniform %s type=0x%x size=%d", (unsigned)prog, nm, (unsigned)ty, (int)sz);
+        }
+    }
     p->uAmb = glGetUniformLocation(prog, "fAmb");
     p->uDif = glGetUniformLocation(prog, "fDif");
     p->uSun = glGetUniformLocation(prog, "fSun");
@@ -1407,7 +1418,9 @@ static void gles_draw_indexed(int first, int count) {
         /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
         if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
+        gl_check("after_uniforms");
         bind_prog_arrays();
+        gl_check("after_arrays");
         if (sky) glDepthMask(GL_TRUE);
         if (g_prog_draws < 20) {
             float mvp[16];
