@@ -1,0 +1,75 @@
+name: Bug
+description: The port crashes, hangs, shows something wrong or does not do what it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting it. Three things make a bug fixable: the version, the log of the run and your machine.
+        For a behaviour that differs from the real rFactor 1, use "Difference with the real game" instead. A security
+        flaw never goes in an issue: see SECURITY.md. Never attach a file of the game (models, textures, sounds, data
+        files) or anything taken from one.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: |
+        The launcher's page About names it, and so does the first line of log.txt (rfpc 0.8.0 ...). Built from the
+        sources: the commit.
+      placeholder: 0.8.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: How you play
+      options:
+        - PC, window
+        - PC, full screen
+        - PC, Headless
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: From the start of the game. Name the series (rFm), the car, the track and the session.
+      placeholder: |
+        1. Main menu > Race > series OWChallenge06, track Brianza_JR, 12 opponents
+        2. Start the race
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What happens, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: log.txt
+      description: |
+        Attach the log of the run: the launcher's page Advanced > Debug, "Logs", opens its folder; without the launcher,
+        run\log.txt beside rfpc.exe. It names files of your installation, not their content. Remove personal paths if
+        you wish.
+    validations:
+      required: true
+  - type: textarea
+    id: machine
+    attributes:
+      label: Your machine
+      description: |
+        Windows version, processor, graphics card and its driver version, memory, and the controllers plugged in
+        (wheel, pedals, pad).
+      placeholder: |
+        Windows 11 23H2, Ryzen 5 5600, GeForce RTX 3060 (driver 581.42), 16 GB
+        Logitech G29
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Installation and mods
+      description: rFactor's version (1.255...) and the mods involved (their name and where they come from).

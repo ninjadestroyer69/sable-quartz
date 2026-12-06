@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security flaw
+    url: https://github.com/retromodding90/Open-rFactor/blob/main/SECURITY.md
+    about: Never in a public issue. Report it privately, as SECURITY.md says.
+  - name: Download, build, licence
+    url: https://github.com/retromodding90/Open-rFactor/blob/main/README.md
+    about: How to get Open-rFactor, build rfpc from the sources, and the terms of its licence.

@@ -1,0 +1,7 @@
+set(CMAKE_SYSTEM_NAME Android)
+set(CMAKE_SYSTEM_VERSION 24)
+set(CMAKE_ANDROID_ARCH_ABI arm64-v8a)
+set(CMAKE_ANDROID_NDK /data/data/com.termux/files/usr)
+set(CMAKE_ANDROID_STL_TYPE none)
+set(CMAKE_C_COMPILER /data/data/com.termux/files/usr/bin/clang)
+set(CMAKE_CXX_COMPILER /data/data/com.termux/files/usr/bin/clang++)

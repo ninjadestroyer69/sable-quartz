@@ -1,0 +1,174 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "plat.h"
+#include "plat_android.h"
+#include <SDL3/SDL.h>
+#include <string.h>
+#include <stdlib.h>
+
+static SDL_Window *g_win;
+static int g_w=1280,g_h=720;
+static int g_focus = 1;
+static unsigned g_surface_seq = 1;
+static uint8_t g_keys[512];
+static float g_mouse_dx, g_mouse_dy;
+static int g_mouse_x, g_mouse_y, g_mouse_inside = 1;
+static unsigned g_mouse_buttons;
+static int g_mouse_wheel;
+static int g_text_active;
+static char g_text_buf[512];
+static int g_text_max = 255;
+
+SDL_Window *android_window(void) { return g_win; }
+void android_input_init(void) { g_w=1280; g_h=720; g_focus=1; g_surface_seq=1; }
+
+static int g_window_tried;
+static void ensure_window(void) {
+    if (g_win || g_window_tried) return;
+    g_window_tried = 1;
+    g_win = SDL_CreateWindow("Open-rFactor (Android/Termux)", g_w, g_h, SDL_WINDOW_RESIZABLE);
+    if (!g_win) android_log("SDL_CreateWindow failed: %s (continuing headless)", SDL_GetError());
+    else SDL_ShowWindow(g_win);
+}
+
+unsigned plat_surface_size(int *w, int *h) {
+    ensure_window();
+    if (g_win) SDL_GetWindowSize(g_win, &g_w, &g_h);
+    if (w) *w = g_w; if (h) *h = g_h;
+    return g_surface_seq;
+}
+
+void android_input_pump(void) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+        case SDL_EVENT_QUIT: android_request_close(); break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED: g_focus = 1; break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: g_focus = 0; break;
+        case SDL_EVENT_WINDOW_RESIZED: g_w = e.window.data1; g_h = e.window.data2; g_surface_seq++; break;
+        case SDL_EVENT_MOUSE_MOTION:
+            g_mouse_x = (int)e.motion.x; g_mouse_y = (int)e.motion.y;
+            g_mouse_dx += e.motion.xrel; g_mouse_dy += e.motion.yrel; g_mouse_inside = 1; break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            unsigned bit = 0;
+            if (e.button.button == SDL_BUTTON_LEFT) bit = PLAT_MOUSE_LEFT;
+            else if (e.button.button == SDL_BUTTON_RIGHT) bit = PLAT_MOUSE_RIGHT;
+            else if (e.button.button == SDL_BUTTON_MIDDLE) bit = PLAT_MOUSE_MIDDLE;
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) g_mouse_buttons |= bit; else g_mouse_buttons &= ~bit;
+            g_mouse_x = (int)e.button.x; g_mouse_y = (int)e.button.y; g_mouse_inside = 1;
+        } break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (e.wheel.y > 0) g_mouse_wheel += (int)e.wheel.y;
+            else if (e.wheel.y < 0) g_mouse_wheel += (int)e.wheel.y;
+            break;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP: {
+            SDL_Scancode sc = e.key.scancode;
+            if ((unsigned)sc < sizeof(g_keys)) g_keys[sc] = (e.type == SDL_EVENT_KEY_DOWN) ? 1 : 0;
+            if (e.type == SDL_EVENT_KEY_DOWN && g_text_active) {
+                if (e.key.key == SDLK_BACKSPACE) { size_t n=strlen(g_text_buf); if(n>0) g_text_buf[n-1]=0; }
+                else if (e.key.key == SDLK_RETURN) g_text_active = 0;
+                else if (e.key.key == SDLK_ESCAPE) g_text_active = 0;
+            }
+        } break;
+        case SDL_EVENT_TEXT_INPUT:
+            if (g_text_active) {
+                size_t n=strlen(g_text_buf), m=strlen(e.text.text);
+                if (n+m < (size_t)g_text_max && n+m+1 < sizeof(g_text_buf)) { memcpy(g_text_buf+n,e.text.text,m+1); }
+            } break;
+        default: break;
+        }
+    }
+}
+
+void plat_pad_read(PlatPad *out) {
+    ensure_window();
+    android_input_pump();
+    memset(out, 0, sizeof(*out));
+    out->lx = 128; out->ly = 128; out->rx = 128; out->ry = 128;
+    if (g_keys[SDL_SCANCODE_UP]) out->buttons |= PLAT_BTN_UP;
+    if (g_keys[SDL_SCANCODE_DOWN]) out->buttons |= PLAT_BTN_DOWN;
+    if (g_keys[SDL_SCANCODE_LEFT]) out->buttons |= PLAT_BTN_LEFT;
+    if (g_keys[SDL_SCANCODE_RIGHT]) out->buttons |= PLAT_BTN_RIGHT;
+    if (g_keys[SDL_SCANCODE_RETURN]) out->buttons |= PLAT_BTN_CROSS;
+    if (g_keys[SDL_SCANCODE_ESCAPE]) out->buttons |= PLAT_BTN_CIRCLE;
+    if (g_keys[SDL_SCANCODE_BACKSPACE]) out->buttons |= PLAT_BTN_TRIANGLE;
+    if (g_keys[SDL_SCANCODE_SPACE]) out->buttons |= PLAT_BTN_SQUARE;
+    if (g_keys[SDL_SCANCODE_F1]) out->buttons |= PLAT_BTN_START;
+    if (g_keys[SDL_SCANCODE_F2]) out->buttons |= PLAT_BTN_SELECT;
+    if (g_keys[SDL_SCANCODE_Q]) out->buttons |= PLAT_BTN_L1;
+    if (g_keys[SDL_SCANCODE_E]) out->buttons |= PLAT_BTN_R1;
+    if (g_keys[SDL_SCANCODE_LCTRL]) out->buttons |= PLAT_BTN_LTRIGGER;
+    if (g_keys[SDL_SCANCODE_LSHIFT]) out->buttons |= PLAT_BTN_RTRIGGER;
+    if (g_keys[SDL_SCANCODE_A]) out->lx = 0;
+    if (g_keys[SDL_SCANCODE_D]) out->lx = 255;
+    if (g_keys[SDL_SCANCODE_W]) out->ly = 0;
+    if (g_keys[SDL_SCANCODE_S]) out->ly = 255;
+    out->touches = 0; out->touch_u = 0; out->touch_v = 0;
+}
+
+int plat_focus(void) { return g_focus; }
+int plat_focus_pause(void) { return 0; }
+void plat_window_title(const char *utf8) { if (g_win && utf8) SDL_SetWindowTitle(g_win, utf8); }
+
+void plat_cursor_load(int shape, const char *path) { (void)shape; (void)path; }
+int plat_cursor_load_exe(int shape, const char *exe_path, int resource) { (void)shape; (void)exe_path; (void)resource; return 0; }
+const char *plat_kept_cursors_dir(void) { return ""; }
+int plat_cursor_show(int visible, int shape) { (void)shape; if (visible) SDL_ShowCursor(); else SDL_HideCursor(); return 1; }
+
+void plat_mouse(PlatMouse *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->present = 1;
+    out->x = g_mouse_x; out->y = g_mouse_y;
+    out->inside = g_mouse_inside;
+    out->buttons = g_mouse_buttons;
+    out->wheel = g_mouse_wheel;
+    out->dx = g_mouse_dx; out->dy = g_mouse_dy;
+    g_mouse_dx = 0; g_mouse_dy = 0; g_mouse_wheel = 0;
+}
+int plat_mouse_warp(int x, int y) { if (g_win) { SDL_WarpMouseInWindow(g_win,(float)x,(float)y); g_mouse_x=x; g_mouse_y=y; return 1; } return 0; }
+void plat_mouse_capture(int on) { if (g_win) SDL_SetWindowRelativeMouseMode(g_win, on ? true : false); }
+
+void plat_keys(unsigned char down[256]) { if(!down) return; memset(down,0,256); int n = 256 < (int)sizeof(g_keys) ? 256 : (int)sizeof(g_keys); memcpy(down,g_keys,(size_t)n); }
+void plat_keyboard_flags(int flags) { (void)flags; }
+int plat_keyboard_language(void) { return 0; }
+int plat_key_char(unsigned code, int language) { (void)code; (void)language; return 0; }
+
+int plat_text_start(const char *title, const char *initial, int max_len) {
+    (void)title; g_text_active = 1; snprintf(g_text_buf,sizeof(g_text_buf),"%s", initial?initial:"");
+    g_text_max = max_len > 0 && max_len < (int)sizeof(g_text_buf) ? max_len : (int)sizeof(g_text_buf)-1;
+    if (g_win) SDL_StartTextInput(g_win); return 0;
+}
+int plat_text_poll(char *out, size_t cap) {
+    if (out && cap) snprintf(out,cap,"%s",g_text_buf);
+    if (!g_text_active) { if (g_win) SDL_StopTextInput(g_win); return PLAT_TEXT_ENTER; }
+    return PLAT_TEXT_RUNNING;
+}
+void plat_text_cancel(void) { g_text_active = 0; if (g_win) SDL_StopTextInput(g_win); }
+
+void plat_joy_enumerate(void) { /* no hotplug enumeration in termux milestone */ }
+int plat_joy_info(int slot, PlatJoyInfo *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); return 0; }
+int plat_joy_state(int slot, PlatJoyState *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); if(out){ for(int i=0;i<PLAT_JOY_HATS;i++) out->hat[i]=PLAT_HAT_CENTRED; } return 0; }
+int plat_joy_sample(int slot, PlatJoyState *out) { return plat_joy_state(slot,out); }
+int plat_joy_can_sample(void) { return 0; }
+int plat_joy_xpad(int slot, PlatJoyState *rest) { (void)slot; if(rest){ memset(rest,0,sizeof(*rest)); for(int i=0;i<PLAT_JOY_HATS;i++) rest->hat[i]=PLAT_HAT_CENTRED; rest->axis[0]=rest->axis[1]=rest->axis[2]=rest->axis[3]=32767; } return 0; }
+int plat_joy_memory(const char *path) { (void)path; return 1; }
+void plat_joy_memory_save(void) { }
+
+int plat_ffb_device(int slot, int gain) { (void)slot;(void)gain; return 0; }
+int plat_ffb_device_info(int slot, PlatFfbDeviceInfo *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); return 0; }
+void plat_ffb_actuators(int slot, int on) { (void)slot; (void)on; }
+int plat_ffb_create(const PlatFfbEffect *e) { (void)e; return -1; }
+int plat_ffb_update(int handle, const PlatFfbEffect *e) { (void)handle; (void)e; return -1; }
+int plat_ffb_start(int handle, int iterations) { (void)handle; (void)iterations; return -1; }
+void plat_ffb_stop(int handle) { (void)handle; }
+void plat_ffb_free(int handle) { (void)handle; }
+void plat_ffb_release(int slot) { (void)slot; }
+long plat_ffb_last_result(void) { return 0; }
+void plat_ffb_leds(int slot, float rpm, float rpm_first, float rpm_red) { (void)slot;(void)rpm;(void)rpm_first;(void)rpm_red; }
+void plat_ffb_record_settings(PlatFfbRecordSettings *out) { if(out) memset(out,0,sizeof(*out)); }
+
+int plat_ttf_atlas(const char *face, int points, int weight, int w, int h, int last, PlatTtfAtlas *out) {
+    (void)face;(void)points;(void)weight;(void)w;(void)h;(void)last; if(out) memset(out,0,sizeof(*out)); return 0;
+}

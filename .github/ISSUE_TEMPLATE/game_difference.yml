@@ -1,0 +1,49 @@
+name: Difference with the real game
+description: The port does something the real rFactor 1 does differently (physics, AI, rules, menus, image, sound).
+labels: ["game difference"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The port must do exactly what the real game does. A report needs evidence from the real game: a recording is
+        worth more than a reading of the executable. Never paste decompiled code or disassembly, and never attach a file
+        of the game.
+  - type: textarea
+    id: game
+    attributes:
+      label: What the real game does
+      description: Describe it, with the conditions (series, car, track, session, settings, weather).
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence from the real game
+      description: |
+        A video, telemetry (for example the tools/telemetry plugin's CSV), a screenshot, or the game's own log. Say how it
+        was recorded. A specification section or a function address (described in prose) can be added.
+    validations:
+      required: true
+  - type: textarea
+    id: port
+    attributes:
+      label: What the port does instead
+      description: Same conditions. Attach the port's log.txt or its telemetry (test word telem) if you have them.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where you saw it
+      multiple: true
+      options:
+        - PC, window
+        - PC, full screen
+        - PC, Headless
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the port
+      description: The launcher's page About, or the first line of log.txt (rfpc 0.8.0 ...); built from the sources, the commit.

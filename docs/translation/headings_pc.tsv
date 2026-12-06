@@ -1,0 +1,84 @@
+# The PC manual's headings (rfpc docs/PORTING_PC.md, formerly docs/PORTAGE_PC.md), French title -> English title,
+# from its translation (batch M8, 20 November 2026). Read by tools/doc_refs.py for the references to the PC manual
+# (--rename rewrites them, the check reports one still to rewrite). Same format as headings.tsv: titles without their
+# "#" and their number, one tab between them; a row whose French title is only the start of a heading is an
+# abbreviation. Kept after the translation, for older branches (equipe-animee-complet).
+# French title	English title
+Manuel de la version PC : Open-rFactor (dossier rfpc)	Manual of the PC version: Open-rFactor (folder rfpc)
+But	Goal
+Étapes prévues	Planned steps
+Différences entre la version PC et la version Vita	Differences between the PC version and the Vita version
+Chaîne de compilation : zig cc 0.16	Toolchain: zig cc 0.16
+Dépendances (une version, une empreinte)	Dependencies (one version, one hash)
+La couche plateforme PC (`src/platform`)	The PC platform layer (`src/platform`)
+Machine, réglages, journal	Machine, settings, journal
+Racines et données	Roots and data
+Fichiers	Files
+Threads, horloge, état par fil	Threads, clock, per-thread state
+Mémoire	Memory
+Ce que le code commun prend à la bibliothèque C (`pc_compat.h`)	What the common code takes from the C library (`pc_compat.h`)
+Commandes et retour de force (étape D1)	Commands and force feedback (step D1)
+Son, saisie de texte	Sound, text input
+Manettes XInput (`plat_pc_xinput.c`, choix du port `~XInput Pads`), pad des menus, préréglages (15 novembre 2026)	XInput pads (`plat_pc_xinput.c`, port choice `~XInput Pads`), pad of the menus, presets (15 November 2026)
+Fenêtre, affichage et Vulkan (étape D2)	Window, display and Vulkan (step D2)
+La fenêtre (`pc_window_open`, `plat_pc_input.c`)	The window (`pc_window_open`, `plat_pc_input.c`)
+Surface, souris, curseur, focus (`plat.h` de l'étape D2)	Surface, mouse, cursor, focus (`plat.h` of step D2)
+Les clés d'affichage du jeu (`display_keys()`)	The game's display keys (`display_keys()`)
+Options coupées d'office (spec §7.3)	Options off by default (spec §7.3)
+Mots d'essai de la fenêtre (`run/window.txt`)	Test words of the window (`run/window.txt`)
+Le rendu (étape C)	Rendering (step C)
+L'interface de rendu sur PC (`src/gfx`)	The rendering interface on the PC (`src/gfx`)
+Images en vol, mémoire, synchronisation (`vk_frame.c`, `vk_mem.c`)	Frames in flight, memory, synchronisation (`vk_frame.c`, `vk_mem.c`)
+L'écran et l'interface	The screen and the interface
+Cibles de rendu, états, dessins	Render targets, states, draws
+Programmes du jeu (`vk_prog.c`)	The game's programs (`vk_prog.c`)
+Shaders HLSL des mods (`vk_hlsl.c`)	HLSL shaders of the mods (`vk_hlsl.c`)
+Ce que le PC garde du jeu (colonne PC de `port.h`)	What the PC keeps of the game (PC column of `port.h`)
+Lancer	Running
+Le jalon de l'étape B (14 novembre 2026)	The milestone of step B (14 November 2026)
+La logique du jeu tourne sur PC	The game's logic runs on the PC
+Comparaison avec la Vita	Comparison with the Vita
+Le premier écart : `sinf`, un bit (corrigé dans `rfvita`, 4200676)	The first difference: `sinf`, one bit (fixed in `rfvita`, 4200676)
+Corrections nécessaires dans le code commun (`rfvita`)	Fixes needed in the common code (`rfvita`)
+Le jalon de l'étape C (14 novembre 2026)	The milestone of step C (14 November 2026)
+Comparaison des images avec la Vita	Comparison of the pictures with the Vita
+Performances	Performance
+Simulation PC = Vita3K avec le rendu Vulkan	Simulation PC = Vita3K with the Vulkan renderer
+Le jalon de l'étape D1, côté PC (14 novembre 2026)	The milestone of step D1, PC side (14 November 2026)
+Le jalon de l'étape D2, côté PC (14 novembre 2026)	The milestone of step D2, PC side (14 November 2026)
+Ce qui reste ouvert après D2	What remains open after D2
+Manettes XInput, préréglage et navigation à la manette (15 novembre 2026)	XInput pads, preset and navigation with the pad (15 November 2026)
+Commandes comme le jeu, suite (15 novembre 2026)	Commands like the game, continued (15 November 2026)
+Affichage : ce que D2 laissait ouvert (15 novembre 2026)	Display: what D2 left open (15 November 2026)
+Vidéos Bink (15 novembre 2026)	Bink videos (15 November 2026)
+Cadrans noirs en vue cockpit (15 novembre 2026)	Black dials in the cockpit view (15 November 2026)
+Palettes de la manette Xbox et clics du menu principal (15 novembre 2026)	Paddles of the Xbox pad and clicks of the main menu (15 November 2026)
+Phares : le faisceau projeté du jeu (15 novembre 2026)	Headlights: the game's projected beam (15 November 2026)
+Son : la règle du jeu (16 novembre 2026)	Sound: the game's rule (16 November 2026)
+Commandes : le fil à 9 ms et toutes les commandes du fichier contrôleur (16 novembre 2026)	Commands: the 9 ms thread and all the commands of the controller file (16 November 2026)
+Shaders des mods : registres du jeu, test alpha et brouillard de Direct3D (16 novembre 2026)	Shaders of the mods: the game's registers, alpha test and fog of Direct3D (16 November 2026)
+Rendu hors ombres : vidéos, SubViews, éclairage, matériaux, ciel, scène, rétros, chargement (16 novembre 2026)	Rendering outside the shadows: videos, SubViews, lighting, materials, sky, scene, mirrors, loading (16 November 2026)
+Championnat, carrière et interface comme le jeu (16 novembre 2026)	Championship, career and interface like the game (16 November 2026)
+Rendu hors ombres, suite : familles de programmes, Ctrl+F, encodeur de D3DX, effets, groupes, essuie-glaces (16 novembre 2026)	Rendering outside the shadows, continued: program families, Ctrl+F, D3DX's encoder, effects, groups, wipers (16 November 2026)
+Finitions du PC : ligne de commande, trace, instance unique, affichage, plafonds, retour de force (16 novembre 2026)	PC finishing touches: command line, trace, single instance, display, caps, force feedback (16 November 2026)
+Périphérique perdu : l'image figée d'Orchard Lake (18 novembre 2026)	Device lost: the frozen picture of Orchard Lake (18 November 2026)
+Cadence en fenêtre et périphérique refait comme le `Reset` du jeu (18 novembre 2026)	Cadence in a window and device made again like the game's `Reset` (18 November 2026)
+Cadence en fenêtre : la règle du jeu, gardée	Cadence in a window: the game's rule, kept
+Le périphérique perdu, refait	The lost device, made again
+Vérifications	Checks
+La cause de la remise à zéro du 18 novembre	The cause of the reset of 18 November
+Reflets dynamiques (`ReflectionMapper=`), roues, instruments par voiture, son des caméras (16 novembre 2026, soir)	Dynamic reflections (`ReflectionMapper=`), wheels, instruments per car, sound of the cameras (16 November 2026, evening)
+Plusieurs fils dans le rendu : passes en tampons secondaires, pipelines d'avance, encodeur des textures (18 novembre 2026)	Several threads in the rendering: passes in secondary buffers, pipelines ahead, texture encoder (18 November 2026)
+# Abbreviations, and the short titles the code cited before the translation
+Rendu Vulkan	Rendering (step C)
+Couche plateforme PC	The PC platform layer (`src/platform`)
+Fenêtre et Vulkan	Window, display and Vulkan (step D2)
+Fenetre et Vulkan	Window, display and Vulkan (step D2)
+Chaine de compilation	Toolchain
+Commandes	Commands
+Manettes XInput	XInput pads
+Le jalon	The milestone
+Vidéos Bink	Bink videos
+# The animated pit crew (a port feature), translated when its branch was made ready for main (23 November 2026)
+Équipe des stands animée : `PitCrewDir` et programmes « skin » (19 novembre 2026)	Animated pit crew: `PitCrewDir` and skin programs (19 November 2026)
+Équipe des stands animée	Animated pit crew

@@ -1,0 +1,117 @@
+# Builds the PC version as platforms/pc/build_pc.ps1 builds it, without any file of the game, and fails on any warning:
+# tools/ci_pc.py (its header says how). rfpc.exe, and Open-rFactor.exe where its sources are (the working repository;
+# the public repository holds the engine alone), are kept with the run for 14 days, to try a change without building it.
+# Built on Windows rather than cross-compiled on Linux: the build runs programs it makes for Windows (the build's
+# tables, the linker relays) and its toolchain file writes .cmd relays; on Linux that needs Wine, or a build changed
+# for the CI (docs/CONTRIBUTING.md, "The checks GitHub runs"). The fixed versions: the tools below; SDL3, zlib and
+# FFmpeg in platforms/pc/CMakeLists.txt and cmake/ffmpeg.cmake, and the Vulkan SDK in tools/ci_pc.py, each with its
+# SHA-256. On a private repository it runs only by hand (a Windows runner's minutes count double against a private
+# repository's free minutes); on a public one, when a change touches what the PC build reads (the paths below).
+name: PC build
+
+on:
+  pull_request:
+    paths:
+      - "game/**"
+      - "platforms/pc/**"
+      - "cmake/**"
+      - "packs/**"
+      - "themes/**"
+      - "VERSION"
+      - "LICENSE"
+      - "NOTICE"
+      - "THIRD_PARTY_NOTICES.md"
+      - "tools/ci_pc.py"
+      - ".github/workflows/build-pc.yml"
+  push:
+    branches: [main]
+    paths:
+      - "game/**"
+      - "platforms/pc/**"
+      - "cmake/**"
+      - "packs/**"
+      - "themes/**"
+      - "VERSION"
+      - "LICENSE"
+      - "NOTICE"
+      - "THIRD_PARTY_NOTICES.md"
+      - "tools/ci_pc.py"
+      - ".github/workflows/build-pc.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request stops its run still going; the runs of main all finish.
+concurrency:
+  group: build-pc-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ZIG_VERSION: "0.16.0"
+  NINJA_VERSION: "1.13.2"
+  CMAKE_VERSION: "4.4.3"
+  RUST_TOOLCHAIN: "1.100.0-x86_64-pc-windows-gnullvm"
+
+jobs:
+  pc:
+    name: PC version (Windows, zig cc)
+    # a private repository: by hand only (the Actions tab, "Run workflow")
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install zig cc, Ninja and CMake
+        run: python -m pip install "ziglang==$env:ZIG_VERSION" "ninja==$env:NINJA_VERSION" "cmake==$env:CMAKE_VERSION"
+      - name: Install the launcher's Rust toolchain (where its sources are)
+        if: ${{ hashFiles('platforms/pc/launcher/ui/Cargo.lock') != '' }}
+        run: rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+      - name: Read the Vulkan SDK's version
+        id: pins
+        run: python -I tools/ci_pc.py pins >> $env:GITHUB_OUTPUT
+      - name: Cache the Vulkan SDK's files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vulkan-sdk
+          key: vulkan-sdk-${{ steps.pins.outputs.vulkan_sdk_key }}
+      - name: Fetch the Vulkan SDK's headers and glslang.dll
+        run: python -I tools/ci_pc.py vulkan-sdk "${{ runner.temp }}/vulkan-sdk"
+      - name: Cache cargo's crates and the launcher's window
+        if: ${{ hashFiles('platforms/pc/launcher/ui/Cargo.lock') != '' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            build/pc/release/rust/target/
+          key: cargo-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('platforms/pc/launcher/ui/Cargo.lock') }}
+          restore-keys: cargo-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
+      - name: Cache FFmpeg's configuration
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/pc/release/ffmpeg
+          key: ffmpeg-zig${{ env.ZIG_VERSION }}-${{ hashFiles('cmake/ffmpeg.cmake', 'platforms/pc/CMakeLists.txt') }}
+      - name: Build rfpc.exe, and Open-rFactor.exe where its sources are (no warning)
+        run: |
+          $rust = @()
+          if (Test-Path platforms/pc/launcher/ui/Cargo.lock) { $rust = @('--rust-toolchain', $env:RUST_TOOLCHAIN) }
+          python -I tools/ci_pc.py build --vulkan-sdk "${{ runner.temp }}/vulkan-sdk" @rust
+      - name: Keep the programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rfpc-windows-x64
+          path: |
+            dist/rfpc/rfpc.exe
+            dist/rfpc/Open-rFactor.exe
+          if-no-files-found: warn
+          retention-days: 14

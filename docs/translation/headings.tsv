@@ -1,0 +1,463 @@
+# The manual's headings, French title -> English title, filled batch by batch while the manual was translated.
+# Read by tools/doc_refs.py: --rename rewrites the references of the code and the docs from it, and the check reports
+# a reference still to rewrite. Titles without their "#" and their number, separated by one tab. A row whose French
+# title is only the start of a heading is an abbreviation (how some references cite a long title); its English text
+# must be the start of the English title. Kept after the translation, for older branches.
+# French title	English title
+Manuel du portage rFactor Vita (rfvita)	rFactor Vita porting manual (rfvita)
+Qu’est-ce que le projet	What the project is
+Règles non négociables	Non-negotiable rules
+Clean-room	Clean room
+Fidélité	Faithfulness
+Réponses et livrables	Answers and deliverables
+Arborescence utile	Useful tree
+Installation joueur sur Vita	Player installation on the Vita
+Build et tests	Build and tests
+VPK (obligatoire)	VPK (required)
+Harnais physique PC	PC physics harness
+Télémétrie du vrai jeu	Telemetry of the real game
+Télémétrie du port (mot d'essai `telem`) (18 novembre 2026)	The port's telemetry (test word `telem`) (18 November 2026)
+Vita3K (test sur PC)	Vita3K (testing on the PC)
+Méthode IDA (comportement seulement)	IDA method (behaviour only)
+Base	Database
+Headless	Headless
+Ce qu’on note	What we note
+Ce qu’on ne fait pas	What we do not do
+Modules d’origine (repères, pas à porter)	Original modules (landmarks, not to port)
+Conventions du runtime	Runtime conventions
+Chaîne des fichiers (contrat plug-and-play)	Chain of files (plug-and-play contract)
+Voiture (exemple `GRY_06.veh`)	Car (example `GRY_06.veh`)
+Recherche des fichiers d'une scène (GEN, SCN) et fichiers « Shared » (`spec_shared.md` §2 et §3)	Finding the files of a scene (GEN, SCN) and "Shared" files (`spec_shared.md` §2 and §3)
+Piste	Track
+Série	Series
+UI	UI
+Joueur	Player
+Modules source	Source modules
+Flux course (ordre des frames)	Race flow (order of the frames)
+Couche plateforme et choix du port par plateforme (14 novembre 2026)	Platform layer and the port's choices per platform (14 November 2026)
+Interface de rendu (étape A2 de la version PC, 14 novembre 2026)	Rendering interface (step A2 of the PC version, 14 November 2026)
+Fonctions mathématiques de la simulation (14 novembre 2026)	Mathematical functions of the simulation (14 November 2026)
+Générateur du jeu (14 novembre 2026)	The game's random generator (14 November 2026)
+Garage, replays et clé du catalogue sur la couche plateforme (14 novembre 2026)	Garage, replays and the catalogue's key on the platform layer (14 November 2026)
+Tampons des chemins : `PATH_CAP` (14 novembre 2026)	Path buffers: `PATH_CAP` (14 November 2026)
+Formats (ce que notre code lit)	Formats (what our code reads)
+MAS 2.00	MAS 2.00
+GMT	GMT
+Placement des meshes voiture	Placement of the car meshes
+Images	Images
+Cockpit fonts (bitmap ISI)	Cockpit fonts (ISI bitmap)
+# Abbreviations: how some references cite a long title
+Télémétrie du port	The port's telemetry
+Couche plateforme et choix du port par plateforme	Platform layer and the port's choices per platform
+Interface de rendu	Rendering interface
+Générateur du jeu	The game's random generator
+Fonctions mathématiques de la simulation	Mathematical functions of the simulation
+Recherche des fichiers d'une scène	Finding the files of a scene
+Comportements rFactor déjà vérifiés et implémentés	rFactor behaviours already checked and implemented
+Spawn garage	Garage spawn
+Fichiers physique (depuis le HDV)	Physics files (from the HDV)
+Rapports de boîte et de pont	Gear and final drive ratios
+Réglages proposés au garage	Settings offered in the garage
+Garage et réglages du véhicule (13 novembre 2026, `spec_garage_moniteur.md` §1 à §8, §10, §11 ; `spec_stands.md` §3.1)	Garage and vehicle settings (13 November 2026, `spec_garage_moniteur.md` §1 to §8, §10, §11; `spec_stands.md` §3.1)
+Vue cockpit	Cockpit view
+Voiture regardée : volant, bras, livrée (novembre 2026, `spec_cameras.md` §5)	Watched car: steering wheel, arms, livery (November 2026, `spec_cameras.md` §5)
+Objets de stands (`sub_483920` / `sub_4839D0` comme *repères*)	Pit objects (`sub_483920` / `sub_4839D0` as *landmarks*)
+Chargement des modèles de voiture (13 novembre 2026, `spec_modeles_voiture.md` §3–§7, §9 étapes 1 à 4 et 6, §9.5 lu seulement)	Loading the car models (13 November 2026, `spec_modeles_voiture.md` §3–§7, §9 steps 1 to 4 and 6, §9.5 read only)
+Skins du menu et boîte des stands (13 novembre 2026, `spec_modeles_voiture.md` §6.4, avec §6.1, §6.2 et son rectificatif, §6.5, §6.6)	Menu skins and pit box (13 November 2026, `spec_modeles_voiture.md` §6.4, with §6.1, §6.2 and its correction, §6.5, §6.6)
+Catalogue des voitures et des pistes (13 novembre 2026)	Catalogue of the cars and tracks (13 November 2026)
+Circuits : scène, matériaux et objets (13 novembre 2026, `spec_circuits.md` §1–§4, §5.3 étapes 1 à 8 ; `spec_collisions_joueur.md` §12 ; `spec_contact.md` §5.4)	Tracks: scene, materials and objects (13 November 2026, `spec_circuits.md` §1–§4, §5.3 steps 1 to 8; `spec_collisions_joueur.md` §12; `spec_contact.md` §5.4)
+Shaders et états de rendu (13 novembre 2026, `spec_shaders.md` §1–§6, §9 ; étapes 1 à 4 du §10, l'étape 5 en partie)	Shaders and render states (13 November 2026, `spec_shaders.md` §1–§6, §9; steps 1 to 4 of §10, step 5 in part)
+Optimisation des chargements (13 novembre 2026)	Loading optimisation (13 November 2026)
+Optimisation du CPU de la simulation (13 novembre 2026)	Simulation CPU optimisation (13 November 2026)
+Forme vectorielle du solveur multicorps (13 novembre 2026, Cortex-A9)	Vector form of the multibody solver (13 November 2026, Cortex-A9)
+Optimisation des chargements	Loading optimisation
+Fichiers physique	Physics files
+Chargement des modèles de voiture	Loading the car models
+Circuits : scène, matériaux et objets	Tracks: scene, materials and objects
+Catalogue des voitures et des pistes	Catalogue of the cars and tracks
+Shaders et états de rendu	Shaders and render states
+Voiture regardée	Watched car
+Objets de stands	Pit objects
+Optimisation du CPU de la simulation	Simulation CPU optimisation
+Optimisation du rendu et du HUD (13 novembre 2026)	Rendering and HUD optimisation (13 November 2026)
+Correctifs console de l'optimisation du rendu (13 novembre 2026)	Console fixes of the rendering optimisation (13 November 2026)
+Mémoire : partage, garde-fous et mods lourds (13 novembre 2026)	Memory: sharing, safeguards and heavy mods (13 November 2026)
+Faces du cockpit à un niveau, partage de la mémoire, rétro (13 novembre 2026)	Single-level cockpit faces, memory sharing, mirror (13 November 2026)
+Explosion de triangles : mémoire du GPU pleine, et Vita3K (13 novembre 2026)	Triangle explosion: GPU memory full, and Vita3K (13 November 2026)
+Explosion de triangles dans Vita3K : l'anneau de sommets de l'émulateur (13 novembre 2026)	Triangle explosion in Vita3K: the emulator's vertex ring (13 November 2026)
+Composition des faces du cockpit : seulement là où l'aiguille et les glyphes peuvent colorer (13 novembre 2026)	Composition of the cockpit faces: only where the needle and the glyphs can colour (13 November 2026)
+Optimisation du rendu et du HUD	Rendering and HUD optimisation
+Faces du cockpit à un niveau	Single-level cockpit faces
+Faces du cockpit à un niveau, partage de la mémoire, rétro	Single-level cockpit faces, memory sharing, mirror
+Explosion de triangles dans Vita3K	Triangle explosion in Vita3K
+Explosion de triangles dans Vita3K : l'anneau de sommets de l'émulateur	Triangle explosion in Vita3K: the emulator's vertex ring
+Correctifs console de l'optimisation du rendu	Console fixes of the rendering optimisation
+Composition des faces du cockpit	Composition of the cockpit faces
+Simulation sur plusieurs cœurs (13 novembre 2026)	Simulation on several cores (13 November 2026)
+Mémoire des modèles de voiture : modèles gardés d'une séance à l'autre, bilan, pic de chargement (13 novembre 2026)	Car model memory: models kept from one session to the next, balance, loading peak (13 November 2026)
+Budget de la mémoire graphique, contenu lourd, sons et retard de la simulation (13 novembre 2026)	GPU memory budget, heavy content, sounds and simulation lag (13 November 2026)
+Vue cockpit, rétro, GPU et recouvrement de l'échange (14 novembre 2026)	Cockpit view, mirror, GPU and swap overlap (14 November 2026)
+Simulation sur plusieurs cœurs	Simulation on several cores
+Budget de la mémoire graphique	GPU memory budget
+Vue cockpit, rétro, GPU et recouvrement de l'échange	Cockpit view, mirror, GPU and swap overlap
+Vue cockpit, rétro, GPU	Cockpit view, mirror, GPU
+Mémoire des modèles de voiture	Car model memory
+Culling par occlusion : mesure de ce qui est caché, morceaux des voitures, tests exacts (14 novembre 2026)	Occlusion culling: measuring what is hidden, car pieces, exact tests (14 November 2026)
+Effets spéciaux : retours de flamme, traces, fumées, poussière, étincelles, traces de mur, gomme (14 novembre 2026, `spec_effets.md` §1–§16, plan du §19)	Special effects: backfires, skid marks, smoke, dust, sparks, wall marks, rubber (14 November 2026, `spec_effets.md` §1–§16, plan of §19)
+Tas newlib, décodages et remontée des textures (14 novembre 2026)	The newlib heap, decoding and raising the textures (14 November 2026)
+Culling par occlusion	Occlusion culling
+Effets spéciaux	Special effects
+Tas newlib, décodages et remontée des textures	The newlib heap, decoding and raising the textures
+Tas newlib	The newlib heap
+Cache des textures des voitures et plafond à 1024 (14 novembre 2026)	Car texture cache and cap at 1024 (14 November 2026)
+Collision du circuit gardée quand la mémoire manque, journaux gardés, shaders LightFlare (14 novembre 2026)	Track collision kept when memory runs short, journals kept, LightFlare shaders (14 November 2026)
+Palpeurs générés (14 novembre 2026, `spec_contact.md` §3.1 et §13.4 ; `spec_collisions_joueur.md` §4.1, §17.2, §18, §19)	Generated feelers (14 November 2026, `spec_contact.md` §3.1 and §13.4; `spec_collisions_joueur.md` §4.1, §17.2, §18, §19)
+Une seule horloge de jeu, au moniteur comme en voiture (règle du jeu) (18 novembre 2026, `spec_perf` §2.1 à §2.3)	A single game clock, at the monitor as in the car (the game's rule) (18 November 2026, `spec_perf` §2.1 to §2.3)
+Commandes : les 133 commandes du jeu, Pause et Time Acceleration (14 novembre 2026, `spec_commandes.md` §1, §2, §11, §15, §16, §18, §20 lot 0)	Commands: the game's 133 commands, Pause and Time Acceleration (14 November 2026, `spec_commandes.md` §1, §2, §11, §15, §16, §18, §20 batch 0)
+Cache des textures des voitures et plafond à 1024	Car texture cache and cap at 1024
+Commandes : les 133 commandes du jeu, Pause et Time Acceleration	Commands: the game's 133 commands, Pause and Time Acceleration
+Cache des textures des voitures	Car texture cache
+Collision du circuit gardée quand la mémoire manque	Track collision kept when memory runs short
+Palpeurs générés	Generated feelers
+Une seule horloge de jeu	A single game clock
+Commandes : les 133 commandes du jeu	Commands: the game's 133 commands
+Commandes et retour de force du PC, partie commune (étape D1, 14 novembre 2026, `spec_pc_entrees.md`)	Commands and force feedback of the PC, common part (step D1, 14 November 2026, `spec_pc_entrees.md`)
+Commandes : `nopad` et l'entrée nulle du chemin du jeu (14 novembre 2026, `spec_pc_entrees.md` §1.3, §3.1, §3.3, §12)	Commands: `nopad` and the null input of the game's path (14 November 2026, `spec_pc_entrees.md` §1.3, §3.1, §3.3, §12)
+Affichage et interface 2D (étape D2), partie commune (14 novembre 2026, `spec_pc_video.md` §1 à §4, §6, §9)	Display and 2D interface (step D2), common part (14 November 2026, `spec_pc_video.md` §1 to §4, §6, §9)
+Affichage : ce que l'étape D2 laissait ouvert (15 novembre 2026, `spec_pc_video.md` §9.9 à §9.14)	Display: what step D2 left open (15 November 2026, `spec_pc_video.md` §9.9 to §9.14)
+Vidéos Bink (15 novembre 2026, `spec_pc_video.md` §4.7, §9.9, §9.15)	Bink videos (15 November 2026, `spec_pc_video.md` §4.7, §9.9, §9.15)
+Commandes et retour de force du PC, partie commune	Commands and force feedback of the PC, common part
+Commandes : `nopad` et l'entrée nulle du chemin du jeu	Commands: `nopad` and the null input of the game's path
+Affichage et interface 2D (étape D2), partie commune	Display and 2D interface (step D2), common part
+Affichage : ce que l'étape D2 laissait ouvert	Display: what step D2 left open
+Vidéos Bink	Bink videos
+Cadrans noirs sur PC, vidéos de la console (15 novembre 2026, `spec_aiguilles.md` §1.2, `spec_shaders.md` §1.3, `spec_pc_video.md` §9.11, §9.15)	Black dials on PC, the console's videos (15 November 2026, `spec_aiguilles.md` §1.2, `spec_shaders.md` §1.3, `spec_pc_video.md` §9.11, §9.15)
+Souris des menus (PC) et écran tactile (Vita) (15 novembre 2026, `spec_pc_video.md` §9.8)	Menu mouse (PC) and touch screen (Vita) (15 November 2026, `spec_pc_video.md` §9.8)
+Menus : le widget d'un appui, la vitrine du menu principal et le sens de sa rotation (15 novembre 2026, `spec_pc_video.md` §9.8.17)	Menus: the widget of a press, the main menu's showroom and the direction of its rotation (15 November 2026, `spec_pc_video.md` §9.8.17)
+Interface : ce qui restait ouvert (16 novembre 2026, `spec_interface_restante.md`, `spec_pages_osc.md`)	Interface: what remained open (16 November 2026, `spec_interface_restante.md`, `spec_pages_osc.md`)
+Menus, interface, championnat et carrière : ce qui restait ouvert, fermé (16 novembre 2026, `spec_interface_restante.md` §2 à §11, `spec_garage_moniteur.md` §6.1 et §6.7, `spec_carriere.md` correction du §2.4)	Menus, interface, championship and career: what remained open, closed (16 November 2026, `spec_interface_restante.md` §2 to §11, `spec_garage_moniteur.md` §6.1 and §6.7, `spec_carriere.md` correction of §2.4)
+Simulation répartie sur plusieurs fils (étape E, partie commune) (14 novembre 2026)	Simulation spread over several threads (step E, common part) (14 November 2026)
+Simulation répartie sur plusieurs fils	Simulation spread over several threads
+Menus, interface, championnat et carrière : ce qui restait ouvert, fermé	Menus, interface, championship and career: what remained open, closed
+Menus, interface, championnat et carrière : ce qui restait ouvert	Menus, interface, championship and career: what remained open
+Souris des menus (PC) et écran tactile (Vita)	Menu mouse (PC) and touch screen (Vita)
+Souris des menus	Menu mouse
+Menus : le widget d'un appui, la vitrine du menu principal	Menus: the widget of a press, the main menu's showroom
+Menus : le widget d'un appui	Menus: the widget of a press
+Interface : ce qui restait ouvert	Interface: what remained open
+Coût de la simulation (chantier 9) (16 novembre 2026, nuit ; rebasé sur main e73fab2 et mesuré le 18 novembre)	Cost of the simulation (work item 9) (16 November 2026, night; rebased on main e73fab2 and measured on 18 November)
+Manettes XInput du PC, pad des menus et préréglages (partie commune) (15 novembre 2026, `spec_pc_entrees.md` §13)	XInput pads of the PC, pad of the menus and presets (common part) (15 November 2026, `spec_pc_entrees.md` §13)
+Commandes : le fichier contrôleur du profil comme le jeu, capture à la manette, préréglages, rumble pad, filtre (15 novembre 2026, `spec_pc_entrees.md` §14)	Commands: the profile's controller file like the game, capture with the pad, presets, rumble pad, filter (15 November 2026, `spec_pc_entrees.md` §14)
+Commandes d'une image sans pas : les palettes et les commandes à appui (15 novembre 2026, `spec_commandes.md` §1.3, §1.4, §4.2 à §4.4 ; `spec_pc_entrees.md` §15)	Commands of a frame without a step: the paddles and the press commands (15 November 2026, `spec_commandes.md` §1.3, §1.4, §4.2 to §4.4; `spec_pc_entrees.md` §15)
+Commandes : toutes celles du fichier contrôleur, l'instant de chaque pas et le fil à 9 ms (16 novembre 2026, `spec_commandes.md` §21, `spec_pc_entrees.md` §16)	Commands: all those of the controller file, the instant of each step and the 9 ms thread (16 November 2026, `spec_commandes.md` §21, `spec_pc_entrees.md` §16)
+Nombre d'adversaires (règle du jeu) (15 novembre 2026, `spec_nombre_adversaires.md`)	Number of opponents (the game's rule) (15 November 2026, `spec_nombre_adversaires.md`)
+Garages, championnat, Add AI et grille alternative (règle du jeu) (15 novembre 2026, soir ; `spec_nombre_adversaires.md` §6)	Garages, championship, Add AI and alternative grid (the game's rule) (15 November 2026, evening; `spec_nombre_adversaires.md` §6)
+Coût de la simulation (chantier 9)	Cost of the simulation (work item 9)
+Coût de la simulation	Cost of the simulation
+Manettes XInput du PC	XInput pads of the PC
+Commandes : le fichier contrôleur du profil comme le jeu	Commands: the profile's controller file like the game
+Commandes d'une image sans pas	Commands of a frame without a step
+Commandes : toutes celles du fichier contrôleur, l'instant de chaque pas et le fil à 9 ms	Commands: all those of the controller file, the instant of each step and the 9 ms thread
+Nombre d'adversaires (règle du jeu)	Number of opponents (the game's rule)
+Nombre d'adversaires	Number of opponents
+Garages, championnat, Add AI et grille alternative (règle du jeu)	Garages, championship, Add AI and alternative grid (the game's rule)
+IA sur les ovales : voiture de sécurité, pannes de l'IA, AIW à octets nuls (15 novembre 2026, `spec_safetycar.md` §3.3.8, `spec_formation.md` §7, `spec_annexes_physique.md` §2.12 et son complément, `spec_circuits.md` §5.1)	AI on ovals: safety car, AI failures, AIW with null bytes (15 November 2026, `spec_safetycar.md` §3.3.8, `spec_formation.md` §7, `spec_annexes_physique.md` §2.12 and its complement, `spec_circuits.md` §5.1)
+Replacements de voitures (règle du jeu) (15 novembre 2026, `spec_replacements.md`)	Car replacements (the game's rule) (15 November 2026, `spec_replacements.md`)
+Contact entre voitures (règle du jeu) (16 novembre 2026, `spec_contact.md` §16)	Contact between cars (the game's rule) (16 November 2026, `spec_contact.md` §16)
+Pièces détachées et objets (règle du jeu) (16 novembre 2026, `spec_circuits.md` §10, `spec_contact.md` §17, `spec_collisions_joueur.md` §25)	Detached parts and objects (the game's rule) (16 November 2026, `spec_circuits.md` §10, `spec_contact.md` §17, `spec_collisions_joueur.md` §25)
+Murs invisibles : `Render=False` sur la ligne d'une instance (règle du jeu) (18 novembre 2026, `spec_circuits` §10.8 corrigé)	Invisible walls: `Render=False` on the line of an instance (the game's rule) (18 November 2026, `spec_circuits` §10.8 corrected)
+Objets libres : intégration du jeu (règle du jeu) (16 novembre 2026, nuit, `spec_circuits.md` §12)	Free objects: the game's integration (the game's rule) (16 November 2026, night, `spec_circuits.md` §12)
+Objets animés des circuits et des voitures, caméras : restes (règle du jeu) (16 novembre 2026, `spec_circuits.md` §11, `spec_cameras.md` §7)	Animated objects of the tracks and the cars, cameras: what remains (the game's rule) (16 November 2026, `spec_circuits.md` §11, `spec_cameras.md` §7)
+Physique du joueur : restes du chantier 10 (règle du jeu) (16 novembre 2026, soir, `spec_annexes_physique` §13, `spec_aero_joueur` §15, `spec_ai_physics` §19, `spec_physique_inventaire` §9, compléments datés des autres specs)	Player physics: what remains of work item 10 (the game's rule) (16 November 2026, evening, `spec_annexes_physique` §13, `spec_aero_joueur` §15, `spec_ai_physics` §19, `spec_physique_inventaire` §9, dated complements of the other specs)
+Physique du joueur : fin du chantier 10 (règle du jeu) (16 novembre 2026, nuit, `spec_ai_physics` §20, `spec_aides` §7.10, `spec_physique_inventaire` §9.6, `spec_transmission_joueur` §12, `spec_integrateur` §10, `spec_multicorps` §19, `spec_pneu_joueur` §12)	Player physics: end of work item 10 (the game's rule) (16 November 2026, night, `spec_ai_physics` §20, `spec_aides` §7.10, `spec_physique_inventaire` §9.6, `spec_transmission_joueur` §12, `spec_integrateur` §10, `spec_multicorps` §19, `spec_pneu_joueur` §12)
+IA sur les ovales : voiture de sécurité, pannes de l'IA, AIW à octets nuls	AI on ovals: safety car, AI failures, AIW with null bytes
+IA sur les ovales	AI on ovals
+Replacements de voitures (règle du jeu)	Car replacements (the game's rule)
+Replacements de voitures	Car replacements
+Contact entre voitures (règle du jeu)	Contact between cars (the game's rule)
+Contact entre voitures	Contact between cars
+Pièces détachées et objets (règle du jeu)	Detached parts and objects (the game's rule)
+Pièces détachées et objets	Detached parts and objects
+Murs invisibles : `Render=False` sur la ligne d'une instance (règle du jeu)	Invisible walls: `Render=False` on the line of an instance (the game's rule)
+Murs invisibles	Invisible walls
+Objets libres : intégration du jeu (règle du jeu)	Free objects: the game's integration (the game's rule)
+Objets libres : intégration du jeu	Free objects: the game's integration
+Objets animés des circuits et des voitures, caméras : restes (règle du jeu)	Animated objects of the tracks and the cars, cameras: what remains (the game's rule)
+Objets animés	Animated objects
+Physique du joueur : restes du chantier 10 (règle du jeu)	Player physics: what remains of work item 10 (the game's rule)
+Physique du joueur : restes du chantier 10	Player physics: what remains of work item 10
+Physique du joueur : fin du chantier 10 (règle du jeu)	Player physics: end of work item 10 (the game's rule)
+Physique du joueur : fin du chantier 10	Player physics: end of work item 10
+Petits systèmes du jeu (règle du jeu) (16 novembre 2026, `spec_petits_systemes.md`)	Small systems of the game (the game's rule) (16 November 2026, `spec_petits_systemes.md`)
+Caméra cockpit sous l'IA : la tête figée (règle du jeu) (18 novembre 2026, `spec_reglages` C §3.1, `spec_controle_ia` §4.8)	Cockpit camera under the AI: the frozen head (the game's rule) (18 November 2026, `spec_reglages` C §3.1, `spec_controle_ia` §4.8)
+Toggle AI Control : la voiture du joueur confiée à l'IA (règle du jeu) (16 novembre 2026, `spec_controle_ia.md`)	Toggle AI Control: the player's car handed to the AI (the game's rule) (16 November 2026, `spec_controle_ia.md`)
+Toggle AI Control au garage : la voiture attend le vert (règle du jeu) (18 novembre 2026, `spec_controle_ia` §13, `spec_stands` §9, `spec_seances` §16, `spec_penalites` §13)	Toggle AI Control in the garage: the car waits for the green (the game's rule) (18 November 2026, `spec_controle_ia` §13, `spec_stands` §9, `spec_seances` §16, `spec_penalites` §13)
+IA : fin d'une séance hors course et dernier relais (règle du jeu) (18 novembre 2026, `spec_stands` §10, `spec_seances` §17, `spec_controle_ia` §14)	AI: end of a session outside a race and last stint (the game's rule) (18 November 2026, `spec_stands` §10, `spec_seances` §17, `spec_controle_ia` §14)
+IA : entrée dans la voie, de la demande de stand à la ligne XPITIN (règle du jeu) (18 novembre 2026, `spec_garage` §3.10)	AI: lane entry, from the pit request to the XPITIN line (the game's rule) (18 November 2026, `spec_garage` §3.10)
+Petits systèmes du jeu (règle du jeu)	Small systems of the game (the game's rule)
+Petits systèmes du jeu	Small systems of the game
+Caméra cockpit sous l'IA : la tête figée (règle du jeu)	Cockpit camera under the AI: the frozen head (the game's rule)
+Caméra cockpit sous l'IA : la tête figée	Cockpit camera under the AI: the frozen head
+Toggle AI Control : la voiture du joueur confiée à l'IA (règle du jeu)	Toggle AI Control: the player's car handed to the AI (the game's rule)
+Toggle AI Control : la voiture du joueur confiée à l'IA	Toggle AI Control: the player's car handed to the AI
+Toggle AI Control au garage : la voiture attend le vert (règle du jeu)	Toggle AI Control in the garage: the car waits for the green (the game's rule)
+Toggle AI Control au garage : la voiture attend le vert	Toggle AI Control in the garage: the car waits for the green
+IA : fin d'une séance hors course et dernier relais (règle du jeu)	AI: end of a session outside a race and last stint (the game's rule)
+IA : fin d'une séance hors course et dernier relais	AI: end of a session outside a race and last stint
+IA : entrée dans la voie, de la demande de stand à la ligne XPITIN (règle du jeu)	AI: lane entry, from the pit request to the XPITIN line (the game's rule)
+IA : entrée dans la voie, de la demande de stand à la ligne XPITIN	AI: lane entry, from the pit request to the XPITIN line
+Sol des roues de l'IA (règle du jeu) (15 novembre 2026, `spec_ia_pneus.md` §3.8)	Ground of the AI's wheels (the game's rule) (15 November 2026, `spec_ia_pneus.md` §3.8)
+IA : abandons de RallyWorld, suspension du modèle du jeu, vérins, statut d'abandon (16 novembre 2026, `spec_ia_suspension.md`)	AI: RallyWorld retirements, suspension of the game's model, jacks, retirement status (16 November 2026, `spec_ia_suspension.md`)
+IA : réglages des voitures, clés de l'AIW, compensation de vitesse, restes du modèle (règle du jeu) (16 novembre 2026, soir, `spec_ai_physics.md` §6 à §12)	AI: setups of the cars, keys of the AIW, speed compensation, what remains of the model (the game's rule) (16 November 2026, evening, `spec_ai_physics.md` §6 to §12)
+IA : géométrie des virages et ajustement des lignes (règle du jeu) (16 novembre 2026, nuit, `spec_ai_physics.md` §15)	AI: geometry of the corners and adjustment of the lines (the game's rule) (16 November 2026, night, `spec_ai_physics.md` §15)
+IA : aérodynamique (règle du jeu) (16 novembre 2026, nuit, `spec_ai_physics.md` §16)	AI: aerodynamics (the game's rule) (16 November 2026, night, `spec_ai_physics.md` §16)
+IA : fin de la limite de la voie à la ligne de sortie XPITOUT (règle du jeu) (18 novembre 2026, `spec_garage` §3.8, `spec_stands` §8)	AI: end of the lane limit at the XPITOUT exit line (the game's rule) (18 November 2026, `spec_garage` §3.8, `spec_stands` §8)
+IA : départ lancé depuis la voie des stands (règle du jeu) (16 novembre 2026, nuit, `spec_ai_physics.md` §17)	AI: rolling start from the pit lane (the game's rule) (16 November 2026, night, `spec_ai_physics.md` §17)
+IA : frein moteur au ralenti et blocages des RallyCross (règle du jeu) (16 novembre 2026, nuit, `spec_ai_physics.md` §18)	AI: engine braking at idle and lock-ups of the RallyCross cars (the game's rule) (16 November 2026, night, `spec_ai_physics.md` §18)
+Voiture du joueur sous l'IA comparée au vrai jeu : freinage prévu par l'IA (règle du jeu) (18 novembre 2026, `spec_ai_physics.md` §22)	Player's car under the AI compared with the real game: braking planned by the AI (the game's rule) (18 November 2026, `spec_ai_physics.md` §22)
+Voiture du joueur sous l'IA comparée au vrai jeu : intégration de la caisse et des roues de l'IA (règle du jeu) (18 novembre 2026, `spec_ai_physics.md` §21, §23)	Player's car under the AI compared with the real game: integration of the AI's body and wheels (the game's rule) (18 November 2026, `spec_ai_physics.md` §21, §23)
+Voiture du joueur sous l'IA comparée au vrai jeu : essence, différentiel, mise à jour d'une seconde, dernière chicane (règle du jeu) (18 novembre 2026, `spec_ai_physics.md` §24 à §26)	Player's car under the AI compared with the real game: fuel, differential, one-second update, last chicane (the game's rule) (18 November 2026, `spec_ai_physics.md` §24 to §26)
+Sol des roues de l'IA (règle du jeu)	Ground of the AI's wheels (the game's rule)
+Sol des roues de l'IA	Ground of the AI's wheels
+IA : abandons de RallyWorld, suspension du modèle du jeu, vérins, statut d'abandon	AI: RallyWorld retirements, suspension of the game's model, jacks, retirement status
+IA : abandons de RallyWorld	AI: RallyWorld retirements
+IA : réglages des voitures, clés de l'AIW, compensation de vitesse, restes du modèle (règle du jeu)	AI: setups of the cars, keys of the AIW, speed compensation, what remains of the model (the game's rule)
+IA : réglages des voitures, clés de l'AIW, compensation de vitesse, restes du modèle	AI: setups of the cars, keys of the AIW, speed compensation, what remains of the model
+IA : réglages des voitures, clés de l'AIW	AI: setups of the cars, keys of the AIW
+IA : géométrie des virages et ajustement des lignes (règle du jeu)	AI: geometry of the corners and adjustment of the lines (the game's rule)
+IA : géométrie des virages et ajustement des lignes	AI: geometry of the corners and adjustment of the lines
+IA : aérodynamique (règle du jeu)	AI: aerodynamics (the game's rule)
+IA : aérodynamique	AI: aerodynamics
+IA : fin de la limite de la voie à la ligne de sortie XPITOUT (règle du jeu)	AI: end of the lane limit at the XPITOUT exit line (the game's rule)
+IA : fin de la limite de la voie à la ligne de sortie XPITOUT	AI: end of the lane limit at the XPITOUT exit line
+IA : départ lancé depuis la voie des stands (règle du jeu)	AI: rolling start from the pit lane (the game's rule)
+IA : départ lancé depuis la voie des stands	AI: rolling start from the pit lane
+IA : frein moteur au ralenti et blocages des RallyCross (règle du jeu)	AI: engine braking at idle and lock-ups of the RallyCross cars (the game's rule)
+IA : frein moteur au ralenti et blocages des RallyCross	AI: engine braking at idle and lock-ups of the RallyCross cars
+Voiture du joueur sous l'IA comparée au vrai jeu : freinage prévu par l'IA (règle du jeu)	Player's car under the AI compared with the real game: braking planned by the AI (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : freinage prévu par l'IA	Player's car under the AI compared with the real game: braking planned by the AI
+Voiture du joueur sous l'IA comparée au vrai jeu : intégration de la caisse et des roues de l'IA (règle du jeu)	Player's car under the AI compared with the real game: integration of the AI's body and wheels (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : intégration de la caisse et des roues de l'IA	Player's car under the AI compared with the real game: integration of the AI's body and wheels
+Voiture du joueur sous l'IA comparée au vrai jeu : essence, différentiel, mise à jour d'une seconde, dernière chicane (règle du jeu)	Player's car under the AI compared with the real game: fuel, differential, one-second update, last chicane (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : essence, différentiel, mise à jour d'une seconde, dernière chicane	Player's car under the AI compared with the real game: fuel, differential, one-second update, last chicane
+Voiture du joueur sous l'IA comparée au vrai jeu	Player's car under the AI compared with the real game
+Voiture du joueur sous l'IA comparée au vrai jeu : utilisation des pneus avant dans la marche de freinage, écart à la ligne, force de l'objet, passages de rapport (règle du jeu) (18 novembre 2026, `spec_speed.md` §7, `spec_ai_physics.md` §27)	Player's car under the AI compared with the real game: use of the front tyres in the braking walk, gap to the line, strength of the object, gear shifts (the game's rule) (18 November 2026, `spec_speed.md` §7, `spec_ai_physics.md` §27)
+Voiture du joueur sous l'IA comparée au vrai jeu : couple du moteur de l'IA (`ClutchFriction`, gonflage, air dynamique), régime en fin de passe, force S tranchée (règle du jeu) (19 novembre 2026, `spec_ai_physics.md` §28)	Player's car under the AI compared with the real game: torque of the AI's engine (`ClutchFriction`, boost, ram air), revs at the end of the pass, strength S settled (the game's rule) (19 November 2026, `spec_ai_physics.md` §28)
+Voiture du joueur sous l'IA comparée au vrai jeu : volant des virages lents (mesure du 19 novembre 2026, reste ouvert)	Player's car under the AI compared with the real game: steering of the slow corners (measurement of 19 November 2026, still open)
+IA : marques d'obstacle d'une voiture hors de la piste, ligne droite des stands de Montréal (règle du jeu) (19 novembre 2026, `spec_erreurs.md` §8)	AI: obstacle marks of a car off the track, pit straight of Montréal (the game's rule) (19 November 2026, `spec_erreurs.md` §8)
+Voiture du joueur sous l'IA comparée au vrai jeu : le point de la voiture que lit le contrôleur, la latitude de l'étape waypoint, le créneau à la stalle (règle du jeu) (19 novembre 2026, `spec_steer.md` §3.8 bis, `spec_garage.md` §3.6, `spec_speed.md` §3.3 b)	Player's car under the AI compared with the real game: the point of the car that the controller reads, the latitude of the waypoint step, the slot at the stall (the game's rule) (19 November 2026, `spec_steer.md` §3.8 bis, `spec_garage.md` §3.6, `spec_speed.md` §3.3 b)
+Voiture du joueur sous l'IA comparée au vrai jeu : le point du jeu dans tous les lecteurs, la traînée des tables, le couplage du pneu de l'IA (règle du jeu) (19 novembre 2026, soir, `spec_speed.md` §8, `spec_ai_physics.md` §29 et §30, `spec_peloton.md`, `spec_erreurs.md` §9)	Player's car under the AI compared with the real game: the game's point in all the readers, the drag of the tables, the coupling of the AI's tyre (the game's rule) (19 November 2026, evening, `spec_speed.md` §8, `spec_ai_physics.md` §29 and §30, `spec_peloton.md`, `spec_erreurs.md` §9)
+Voiture du joueur sous l'IA comparée au vrai jeu : utilisation des pneus avant dans la marche de freinage, écart à la ligne, force de l'objet, passages de rapport (règle du jeu)	Player's car under the AI compared with the real game: use of the front tyres in the braking walk, gap to the line, strength of the object, gear shifts (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : utilisation des pneus avant dans la marche de freinage, écart à la ligne, force de l'objet, passages de rapport	Player's car under the AI compared with the real game: use of the front tyres in the braking walk, gap to the line, strength of the object, gear shifts
+Voiture du joueur sous l'IA comparée au vrai jeu : couple du moteur de l'IA (`ClutchFriction`, gonflage, air dynamique), régime en fin de passe, force S tranchée (règle du jeu)	Player's car under the AI compared with the real game: torque of the AI's engine (`ClutchFriction`, boost, ram air), revs at the end of the pass, strength S settled (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : couple du moteur de l'IA (`ClutchFriction`, gonflage, air dynamique), régime en fin de passe, force S tranchée	Player's car under the AI compared with the real game: torque of the AI's engine (`ClutchFriction`, boost, ram air), revs at the end of the pass, strength S settled
+Voiture du joueur sous l'IA comparée au vrai jeu : volant des virages lents	Player's car under the AI compared with the real game: steering of the slow corners
+IA : marques d'obstacle d'une voiture hors de la piste, ligne droite des stands de Montréal (règle du jeu)	AI: obstacle marks of a car off the track, pit straight of Montréal (the game's rule)
+IA : marques d'obstacle d'une voiture hors de la piste, ligne droite des stands de Montréal	AI: obstacle marks of a car off the track, pit straight of Montréal
+Voiture du joueur sous l'IA comparée au vrai jeu : le point de la voiture que lit le contrôleur, la latitude de l'étape waypoint, le créneau à la stalle (règle du jeu)	Player's car under the AI compared with the real game: the point of the car that the controller reads, the latitude of the waypoint step, the slot at the stall (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : le point de la voiture que lit le contrôleur, la latitude de l'étape waypoint, le créneau à la stalle	Player's car under the AI compared with the real game: the point of the car that the controller reads, the latitude of the waypoint step, the slot at the stall
+Voiture du joueur sous l'IA comparée au vrai jeu : le point du jeu dans tous les lecteurs, la traînée des tables, le couplage du pneu de l'IA (règle du jeu)	Player's car under the AI compared with the real game: the game's point in all the readers, the drag of the tables, the coupling of the AI's tyre (the game's rule)
+Voiture du joueur sous l'IA comparée au vrai jeu : le point du jeu dans tous les lecteurs, la traînée des tables, le couplage du pneu de l'IA	Player's car under the AI compared with the real game: the game's point in all the readers, the drag of the tables, the coupling of the AI's tyre
+Sol courbe (règle du jeu) (16 novembre 2026, `spec_sol_hat.md`)	Curved ground (the game's rule) (16 November 2026, `spec_sol_hat.md`)
+Phares (règle du jeu) (15 novembre 2026, `spec_phares.md`)	Headlights (the game's rule) (15 November 2026, `spec_phares.md`)
+Ombres (règle du jeu) (16 novembre 2026, `spec_ombres.md`)	Shadows (the game's rule) (16 November 2026, `spec_ombres.md`)
+Sol courbe (règle du jeu)	Curved ground (the game's rule)
+Sol courbe	Curved ground
+Phares (règle du jeu)	Headlights (the game's rule)
+Phares	Headlights
+Ombres (règle du jeu)	Shadows (the game's rule)
+Ombres	Shadows
+Écarts de rendu de la Vita (16 novembre 2026)	Rendering differences of the Vita (16 November 2026)
+Shaders des mods : registres du jeu, test alpha et brouillard de Direct3D, lueurs LightFlare (16 novembre 2026, `spec_shaders.md` §13)	Shaders of the mods: the game's registers, Direct3D's alpha test and fog, LightFlare glows (16 November 2026, `spec_shaders.md` §13)
+Son (règle du jeu, 16 novembre 2026, `spec_son.md`)	Sound (the game's rule, 16 November 2026, `spec_son.md`)
+Spotter, chocs, frottement, pneus et sons sans contenu (règle du jeu) (16 novembre 2026, `spec_son.md` §10 et §13)	Spotter, hits, friction, tyres and sounds without content (the game's rule) (16 November 2026, `spec_son.md` §10 and §13)
+Son : retour au moniteur et voiture confiée à l'IA (règle du jeu) (18 novembre 2026, `spec_son` §16)	Sound: return to the monitor and car handed to the AI (the game's rule) (18 November 2026, `spec_son` §16)
+Son : moteur au-delà de la dernière couche, vent, frottement, sons au moniteur ; l'« image figée » d'Orchard (règle du jeu) (18 novembre 2026, `spec_son` §4.2, §5, §17)	Sound: engine beyond the last layer, wind, friction, sounds at the monitor; Orchard's "frozen picture" (the game's rule) (18 November 2026, `spec_son` §4.2, §5, §17)
+Météo hors rendu : restes (règle du jeu) (16 novembre 2026, `spec_meteo.md` §12, chantier 11)	Weather outside rendering: what remains (the game's rule) (16 November 2026, `spec_meteo.md` §12, work item 11)
+Rétroviseurs et rendu du cockpit (règle du jeu) (16 novembre 2026, spec_retros_cockpit.md)	Mirrors and rendering of the cockpit (the game's rule) (16 November 2026, spec_retros_cockpit.md)
+Ciel, nuages et brouillard (règle du jeu) (16 novembre 2026, spec_ciel.md)	Sky, clouds and fog (the game's rule) (16 November 2026, spec_ciel.md)
+Vidéos Bink : textures des scènes, archives, FullScreenBink, couleurs de RAD ; SubViews=2 (16 novembre 2026, `spec_pc_video.md` §9.10, §9.15)	Bink videos: textures of the scenes, archives, FullScreenBink, RAD's colours; SubViews=2 (16 November 2026, `spec_pc_video.md` §9.10, §9.15)
+Écarts de rendu de la Vita	Rendering differences of the Vita
+Shaders des mods : registres du jeu, test alpha et brouillard de Direct3D, lueurs LightFlare	Shaders of the mods: the game's registers, Direct3D's alpha test and fog, LightFlare glows
+Shaders des mods : registres du jeu	Shaders of the mods: the game's registers
+Shaders des mods	Shaders of the mods
+Son (règle du jeu)	Sound (the game's rule)
+Spotter, chocs, frottement, pneus et sons sans contenu (règle du jeu)	Spotter, hits, friction, tyres and sounds without content (the game's rule)
+Spotter, chocs, frottement, pneus et sons sans contenu	Spotter, hits, friction, tyres and sounds without content
+Spotter, chocs, frottement	Spotter, hits, friction
+Son : retour au moniteur et voiture confiée à l'IA (règle du jeu)	Sound: return to the monitor and car handed to the AI (the game's rule)
+Son : retour au moniteur et voiture confiée à l'IA	Sound: return to the monitor and car handed to the AI
+Son : moteur au-delà de la dernière couche, vent, frottement, sons au moniteur ; l'« image figée » d'Orchard (règle du jeu)	Sound: engine beyond the last layer, wind, friction, sounds at the monitor; Orchard's "frozen picture" (the game's rule)
+Son : moteur au-delà de la dernière couche, vent, frottement, sons au moniteur ; l'« image figée » d'Orchard	Sound: engine beyond the last layer, wind, friction, sounds at the monitor; Orchard's "frozen picture"
+Son : moteur au-delà de la dernière couche	Sound: engine beyond the last layer
+Météo hors rendu : restes (règle du jeu)	Weather outside rendering: what remains (the game's rule)
+Météo hors rendu : restes	Weather outside rendering: what remains
+Rétroviseurs et rendu du cockpit (règle du jeu)	Mirrors and rendering of the cockpit (the game's rule)
+Rétroviseurs et rendu du cockpit	Mirrors and rendering of the cockpit
+Ciel, nuages et brouillard (règle du jeu)	Sky, clouds and fog (the game's rule)
+Ciel, nuages et brouillard	Sky, clouds and fog
+Vidéos Bink : textures des scènes, archives, FullScreenBink, couleurs de RAD ; SubViews=2	Bink videos: textures of the scenes, archives, FullScreenBink, RAD's colours; SubViews=2
+Vidéos Bink : textures des scènes	Bink videos: textures of the scenes
+Clés de la scène, reflets et instances animées (règle du jeu) (16 novembre 2026, `spec_scene_reflets.md`)	Keys of the scene, reflections and animated instances (the game's rule) (16 November 2026, `spec_scene_reflets.md`)
+Matériaux et textures (règle du jeu) (16 novembre 2026, `spec_materiaux_textures.md`)	Materials and textures (the game's rule) (16 November 2026, `spec_materiaux_textures.md`)
+Écran de chargement et restes de l'affichage (règle du jeu) (16 novembre 2026, `spec_affichage_restes.md`)	Loading screen and what remains of the display (the game's rule) (16 November 2026, `spec_affichage_restes.md`)
+Éclairage de la scène et de nuit (règle du jeu) (16 novembre 2026, `spec_eclairage.md`)	Lighting of the scene and at night (the game's rule) (16 November 2026, `spec_eclairage.md`)
+Familles de programmes, shaders en assembleur, registres omni des mods (règle du jeu) (16 novembre 2026, `spec_shaders_restes.md`, `spec_eclairage.md` §3)	Program families, shaders in assembly, omni registers of the mods (the game's rule) (16 November 2026, `spec_shaders_restes.md`, `spec_eclairage.md` §3)
+Encodeur DXT et filtre de D3DX (mesurés sur d3dx9_30) (16 novembre 2026)	DXT encoder and D3DX's filter (measured on d3dx9_30) (16 November 2026)
+Effets restants : étincelles, état compact, forme, écoulement, gomme (règle du jeu) (16 novembre 2026, `spec_effets_restants.md`)	Remaining effects: sparks, compact state, shape, flow, rubber (the game's rule) (16 November 2026, `spec_effets_restants.md`)
+Groupes de la scène : `Group=` et `GroupMethod` (règle du jeu) (16 novembre 2026)	Groups of the scene: `Group=` and `GroupMethod` (the game's rule) (16 November 2026)
+Reflets dynamiques, roues et suspensions, animations et instruments par voiture, son des caméras, restes du HUD (règle du jeu) (16 novembre 2026, soir, `spec_scene_reflets.md` §14, `spec_circuits.md` §13, `spec_son.md` §15, `spec_hud.md` §15, `spec_lcd_tableau.md` §12)	Dynamic reflections, wheels and suspensions, animations and instruments per car, sound of the cameras, what remains of the HUD (the game's rule) (16 November 2026, evening, `spec_scene_reflets.md` §14, `spec_circuits.md` §13, `spec_son.md` §15, `spec_hud.md` §15, `spec_lcd_tableau.md` §12)
+Objets selon l'état : roues floues, bande de roulement, feux, disques des IA, vitrine (règle du jeu) (18 novembre 2026, `spec_objets_etat.md`)	Objects according to the state: blurred wheels, tread, lights, discs of the AIs, showroom (the game's rule) (18 November 2026, `spec_objets_etat.md`)
+Rendu hors ombres : ce qui reste ouvert (16 novembre 2026)	Rendering outside shadows: what remains open (16 November 2026)
+Clés de la scène, reflets et instances animées (règle du jeu)	Keys of the scene, reflections and animated instances (the game's rule)
+Clés de la scène, reflets et instances animées	Keys of the scene, reflections and animated instances
+Matériaux et textures (règle du jeu)	Materials and textures (the game's rule)
+Matériaux et textures	Materials and textures
+Écran de chargement et restes de l'affichage (règle du jeu)	Loading screen and what remains of the display (the game's rule)
+Écran de chargement et restes de l'affichage	Loading screen and what remains of the display
+Éclairage de la scène et de nuit (règle du jeu)	Lighting of the scene and at night (the game's rule)
+Éclairage de la scène et de nuit	Lighting of the scene and at night
+Familles de programmes, shaders en assembleur, registres omni des mods (règle du jeu)	Program families, shaders in assembly, omni registers of the mods (the game's rule)
+Familles de programmes, shaders en assembleur, registres omni des mods	Program families, shaders in assembly, omni registers of the mods
+Familles de programmes	Program families
+Encodeur DXT et filtre de D3DX (mesurés sur d3dx9_30)	DXT encoder and D3DX's filter (measured on d3dx9_30)
+Encodeur DXT et filtre de D3DX	DXT encoder and D3DX's filter
+Effets restants : étincelles, état compact, forme, écoulement, gomme (règle du jeu)	Remaining effects: sparks, compact state, shape, flow, rubber (the game's rule)
+Effets restants : étincelles, état compact, forme, écoulement, gomme	Remaining effects: sparks, compact state, shape, flow, rubber
+Effets restants	Remaining effects
+Groupes de la scène : `Group=` et `GroupMethod` (règle du jeu)	Groups of the scene: `Group=` and `GroupMethod` (the game's rule)
+Groupes de la scène : `Group=` et `GroupMethod`	Groups of the scene: `Group=` and `GroupMethod`
+Groupes de la scène	Groups of the scene
+Reflets dynamiques, roues et suspensions, animations et instruments par voiture, son des caméras, restes du HUD (règle du jeu)	Dynamic reflections, wheels and suspensions, animations and instruments per car, sound of the cameras, what remains of the HUD (the game's rule)
+Reflets dynamiques, roues et suspensions, animations et instruments par voiture, son des caméras, restes du HUD	Dynamic reflections, wheels and suspensions, animations and instruments per car, sound of the cameras, what remains of the HUD
+Reflets dynamiques	Dynamic reflections
+Objets selon l'état : roues floues, bande de roulement, feux, disques des IA, vitrine (règle du jeu)	Objects according to the state: blurred wheels, tread, lights, discs of the AIs, showroom (the game's rule)
+Objets selon l'état : roues floues, bande de roulement, feux, disques des IA, vitrine	Objects according to the state: blurred wheels, tread, lights, discs of the AIs, showroom
+Objets selon l'état	Objects according to the state
+Rendu hors ombres : ce qui reste ouvert	Rendering outside shadows: what remains open
+Rendu hors ombres	Rendering outside shadows
+Cockpit analogique	Analogue cockpit
+LED	LED
+Miroir	Mirror
+Afficheurs numériques	Digital displays
+Afficheur LCD du tableau de bord (13 novembre 2026, `spec_lcd_tableau.md` ; `spec_hud.md` §6–§8 ; `spec_aiguilles.md` §4)	LCD display of the dashboard (13 November 2026, `spec_lcd_tableau.md`; `spec_hud.md` §6–§8; `spec_aiguilles.md` §4)
+Chaleur moteur (notes de `sub_572E80`, Kelvin + 273.16)	Engine heat (notes of `sub_572E80`, Kelvin + 273.16)
+Conso essence	Fuel consumption
+Talent des pilotes (`sub_428B90`, `sub_42D820`, `sub_470650` comme repères)	Talent of the drivers (`sub_428B90`, `sub_42D820`, `sub_470650` as landmarks)
+IA : blocs portés (novembre 2026)	AI: ported blocks (November 2026)
+Drapeaux (novembre 2026)	Flags (November 2026)
+Afficheur LCD du tableau de bord	LCD display of the dashboard
+Chaleur moteur	Engine heat
+Talent des pilotes	Talent of the drivers
+Talent	Talent
+IA : blocs portés	AI: ported blocks
+Drapeaux	Flags
+Règles de course, commissaire du joueur et séances (règle du jeu) (16 novembre 2026, `spec_penalites.md`, `spec_drapeaux_joueur.md`, `spec_seances.md`, compléments de `spec_replacements.md` §8, `spec_phares.md` §3.4 et §4, `spec_safetycar.md` §3.8)	Race rules, the player's steward and sessions (the game's rule) (16 November 2026, `spec_penalites.md`, `spec_drapeaux_joueur.md`, `spec_seances.md`, complements of `spec_replacements.md` §8, `spec_phares.md` §3.4 and §4, `spec_safetycar.md` §3.8)
+Présentation d'avant-course, scripts cinématiques, hôtesses de grille, logos des stalles (règle du jeu) (16 novembre 2026, `spec_mods_seuls.md`)	Pre-race presentation, cinematic scripts, grid girls, logos of the stalls (the game's rule) (16 November 2026, `spec_mods_seuls.md`)
+Stands : équipe, agent de la voie, cadre au sol, menu, service et pilotes (règle du jeu) (16 novembre 2026, `spec_stands.md` §8)	Pits: crew, lane agent, ground outline, menu, service and drivers (the game's rule) (16 November 2026, `spec_stands.md` §8)
+Langue du jeu (règle du jeu) (16 novembre 2026, `spec_langue.md`)	Language of the game (the game's rule) (16 November 2026, `spec_langue.md`)
+HUD de conduite (novembre 2026, `spec_hud.md`)	Driving HUD (November 2026, `spec_hud.md`)
+HUD et cockpit : chantier 5, d'après l'exe (16 novembre 2026, `spec_hud.md` §14, `spec_aiguilles.md` §10, `spec_lcd_tableau.md` §11, `spec_classement.md` §8)	HUD and cockpit: work item 5, from the exe (16 November 2026, `spec_hud.md` §14, `spec_aiguilles.md` §10, `spec_lcd_tableau.md` §11, `spec_classement.md` §8)
+Menus : navigation (13 novembre 2026, `spec_menus_avant_piste.md` §1, §2 et §8.2–8.3 ; `spec_menus_seance_options.md` §1 et §11 C1–C2, C12)	Menus: navigation (13 November 2026, `spec_menus_avant_piste.md` §1, §2 and §8.2–8.3; `spec_menus_seance_options.md` §1 and §11 C1–C2, C12)
+Règles de course, commissaire du joueur et séances (règle du jeu)	Race rules, the player's steward and sessions (the game's rule)
+Règles de course, commissaire du joueur et séances	Race rules, the player's steward and sessions
+Règles de course	Race rules
+Présentation d'avant-course, scripts cinématiques, hôtesses de grille, logos des stalles (règle du jeu)	Pre-race presentation, cinematic scripts, grid girls, logos of the stalls (the game's rule)
+Présentation d'avant-course, scripts cinématiques, hôtesses de grille, logos des stalles	Pre-race presentation, cinematic scripts, grid girls, logos of the stalls
+Présentation d'avant-course	Pre-race presentation
+Stands : équipe, agent de la voie, cadre au sol, menu, service et pilotes (règle du jeu)	Pits: crew, lane agent, ground outline, menu, service and drivers (the game's rule)
+Stands : équipe, agent de la voie, cadre au sol, menu, service et pilotes	Pits: crew, lane agent, ground outline, menu, service and drivers
+Stands : équipe, agent de la voie	Pits: crew, lane agent
+Stands : équipe	Pits: crew
+Langue du jeu (règle du jeu)	Language of the game (the game's rule)
+Langue du jeu	Language of the game
+HUD de conduite	Driving HUD
+HUD et cockpit : chantier 5, d'après l'exe	HUD and cockpit: work item 5, from the exe
+HUD et cockpit : chantier 5	HUD and cockpit: work item 5
+Menus : navigation	Menus: navigation
+Menus : commandes, préréglages, garage, replay (13 novembre 2026, `spec_menus_seance_options.md` §4 à §7, §10.4, §10.5, §11 C5 à C8, C13)	Menus: commands, presets, garage, replay (13 November 2026, `spec_menus_seance_options.md` §4 to §7, §10.4, §10.5, §11 C5 to C8, C13)
+Menus : séance, résultats et sortie de la voiture (13 novembre 2026, `spec_menus_seance_options.md` §2.6–§2.9, §3 et §11 C3, C4, C9 ; `spec_placement.md` §3.9 ; `spec_erreurs.md` §3.11)	Menus: session, results and leaving the car (13 November 2026, `spec_menus_seance_options.md` §2.6–§2.9, §3 and §11 C3, C4, C9; `spec_placement.md` §3.9; `spec_erreurs.md` §3.11)
+Menus avant la piste : profils, carrière, voitures, circuits (13 novembre 2026, `spec_menus_avant_piste.md` §2 à §6, §8.4 à §8.12)	Menus before the track: profiles, career, cars, tracks (13 November 2026, `spec_menus_avant_piste.md` §2 to §6, §8.4 to §8.12)
+Championnat et carrière (règle du jeu) (16 novembre 2026, `spec_championnat.md` §0–§13, `spec_carriere.md` §0–§10)	Championship and career (the game's rule) (16 November 2026, `spec_championnat.md` §0–§13, `spec_carriere.md` §0–§10)
+Réglages du menu (12 novembre 2026, `spec_reglages.md`)	Menu settings (12 November 2026, `spec_reglages.md`)
+Menus : commandes, préréglages, garage, replay	Menus: commands, presets, garage, replay
+Menus : commandes	Menus: commands
+Menus : séance, résultats et sortie de la voiture	Menus: session, results and leaving the car
+Menus avant la piste	Menus before the track
+Championnat et carrière (règle du jeu)	Championship and career (the game's rule)
+Championnat et carrière	Championship and career
+Réglages du menu	Menu settings
+Physique (état)	Physics (state)
+Phase 0 : lecture des fichiers comme le jeu (12 novembre 2026, `spec_physique_inventaire.md` §3, §4.2–4.7, §4.13.1–4.13.10, §4.14.1–4.14.4)	Phase 0: reading the files like the game (12 November 2026, `spec_physique_inventaire.md` §3, §4.2–4.7, §4.13.1–4.13.10, §4.14.1–4.14.4)
+Phase 1 : suspension coin par coin (12 novembre 2026, `spec_suspension_coins.md`, inventaire §4.2, §4.5–4.11)	Phase 1: suspension corner by corner (12 November 2026, `spec_suspension_coins.md`, inventory §4.2, §4.5–4.11)
+Phase 1 : freins et moteur (12 novembre 2026, `spec_freins_moteur.md` §2, §3, §4.5, §4.6, §5, §7)	Phase 1: brakes and engine (12 November 2026, `spec_freins_moteur.md` §2, §3, §4.5, §4.6, §5, §7)
+Phase 1 : pneu (12 novembre 2026, `spec_pneu_joueur.md` §2–§4, §7.2, §7.3 ; inventaire §4.13.3–4.13.19)	Phase 1: tyre (12 November 2026, `spec_pneu_joueur.md` §2–§4, §7.2, §7.3; inventory §4.13.3–4.13.19)
+Phase 1 : aérodynamique (12 novembre 2026, `spec_aero_joueur.md` §1–§9, §12 ; inventaire §4.14, §4.19, §4.20)	Phase 1: aerodynamics (12 November 2026, `spec_aero_joueur.md` §1–§9, §12; inventory §4.14, §4.19, §4.20)
+Phase 1 : transmission (12 novembre 2026, `spec_transmission_joueur.md` §2–§5, §7.1–§7.4 ; inventaire §4.16)	Phase 1: transmission (12 November 2026, `spec_transmission_joueur.md` §2–§5, §7.1–§7.4; inventory §4.16)
+Phase 1 : suspension coin par coin	Phase 1: suspension corner by corner
+Phase 1 : freins et moteur	Phase 1: brakes and engine
+Phase 1 : pneu	Phase 1: tyre
+Phase 1 : aérodynamique	Phase 1: aerodynamics
+Phase 1 : transmission	Phase 1: transmission
+Phase 1 : aides au pilotage (12 novembre 2026, `spec_freins_moteur.md` §4 ; `spec_aides.md` §1–§10, §12 ; restes de `spec_transmission_joueur.md` §4.2–§4.4)	Phase 1: driving aids (12 November 2026, `spec_freins_moteur.md` §4; `spec_aides.md` §1–§10, §12; what remains of `spec_transmission_joueur.md` §4.2–§4.4)
+Phase 1 : collisions (12 novembre 2026, `spec_collisions_joueur.md` §2–§10, §13, §14, §20, §21 ; `spec_contact.md` §3–§9, §11)	Phase 1: collisions (12 November 2026, `spec_collisions_joueur.md` §2–§10, §13, §14, §20, §21; `spec_contact.md` §3–§9, §11)
+Phase 2 : intégrateur (12 novembre 2026, `spec_integrateur.md` §2–§7 ; inventaire §6.2 « Phase 2 » et §8 ; `spec_pneu_joueur.md` §3.12 ; `spec_transmission_joueur.md` §3, §4.5, §5, §7.2)	Phase 2: integrator (12 November 2026, `spec_integrateur.md` §2–§7; inventory §6.2 "Phase 2" and §8; `spec_pneu_joueur.md` §3.12; `spec_transmission_joueur.md` §3, §4.5, §5, §7.2)
+Phase 1 : aides au pilotage	Phase 1: driving aids
+Phase 1 : collisions	Phase 1: collisions
+Phase 2 : intégrateur	Phase 2: integrator
+Phase 3 : multicorps (13 novembre 2026, `spec_multicorps.md` §2–§10, §14, §15 ; `spec_placement.md` §3.4, §3.5)	Phase 3: multibody (13 November 2026, `spec_multicorps.md` §2–§10, §14, §15; `spec_placement.md` §3.4, §3.5)
+Phase 4 : annexes (13 novembre 2026, `spec_annexes_physique.md` §2–§5, §7, §9 ; sans la météo)	Phase 4: annexes (13 November 2026, `spec_annexes_physique.md` §2–§5, §7, §9; without the weather)
+Phase 4 : météo (13 novembre 2026, `spec_annexes_physique.md` §1 point 1, §6, §8.5)	Phase 4: weather (13 November 2026, `spec_annexes_physique.md` §1 point 1, §6, §8.5)
+Météo hors physique (13 novembre 2026, `spec_meteo.md` §2 à §8, §9, §12 ; `spec_ia_pneus.md` §3.4 ; `spec_stands.md` §3.3)	Weather outside the physics (13 November 2026, `spec_meteo.md` §2 to §8, §9, §12; `spec_ia_pneus.md` §3.4; `spec_stands.md` §3.3)
+Inventaire des voitures installées (13 novembre 2026, `spec_multicorps.md` §3, `spec_shared.md` §1)	Inventory of the installed cars (13 November 2026, `spec_multicorps.md` §3, `spec_shared.md` §1)
+Physique IA dédiée	Dedicated AI physics
+Phase 3 : multicorps	Phase 3: multibody
+Phase 4 : annexes	Phase 4: annexes
+Phase 4 : météo	Phase 4: weather
+Météo hors physique	Weather outside the physics
+Inventaire des voitures installées	Inventory of the installed cars
+Caméras et séances	Cameras and sessions
+Caméras (novembre 2026, `spec_cameras.md`)	Cameras (November 2026, `spec_cameras.md`)
+Caméras et voiture dessinée à la même pose (règle du jeu) (18 novembre 2026, `spec_cameras` §8, `spec_perf` §8)	Cameras and car drawn at the same pose (the game's rule) (18 November 2026, `spec_cameras` §8, `spec_perf` §8)
+Replay Studio et fichiers du jeu (règle du jeu) (16 novembre 2026, `spec_replay.md` §8 à §15)	Replay Studio and the game's files (the game's rule) (16 November 2026, `spec_replay.md` §8 to §15)
+Replay, kiosque, discussion et apprentissage : les restes (18 novembre 2026, `spec_replay.md` §16, `spec_petits_systemes.md` §2 et §9)	Replay, kiosk, chat and learning: what remained (18 November 2026, `spec_replay.md` §16, `spec_petits_systemes.md` §2 and §9)
+Blocage de la Vita avec Record Replays : le tampon de setvbuf rendu par newlib (16 novembre 2026)	Freeze of the Vita with Record Replays: the setvbuf buffer given back by newlib (16 November 2026)
+Second chargement d'un circuit dans Vita3K : cibles de rendu ; espace des gros blocs (16 novembre 2026)	Second loading of a track in Vita3K: render targets; large-block space (16 November 2026)
+Replay (12 novembre 2026, `spec_replay.md`)	Replay (12 November 2026, `spec_replay.md`)
+Contrôles Vita (rappel)	Vita controls (reminder)
+État : fait / pas fait / doute	State: done / not done / doubt
+Fait et jouable	Done and playable
+Pas fait / hors plan proche	Not done / outside the near plan
+Reprise : état au 12 novembre 2026	Resuming: state on 12 November 2026
+Incertain (vérifier sur Vita avant d’« améliorer »)	Uncertain (check on the Vita before "improving")
+Comment continuer (procédure)	How to continue (procedure)
+Prochaines priorités naturelles (si l’utilisateur ne précise pas)	Next natural priorities (if the user does not specify)
+Pièges déjà payés	Traps already paid for
+Scripts peek (locaux, ne pas ship)	Peek scripts (local, do not ship)
+API à connaître (point d’entrée pour un nouveau travail)	API to know (entry point for new work)
+Ce que Grok ne doit pas « améliorer » tout seul	What an assistant must not "improve" on its own
+Finitions du PC (chantier 15)	PC finishing touches (work item 15)
+Finitions du PC, fin (chantier 15)	PC finishing touches, end (work item 15)
+Caméras	Cameras
+Caméras et voiture dessinée à la même pose (règle du jeu)	Cameras and car drawn at the same pose (the game's rule)
+Caméras et voiture dessinée à la même pose	Cameras and car drawn at the same pose
+Replay Studio et fichiers du jeu (règle du jeu)	Replay Studio and the game's files (the game's rule)
+Replay Studio et fichiers du jeu	Replay Studio and the game's files
+Replay, kiosque, discussion et apprentissage : les restes	Replay, kiosk, chat and learning: what remained
+Blocage de la Vita avec Record Replays : le tampon de setvbuf rendu par newlib	Freeze of the Vita with Record Replays: the setvbuf buffer given back by newlib
+Blocage de la Vita avec Record Replays	Freeze of the Vita with Record Replays
+Second chargement d'un circuit dans Vita3K : cibles de rendu ; espace des gros blocs	Second loading of a track in Vita3K: render targets; large-block space
+Second chargement d'un circuit dans Vita3K : cibles de rendu	Second loading of a track in Vita3K: render targets
+Second chargement d'un circuit dans Vita3K	Second loading of a track in Vita3K
+Reprise	Resuming
+Incertain	Uncertain
+Finitions du PC	PC finishing touches
+# Abbreviations used by the PC manual (batch M8)
+Manettes XInput du PC, pad des menus et préréglages (partie commune)	XInput pads of the PC, pad of the menus and presets (common part)
+Affichage et interface 2D (étape D2)	Display and 2D interface (step D2)
+Simulation répartie sur plusieurs fils (étape E, partie commune)	Simulation spread over several threads (step E, common part)
+Commandes : le fichier contrôleur du profil comme le jeu, capture à la manette, préréglages, rumble pad, filtre	Commands: the profile's controller file like the game, capture with the pad, presets, rumble pad, filter
+Cadrans noirs sur PC, vidéos de la console	Black dials on PC, the console's videos
+# The animated pit crew (a port feature), translated when its branch was made ready for main (23 November 2026)
+Équipe des stands animée (fonction du port)	Animated pit crew (a port feature)
+Équipe des stands animée	Animated pit crew

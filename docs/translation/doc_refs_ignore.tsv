@@ -1,0 +1,20 @@
+# Quoted texts that tools/doc_refs.py would take for references to the manual's headings, and are not.
+# path	quoted text	why
+docs/specs/spec_annexes_physique.md	driving aids	the names of two parts of phase 1 ("Phase 1: driving aids", "Phase 1: collisions"), not titles
+docs/specs/spec_annexes_physique.md	collisions	the names of two parts of phase 1 ("Phase 1: driving aids", "Phase 1: collisions"), not titles
+docs/specs/spec_annexes_physique.md	4WD at 25 % per wheel	a paraphrase of the manual's text (the four-wheel drive at a quarter of the torque per wheel), not a heading
+docs/specs/spec_garage.md	AI at the wheel	a row of a table of the manual ("Not done / outside the near plan"), not a heading
+docs/specs/spec_garage.md	take the waypoint at once…	a quotation of the manual's former text
+docs/specs/spec_peloton.md	The PC does not set its speed on the car ahead	a quotation of the manual's former text
+docs/specs/spec_perf.md	meaning doubtful	a quotation of the manual's former text (the doubt on `Rearview Cull`)
+docs/PORTING.md	A	the name of a controller preset saved by a test ("Save « A »"), not a title
+docs/PORTING.md	Detached	the text the game shows for a range that is absent, not a title
+docs/PORTING.md	player	the name of a value (the lap bit of the player, the tab "  PLAYER" of the OSC), not a title
+docs/PORTING.md	Engine	a reason for retirement shown by the monitor ("Engine", "Suspension"), not a title
+docs/PORTING.md	Fuel	a reason for retirement drawn by a simulated session ("Brakes", "Fuel"), not a title
+docs/PORTING.md	JOUEUR	the text of the navigation bar's tab "  PLAYER" in the French dictionary, not a title
+docs/PORTING.md	Championship	the value "Championship" of the results' <Setting>, not a title
+docs/PORTING.md	base	the name of a family of the names of coreshaders.mas (the combination of the diffuse maps), not a title
+docs/PORTING.md	freeze	a symptom (the car stayed in the garage: another "freeze"), not a title
+docs/specs/spec_pc_entrees.md	1… = device number	a quotation of the PC manual's former text (§6.7), not a heading
+docs/specs/spec_petits_systemes.md	introshots: fade 0->2 in 0.25 s, …	a log line quoted from the PC manual (§17), not a heading

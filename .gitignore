@@ -1,0 +1,43 @@
+# Open-rFactor proposed .gitignore (Task 006, NOT applied by git init)
+# Build outputs
+/build/
+/dist/
+/out/
+/tmp/
+
+# Local IDE/editor
+.vscode/
+.idea/
+*.swp
+*.DS_Store
+
+# Logs/temp
+*.log
+*.tmp
+
+# Android/Gradle (future)
+.gradle/
+local.properties
+*.iml
+**/build/
+**/.cxx/
+
+# Termux/backup noise
+*.pre_task*/
+*.bak
+*.orig
+
+# Never commit private game data / assets / secrets
+CHTProject-2025/
+GameData/
+UserData/
+*.plr
+*.key
+*.keystore
+*.jks
+*.pem
+*.p12
+*.token
+*.credentials
+.env
+.env.*

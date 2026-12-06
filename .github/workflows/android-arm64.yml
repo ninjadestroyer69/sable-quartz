@@ -1,0 +1,82 @@
+name: Android ARM64 (official NDK)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/android-arm64.yml'
+      - 'platforms/android/**'
+      - 'platforms/android-ndk/**'
+      - 'platforms/android-lib/**'
+      - 'cmake/**'
+      - 'game/**'
+      - 'scripts/android/**'
+
+jobs:
+  build-android-arm64-so:
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_API: "24"
+      ANDROID_ABI: "arm64-v8a"
+      NDK_VERSION: "27.2.12479018"
+      SDL3_VERSION: "3.2.8"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK/NDK (official)
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK + cmdline tools packages
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Build SDL3 for Android (arm64-v8a)
+        run: |
+          set -euxo pipefail
+          curl -L -o /tmp/sdl3.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
+          mkdir -p /tmp/sdl3 && tar -xzf /tmp/sdl3.tar.gz -C /tmp/sdl3 --strip-components=1
+          cmake -S /tmp/sdl3 -B /tmp/sdl3/build-android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${ANDROID_ABI} \
+            -DANDROID_PLATFORM=android-${ANDROID_API} \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
+          cmake --build /tmp/sdl3/build-android -j$(nproc)
+          cmake --install /tmp/sdl3/build-android --prefix "$PWD/build/android-deps/sdl3"
+
+      - name: Build Open-rFactor Android shared library (official NDK)
+        run: |
+          set -euxo pipefail
+          cmake -G Ninja -S platforms/android-ndk -B build/android-ndk \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${ANDROID_ABI} \
+            -DANDROID_PLATFORM=android-${ANDROID_API} \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSDL3_DIR="$PWD/build/android-deps/sdl3/lib/cmake/SDL3"
+          cmake --build build/android-ndk -j$(nproc)
+
+      - name: Verify artifact
+        run: |
+          set -euxo pipefail
+          ls -lh dist/android-ndk/libOpen-rFactor.so
+          file dist/android-ndk/libOpen-rFactor.so
+          readelf -h dist/android-ndk/libOpen-rFactor.so
+          readelf -d dist/android-ndk/libOpen-rFactor.so | grep NEEDED
+          readelf --dyn-syms -W dist/android-ndk/libOpen-rFactor.so | grep " main" || true
+          sha256sum dist/android-ndk/libOpen-rFactor.so
+
+      - name: Upload library artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Open-rFactor-android-arm64-so
+          path: dist/android-ndk/libOpen-rFactor.so

@@ -1,0 +1,52 @@
+# Compiles the common code and the physics harness on Linux with zig cc, and the Python tools, without any file of the
+# game. bink.c needs a configured FFmpeg and is left out here; the PC build compiles it. The full PC build
+# (x86_64-windows-gnu with SDL3, FFmpeg's configure, the Vulkan SDK's headers and glslang) is build-pc.yml's, on
+# Windows. Running the port or the harness needs an rFactor 1 installation: that part stays with the
+# contributor (docs/CONTRIBUTING.md, "Required checks").
+name: Build check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  common-code:
+    name: Common code, harness and tools (Linux, zig cc)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install zig cc
+        run: python -m pip install ziglang==0.16.0
+      - name: Fetch zlib's headers (zlib 1.3.2, checked by its SHA-256)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/zlib.tar.gz" https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
+          echo "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16  $RUNNER_TEMP/zlib.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zlib"
+          tar -xzf "$RUNNER_TEMP/zlib.tar.gz" -C "$RUNNER_TEMP/zlib" --strip-components=1
+      - name: "Fetch Lua's headers (Lua 5.4.8, checked by its SHA-256: the menu themes, cmake/lua.cmake)"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/lua.tar.gz" https://www.lua.org/ftp/lua-5.4.8.tar.gz
+          echo "4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae  $RUNNER_TEMP/lua.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/lua"
+          tar -xzf "$RUNNER_TEMP/lua.tar.gz" -C "$RUNNER_TEMP/lua" --strip-components=1
+      - name: Compile the common code and the physics harness
+        run: python -I tools/check_build.py --zlib "$RUNNER_TEMP/zlib" --lua "$RUNNER_TEMP/lua/src" --target x86_64-linux-gnu
+      - name: Compile the Python tools
+        run: python -m compileall -q tools cmake platforms
+      - name: Fuzz the multiplayer's protocol (libFuzzer, AddressSanitizer, UBSan; 120 s)
+        run: python -I tools/netfuzz/build.py --libfuzzer --run 120 --out "$RUNNER_TEMP/netfuzz"
+      - name: Fuzz the multiplayer's protocol (standalone, UBSan, guarded inputs; 60 s)
+        run: python -I tools/netfuzz/build.py --run 60 --out "$RUNNER_TEMP/netfuzz-zig"
+      - name: Fuzz the readers of a downloaded file (libFuzzer, AddressSanitizer, UBSan; 120 s)
+        run: python -I tools/filefuzz/build.py --zlib "$RUNNER_TEMP/zlib" --libfuzzer --run 120 --out "$RUNNER_TEMP/filefuzz"
+      - name: Fuzz the readers of a downloaded file (standalone, UBSan, guarded inputs; 60 s)
+        run: python -I tools/filefuzz/build.py --zlib "$RUNNER_TEMP/zlib" --run 60 --out "$RUNNER_TEMP/filefuzz-zig"
+      - name: Check the references to the manuals' headings
+        run: python -I tools/doc_refs.py
