@@ -11,6 +11,9 @@
 
 #include <SDL3/SDL.h>
 #include <GLES2/gl2.h>
+/* GLES2 function prototypes */
+extern void APIENTRY glAlphaFunc(GLenum func, GLclampf ref);
+#define GL_ALPHA_TEST 0x0BC2
 #include <android/log.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +44,8 @@ static float g_basic_ambient[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static float g_basic_lightcol[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static float g_basic_color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static int g_basic_tex_on = 0;
+static unsigned g_basic_tex = 0;
+static float g_basic_lightdir[3];
 static int g_basic_pos = 0, g_basic_nrm = 0, g_basic_uv = 0, g_basic_col = 0;
 static int g_basic_stride = 0, g_basic_pos_dims = 3;
 static size_t g_basic_pos_off = 0, g_basic_nrm_off = 0, g_basic_uv_off = 0;
@@ -518,7 +523,6 @@ static void gles_basic_light(const float dir[3], const float view[16]){
 }
 static void gles_basic_fog(int mode, float start, float end, float density, const float color[3]){ (void)mode;(void)start;(void)end;(void)density;(void)color; }
 static void gles_basic_lighting(int on){ g_basic_lighting = on?1:0; }
-static int gles_basic_lit(void){ return g_basic_lighting; }
 static void gles_basic_modelview(const float mv[16]){ if(mv) mat_copy(g_mv,mv); }
 
 /* GfxProg is opaque to engine; local stub type */
@@ -644,8 +648,6 @@ static void gles_bind_vertices(unsigned buf){ g_bind_vbo=buf; }
 static void gles_bind_indices(unsigned buf){ g_bind_ibo=buf; }
 
 /* --- basic 3D path state (minimal) --- */
-static float g_basic_ambient[3]={0.2f,0.2f,0.2f}; static float g_basic_lightcol[3]={1,1,1}; static float g_basic_lightdir[3]={0, -1, 0};
-static int g_basic_lighting=0;
 static GLuint g_prog3d=0; static GLint g3_a_pos=-1,g3_a_nrm=-1,g3_a_uv=-1,g3_a_col=-1,g3_u_mvp=-1,g3_u_mv=-1,g3_u_tex=-1,g3_u_use_tex=-1,g3_u_color=-1,g3_u_lightdir=-1,g3_u_lightcol=-1,g3_u_ambient=-1,g3_u_lighting=-1;
 
 static int make_prog3d(void){
