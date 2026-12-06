@@ -579,6 +579,7 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
+    if (g_tex_count <= 5) MF_GL_LOGI("tex made: id=%u %dx%d repeat=%d", (unsigned)tex, w, h, repeat);
     t.tex=tex; t.w=w; t.h=h; return t;
 }
 static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, int repeat, int mip_mode, int skip, int plain, uint32_t key) {
@@ -836,7 +837,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform vec3 fSun; uniform vec4 fAmb; uniform vec3 fDif; uniform vec4 fSpc;\n");
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
-    sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\n");
+    sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\n");
     if (k->f.omni) {
         sb_add(&fsw, "uniform float vOn;\n");
         for (i = 0; i < GFX_OMNI_MAX; i++)
@@ -870,6 +871,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o, 0.0, 1.0) * fTint;\n");
+    sb_add(&fsw, " o.rgb = mix(vFogColor.rgb, o.rgb, clamp(vN.w, 0.0, 1.0));\n");
     /* the alpha test (the same 8 modes as the basic shader) */
     sb_add(&fsw, " if (uATFunc >= 0) { float at_a = o.a;\n"
                  "  if (uATFunc == 1) { if (at_a >= uATRef) discard; }\n"
@@ -908,6 +910,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     } }
     p->uAtFunc = glGetUniformLocation(prog, "uATFunc");
     p->uAtRef = glGetUniformLocation(prog, "uATRef");
+    p->uFogColor = glGetUniformLocation(prog, "vFogColor");
     p->uBone = glGetUniformLocation(prog, "vBone[0]");
     p->uW0 = glGetUniformLocation(prog, "fW0");
     p->uW1 = glGetUniformLocation(prog, "fW1");
@@ -950,6 +953,7 @@ static void prog_set_uniforms(GfxProg *p) {
         glUniform3fv(p->uSun, 1, s);
     }
     if (p->uFog >= 0) glUniform4fv(p->uFog, 1, g_frame_par.fog);
+    if (p->uFogColor >= 0) glUniform4fv(p->uFogColor, 1, g_frame_par.fog_color);
     if (p->uFogM >= 0) glUniform1f(p->uFogM, 0.0f);
     if (p->uOn >= 0) glUniform1f(p->uOn, g_mat.on);
     for (i = 0; i < GFX_OMNI_MAX; i++) {
@@ -970,6 +974,17 @@ static void prog_set_uniforms(GfxProg *p) {
         glUniform4fv(p->uBone, 192, (const float*)idb);
     }
     if (p->uW0 >= 0) { glUniform3f(p->uW0, 1, 0, 0); glUniform3f(p->uW1, 0, 1, 0); glUniform3f(p->uW2, 0, 0, 1); }
+    /* TASK035: the first draws' map bindings, to trace the white material */
+    {
+        static int map_logged;
+        if (map_logged < 10) {
+            char mb[256]; int off = 0;
+            map_logged++;
+            for (i = 0; i < g_maps_n && i < RS_COUNT && off < 200; i++)
+                off += snprintf(mb + off, sizeof(mb) - off, " u%d=tex%u", g_maps_unit[i], g_maps_tex[i]);
+            MF_GL_LOGI("maps for draw (n=%d):%s", g_maps_n, mb);
+        }
+    }
     /* maps: entry i goes to sampler unit[i] (the engine's contract) */
     for (i = 0; i < RS_COUNT; i++)
         if (p->uMap[i] >= 0) {
