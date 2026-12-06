@@ -544,6 +544,7 @@ static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_C
 static void gles_depth_bias(int bias) { (void)bias; }
 static GLuint g_tex_white = 0;
 static int g_max_tex = 0; /* the GPU's GL_MAX_TEXTURE_SIZE (queried once) */
+static int g_max_aniso = 0; /* GL_EXT_texture_filter_anisotropic, 0 without */
 static GLuint g_tex_black = 0;
 static GLuint g_tex_flat = 0;
 static GLuint g_tex_cube_black = 0;
@@ -611,7 +612,14 @@ static uint8_t *halve_rgba(const uint8_t *src, int w, int h, int *ow, int *oh) {
 static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, int mips) {
     GlTex t={0,0,0}; GLuint tex=0; uint8_t *shrunk = NULL; (void)mips;
     if(!g_inited || !rgba || w<=0 || h<=0) return t;
-    if (!g_max_tex) { glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_max_tex); if (g_max_tex <= 0) g_max_tex = 2048; }
+    if (!g_max_tex) {
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_max_tex); if (g_max_tex <= 0) g_max_tex = 2048;
+        /* anisotropic filtering sharpens the track at grazing angles (GLES2 has it as an extension) */
+        if (strstr((const char*)(glGetString(GL_EXTENSIONS) ? glGetString(GL_EXTENSIONS) : (const unsigned char*)""), "GL_EXT_texture_filter_anisotropic")) {
+            glGetIntegerv(0x84FF, &g_max_aniso);
+            if (g_max_aniso > 4) g_max_aniso = 4;
+        }
+    }
     while (w > g_max_tex || h > g_max_tex) {
         int nw, nh;
         uint8_t *n = halve_rgba(shrunk ? shrunk : rgba, w, h, &nw, &nh);
@@ -629,7 +637,8 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     { int pot = ((w & (w-1)) == 0) && ((h & (h-1)) == 0);
       int rep = repeat && pot; /* GLES2: NPOT textures only support CLAMP_TO_EDGE */
       glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S, rep?GL_REPEAT:GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, rep?GL_REPEAT:GL_CLAMP_TO_EDGE); }
+      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, rep?GL_REPEAT:GL_CLAMP_TO_EDGE);
+      if (g_max_aniso > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE, (GLfloat)g_max_aniso); }
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
     if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D);
