@@ -1094,22 +1094,26 @@ static void prog_set_uniforms(GfxProg *p) {
     float mvp[16];
     int i;
     glUseProgram(p->prog);
+    gl_check("u:use");
     mat_mul(mvp, g_proj, g_mv);
     glUniformMatrix4fv(p->uMVP, 1, GL_FALSE, mvp);
     glUniformMatrix4fv(p->uMV, 1, GL_FALSE, g_mv);
     if (p->uModel >= 0) { float id[16]; mat_identity(id); glUniformMatrix4fv(p->uModel, 1, GL_FALSE, id); }
+    gl_check("u:matrix");
     if (p->uAmb >= 0) glUniform4fv(p->uAmb, 1, g_mat.amb);
     if (p->uDif >= 0) glUniform3fv(p->uDif, 1, g_mat.dif);
     if (p->uSpc >= 0) glUniform4fv(p->uSpc, 1, g_mat.spc);
     if (p->uKk >= 0) glUniform1f(p->uKk, g_mat.kk);
     if (p->uKz >= 0) glUniform1f(p->uKz, g_mat.kz);
     if (p->uTint >= 0) glUniform4fv(p->uTint, 1, g_mat.tint);
+    gl_check("u:mat");
     if (p->uSun >= 0) {
         float s[3] = { g_frame_par.sun[0], g_frame_par.sun[1], g_frame_par.sun[2] };
         float l = sqrtf(s[0]*s[0] + s[1]*s[1] + s[2]*s[2]);
         if (l > 1e-6f) { s[0] /= l; s[1] /= l; s[2] /= l; } else { s[0] = 0; s[1] = 0; s[2] = 1; }
         glUniform3fv(p->uSun, 1, s);
     }
+    gl_check("u:sun");
     if (p->uFog >= 0) {
         float fog[4];
         memcpy(fog, g_frame_par.fog, sizeof(fog));
@@ -1119,15 +1123,18 @@ static void prog_set_uniforms(GfxProg *p) {
     }
     if (p->uFogColor >= 0) glUniform4fv(p->uFogColor, 1, g_frame_par.fog_color);
     if (p->uFogM >= 0) glUniform1f(p->uFogM, 0.0f);
+    gl_check("u:fog");
     if (p->uOn >= 0) glUniform1f(p->uOn, g_mat.on);
     for (i = 0; i < GFX_OMNI_MAX; i++) {
         if (p->uOp[i] >= 0) glUniform4fv(p->uOp[i], 1, g_mat.op[i]);
         if (p->uOc[i] >= 0) glUniform4fv(p->uOc[i], 1, g_mat.oc[i]);
     }
+    gl_check("u:omni");
     if (p->uAtFunc >= 0) glUniform1i(p->uAtFunc, g_at_func); /* kept for the basic shader's diagnostics */
     if (p->uAtRef >= 0) glUniform1f(p->uAtRef, g_at_ref);
     if (p->uTestOn >= 0) glUniform1i(p->uTestOn, p->test_on);
     if (p->uRef >= 0) glUniform1f(p->uRef, g_mat.ref);
+    gl_check("u:at");
     if (p->uBone >= 0) {
         /* identity joints (nothing animates the skeleton yet) */
         float idb[192][4];
@@ -1139,7 +1146,9 @@ static void prog_set_uniforms(GfxProg *p) {
         }
         glUniform4fv(p->uBone, 192, (const float*)idb);
     }
+    gl_check("u:bone");
     if (p->uW0 >= 0) { glUniform3f(p->uW0, 1, 0, 0); glUniform3f(p->uW1, 0, 1, 0); glUniform3f(p->uW2, 0, 0, 1); }
+    gl_check("u:world");
     /* TASK035: the first draws' map bindings, to trace the white material */
     {
         static int map_logged;
@@ -1171,6 +1180,7 @@ static void prog_set_uniforms(GfxProg *p) {
         glUniform1i(p->uMap[u], u);
     }
     glActiveTexture(GL_TEXTURE0);
+    gl_check("u:maps");
 }
 
 static void gles_prog_frame(GfxProg *p, const GfxFrameParams *f) {
