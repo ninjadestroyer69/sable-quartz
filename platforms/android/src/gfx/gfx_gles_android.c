@@ -707,6 +707,8 @@ struct GfxProg {
     GLint uFog, uFogM, uFogColor;
     GLint uOn, uOp[GFX_OMNI_MAX], uOc[GFX_OMNI_MAX];
     GLint uAtFunc, uAtRef;
+    GLint uTestOn, uRef;
+    int test_on;
     GLint uBone;
     GLint uW0, uW1, uW2;
     int n_maps;
@@ -837,7 +839,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform vec3 fSun; uniform vec4 fAmb; uniform vec3 fDif; uniform vec4 fSpc;\n");
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
-    sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\n");
+    sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
     if (k->f.omni) {
         sb_add(&fsw, "uniform float vOn;\n");
         for (i = 0; i < GFX_OMNI_MAX; i++)
@@ -872,15 +874,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o, 0.0, 1.0) * fTint;\n");
     sb_add(&fsw, " o.rgb = mix(vFogColor.rgb, o.rgb, clamp(vN.w, 0.0, 1.0));\n");
-    /* the alpha test (the same 8 modes as the basic shader) */
-    sb_add(&fsw, " if (uATFunc >= 0) { float at_a = o.a;\n"
-                 "  if (uATFunc == 1) { if (at_a >= uATRef) discard; }\n"
-                 "  else if (uATFunc == 2) { if (abs(at_a - uATRef) > 0.001) discard; }\n"
-                 "  else if (uATFunc == 3) { if (at_a > uATRef) discard; }\n"
-                 "  else if (uATFunc == 4) { if (at_a <= uATRef) discard; }\n"
-                 "  else if (uATFunc == 5) { if (abs(at_a - uATRef) <= 0.001) discard; }\n"
-                 "  else if (uATFunc == 6) { if (at_a < uATRef) discard; }\n"
-                 " }\n");
+    /* the alpha cut of this program: its own test flag and the material's reference
+       (a sticky global function is what hid the whole world once) */
+    sb_add(&fsw, " if (uTestOn > 0 && o.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
 
     prog = prog_compile(vs, fs, what);
@@ -910,6 +906,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     } }
     p->uAtFunc = glGetUniformLocation(prog, "uATFunc");
     p->uAtRef = glGetUniformLocation(prog, "uATRef");
+    p->uTestOn = glGetUniformLocation(prog, "uTestOn");
+    p->uRef = glGetUniformLocation(prog, "fRef");
+    p->test_on = k->test ? 1 : 0;
     p->uFogColor = glGetUniformLocation(prog, "vFogColor");
     p->uBone = glGetUniformLocation(prog, "vBone[0]");
     p->uW0 = glGetUniformLocation(prog, "fW0");
@@ -966,8 +965,10 @@ static void prog_set_uniforms(GfxProg *p) {
         if (p->uOp[i] >= 0) glUniform4fv(p->uOp[i], 1, g_mat.op[i]);
         if (p->uOc[i] >= 0) glUniform4fv(p->uOc[i], 1, g_mat.oc[i]);
     }
-    if (p->uAtFunc >= 0) glUniform1i(p->uAtFunc, g_at_func);
+    if (p->uAtFunc >= 0) glUniform1i(p->uAtFunc, g_at_func); /* kept for the basic shader's diagnostics */
     if (p->uAtRef >= 0) glUniform1f(p->uAtRef, g_at_ref);
+    if (p->uTestOn >= 0) glUniform1i(p->uTestOn, p->test_on);
+    if (p->uRef >= 0) glUniform1f(p->uRef, g_mat.ref);
     if (p->uBone >= 0) {
         /* identity joints (nothing animates the skeleton yet) */
         float idb[192][4];
@@ -1100,8 +1101,9 @@ typedef struct { GLuint gl; GLsizeiptr bytes; int kind; const void *block; void 
 static GBuf *g_bufs=NULL; static unsigned g_nbuf=0,g_capbuf=0;
 static unsigned g_bind_vbo=0, g_bind_ibo=0;
 
-static GBuf *gbuf_get(unsigned id){ if(!id || id>g_nbuf) return NULL; return g_bufs[id-1].gl || g_bufs[id-1].block || g_bufs[id-1].cpu ? &g_bufs[id-1] : &g_bufs[id-1]; }
-static GBuf *gbuf_slot(unsigned id){ return (id && id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
+static GBuf g_buf_zero; /* buffer id 0: client-memory storage the engine passes with gfx_buf_block */
+static GBuf *gbuf_get(unsigned id){ if(id == 0) return &g_buf_zero; if(id>g_nbuf) return NULL; return &g_bufs[id-1]; }
+static GBuf *gbuf_slot(unsigned id){ if(id == 0) return &g_buf_zero; return (id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
 
 static unsigned gles_buf_new(void){
     for(unsigned i=0;i<g_nbuf;i++) if(!g_bufs[i].gl && !g_bufs[i].block && !g_bufs[i].cpu && g_bufs[i].bytes==0 && g_bufs[i].kind==0){ return i+1; }
@@ -1131,14 +1133,13 @@ static const void *gles_buf_peek(int kind, unsigned buf){ GBuf *b=gbuf_slot(buf)
 static const void *gles_buf_storage(unsigned buf){ GBuf *b=gbuf_slot(buf); if(!b) return NULL; if(b->block) return b->block; return b->cpu; }
 static void *gles_block_new(size_t bytes){ void *p=calloc(1,bytes?bytes:1); return p; }
 static void gles_block_free(void *block){
-    MF_GL_LOGI("block free: %p", block);
+    if (g_buf_zero.block == block) g_buf_zero.block = NULL;
     free(block);
 }
 static void gles_buf_block(int kind, unsigned buf, const void *block){
-    MF_GL_LOGI("block set: buf=%u kind=%d ptr=%p", buf, kind, block);
-    if(buf && kind==GFX_INDICES) g_bind_ibo=buf; else if(buf) g_bind_vbo=buf;
-    if(!buf) buf = (kind==GFX_INDICES)?g_bind_ibo:g_bind_vbo;
     GBuf *b=gbuf_slot(buf); if(!b) return;
+    if (b->block != block) /* log only changes: per-call spam filled the log */
+        MF_GL_LOGI("block set: buf=%u kind=%d ptr=%p", buf, kind, block);
     b->kind=kind; b->block=block; /* block is CPU memory owned elsewhere; drawn via client pointer */
     if(b->gl){ GLuint gl=b->gl; glDeleteBuffers(1,&gl); b->gl=0; }
     b->bytes=0; free(b->cpu); b->cpu=NULL;
@@ -1318,8 +1319,9 @@ static void gles_draw_indexed(int first, int count) {
         glGetIntegerv(GL_VIEWPORT, vp);
         dt = glIsEnabled(GL_DEPTH_TEST);
         bl = glIsEnabled(GL_BLEND);
-        MF_GL_LOGI("draw state: n=%u vp=%d,%d %dx%d depth=%d blend=%d mvp0=%.2f,%.2f,%.2f,%.2f mvp3=%.2f,%.2f,%.2f,%.2f",
+        MF_GL_LOGI("draw state: n=%u vp=%d,%d %dx%d depth=%d blend=%d at_func=%d at_ref=%.2f mvp0=%.2f,%.2f,%.2f,%.2f mvp3=%.2f,%.2f,%.2f,%.2f",
                    g_drawi_count, vp[0], vp[1], vp[2], vp[3], (int)dt, (int)bl,
+                   g_at_func, g_at_ref,
                    g_proj[0], g_proj[1], g_proj[2], g_proj[3], g_proj[12], g_proj[13], g_proj[14], g_proj[15]);
     }
     g_drawi_count++; g_frame_drawi++;

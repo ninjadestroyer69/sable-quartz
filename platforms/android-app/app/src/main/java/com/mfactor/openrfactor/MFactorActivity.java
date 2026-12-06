@@ -298,12 +298,16 @@ public class MFactorActivity extends SDLActivity {
 
     // ------------------------------------------------------------------ chips
 
+    /** MENU / SHOT / EDIT stacked on the left edge (large tap targets). */
     private void addChips() {
         try {
             FrameLayout root = (FrameLayout) getWindow().getDecorView();
-            TextView set = chip("\u2699");
-            set.setOnClickListener(v -> showManageCard());
-            TextView shot = chip("\u25C9");
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+
+            TextView menu = chip("MENU");
+            menu.setOnClickListener(v -> showManageCard());
+            TextView shot = chip("SHOT");
             shot.setOnClickListener(v -> {
                 try {
                     File req = new File(getFilesDir(), ".openrfactor/shot_request");
@@ -314,32 +318,42 @@ public class MFactorActivity extends SDLActivity {
                     Log.e(TAG, "screenshot request failed", e);
                 }
             });
-            FrameLayout.LayoutParams a = new FrameLayout.LayoutParams(
+            TextView ed = chip("EDIT");
+            ed.setOnClickListener(v -> {
+                editMode = !editMode;
+                ed.setAlpha(editMode ? 1.0f : 0.45f);
+                toast(editMode ? "Drag the controls; tap EDIT again to save" : "Layout saved");
+            });
+
+            col.addView(menu, chipLp());
+            col.addView(shot, chipLp());
+            col.addView(ed, chipLp());
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            a.gravity = Gravity.TOP | Gravity.END;
-            a.topMargin = dp(6);
-            a.rightMargin = dp(10);
-            root.addView(set, a);
-            FrameLayout.LayoutParams b = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            b.gravity = Gravity.TOP | Gravity.START;
-            b.topMargin = dp(6);
-            b.leftMargin = dp(10);
-            root.addView(shot, b);
+            lp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+            lp.leftMargin = dp(8);
+            root.addView(col, lp);
         } catch (Exception e) {
             Log.w(TAG, "Could not add chips", e);
         }
     }
 
+    private LinearLayout.LayoutParams chipLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(44));
+        lp.topMargin = dp(6);
+        return lp;
+    }
+
     private TextView chip(String label) {
         TextView b = new TextView(this);
         b.setText(label);
-        b.setTextColor(0xB0FFFFFF);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setTextColor(0xCCFFFFFF);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(10), dp(3), dp(10), dp(4));
-        b.setAlpha(0.45f);
-        b.setBackground(rounded(0x44000000, 12, 0x14FFFFFF));
+        b.setAlpha(0.55f);
+        b.setBackground(rounded(0x44000000, 12, 0x22FFFFFF));
         b.setFocusable(false);
         return b;
     }
@@ -442,18 +456,6 @@ public class MFactorActivity extends SDLActivity {
             placeControl("ok",    ctrlButton("ok",    "OK",         SC_RETURN, 56, 40, 0.70f, 0.87f), 0.70f, 0.87f);
             placeControl("esc",   ctrlButton("esc",   "ESC",        SC_ESCAPE, 56, 40, 0.62f, 0.72f), 0.62f, 0.72f);
 
-            /* edit toggle */
-            TextView ed = chip("\u270e EDIT");
-            ed.setOnClickListener(v -> {
-                editMode = !editMode;
-                ed.setAlpha(editMode ? 1.0f : 0.45f);
-                toast(editMode ? "Drag the controls; tap EDIT again to save" : "Layout saved");
-            });
-            FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            elp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            elp.topMargin = dp(6);
-            ((FrameLayout) getWindow().getDecorView()).addView(ed, elp);
         } catch (Exception e) {
             Log.w(TAG, "Could not add controls", e);
         }
