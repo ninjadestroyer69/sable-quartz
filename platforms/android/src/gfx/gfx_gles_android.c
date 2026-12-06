@@ -587,7 +587,9 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     if(!g_inited || !rgba || w<=0 || h<=0) return t;
     ensure_white_tex();
     glGenTextures(1,&tex); glBindTexture(GL_TEXTURE_2D,tex);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    /* mipmaps for power-of-two sides (GLES2: NPOT textures cannot have them) */
+    { int pot = ((w & (w-1)) == 0) && ((h & (h-1)) == 0);
+      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER, pot ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR); }
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     { int pot = ((w & (w-1)) == 0) && ((h & (h-1)) == 0);
       int rep = repeat && pot; /* GLES2: NPOT textures only support CLAMP_TO_EDGE */
@@ -595,6 +597,7 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
       glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, rep?GL_REPEAT:GL_CLAMP_TO_EDGE); }
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+    if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D);
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
     if (g_tex_count <= 5) MF_GL_LOGI("tex made: id=%u %dx%d repeat=%d", (unsigned)tex, w, h, repeat);
     t.tex=tex; t.w=w; t.h=h; return t;
