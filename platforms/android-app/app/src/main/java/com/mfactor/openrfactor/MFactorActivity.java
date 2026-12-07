@@ -394,12 +394,19 @@ public class MFactorActivity extends SDLActivity {
     private void placeControl(String name, View v, float dx, float dy) {
         FrameLayout root = (FrameLayout) getWindow().getDecorView();
         root.addView(v);
-        root.post(() -> {
-            float fx = ctlPrefs().getFloat(name + "_x", dx);
-            float fy = ctlPrefs().getFloat(name + "_y", dy);
-            v.setX(fx * root.getWidth());
-            v.setY(fy * root.getHeight());
-        });
+        applyPosition(root, name, v, dx, dy, 0);
+    }
+
+    private void applyPosition(FrameLayout root, String name, View v, float dx, float dy, int attempt) {
+        if (root.getWidth() <= 0 || root.getHeight() <= 0) {
+            if (attempt < 20) root.postDelayed(() -> applyPosition(root, name, v, dx, dy, attempt + 1), 250);
+            return;
+        }
+        float fx = ctlPrefs().getFloat(name + "_x", dx);
+        float fy = ctlPrefs().getFloat(name + "_y", dy);
+        v.setX(fx * root.getWidth());
+        v.setY(fy * root.getHeight());
+        Log.i(TAG, "control " + name + " at " + v.getX() + "," + v.getY());
     }
 
     /** In edit mode: drag, and save on release. */
