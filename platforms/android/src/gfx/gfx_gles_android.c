@@ -1100,6 +1100,12 @@ static void gles_prog_use(GfxProg *p) {
 static void prog_set_uniforms(GfxProg *p) {
     float mvp[16];
     int i;
+    { static int logged; if (logged < 8) { logged++;
+        GLint cur = 0; glGetIntegerv(0x8B8D /* GL_CURRENT_PROGRAM */, &cur);
+        MF_GL_LOGI("set prog=%u (current %d) mvp=%d mv=%d amb=%d dif=%d spc=%d kk=%d tint=%d at=%d test=%d maps=%d,%d,%d,%d,%d,%d,%d",
+                   (unsigned)p->prog, (int)cur, (int)p->uMVP, (int)p->uMV, (int)p->uAmb, (int)p->uDif, (int)p->uSpc,
+                   (int)p->uKk, (int)p->uTint, (int)p->uAtFunc, (int)p->uTestOn,
+                   (int)p->uMap[0], (int)p->uMap[1], (int)p->uMap[2], (int)p->uMap[3], (int)p->uMap[4], (int)p->uMap[5], (int)p->uMap[6]); } }
     glUseProgram(p->prog);
     gl_check("u:use");
     mat_mul(mvp, g_proj, g_mv);
