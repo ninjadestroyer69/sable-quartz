@@ -539,6 +539,21 @@ static void gles_depth_func(int func) { if(g_inited) glDepthFunc(gl_depth_func(f
 static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */ }
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
 static void gles_depth_bias(int bias) { (void)bias; }
+/* sizes of the textures this backend made (GLES2 cannot query them) */
+static struct { GLuint id; int w, h; } g_tex_dims[1024];
+static int g_tex_dims_n;
+static void tex_dims_note(GLuint id, int w, int h) {
+    if (g_tex_dims_n < (int)(sizeof(g_tex_dims)/sizeof(g_tex_dims[0]))) {
+        g_tex_dims[g_tex_dims_n].id = id; g_tex_dims[g_tex_dims_n].w = w; g_tex_dims[g_tex_dims_n].h = h;
+        g_tex_dims_n++;
+    }
+}
+static int tex_dims_get(GLuint id, int *w, int *h) {
+    int i;
+    for (i = g_tex_dims_n - 1; i >= 0; i--) if (g_tex_dims[i].id == id) { *w = g_tex_dims[i].w; *h = g_tex_dims[i].h; return 1; }
+    return 0;
+}
+
 static GLuint g_tex_white = 0;
 static int g_max_tex = 0; /* the GPU's GL_MAX_TEXTURE_SIZE (queried once) */
 static int g_max_aniso = 0; /* GL_EXT_texture_filter_anisotropic, 0 without */
@@ -640,6 +655,7 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
     if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D);
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
+    tex_dims_note(tex, w, h);
     if (g_tex_count <= 5) MF_GL_LOGI("tex made: id=%u %dx%d repeat=%d", (unsigned)tex, w, h, repeat);
     free(shrunk);
     gl_check("tex upload");
@@ -721,6 +737,7 @@ static unsigned gles_tex_cube(const uint8_t *data, size_t size) {
         off += chain;
     }
     g_tex_count++;
+    tex_dims_note(tex, w, h);
     MF_GL_LOGI("tex made: cube id=%u %dx%d", (unsigned)tex, w, h);
     return tex;
 }
@@ -741,13 +758,11 @@ static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, 
     return 1;
 }
 static void gles_tex_repeat(unsigned tex, int repeat) {
-    GLint w = 0, h = 0;
+    int w = 0, h = 0;
     if(!tex) return;
     glBindTexture(GL_TEXTURE_2D,(GLuint)tex);
     /* GLES2: an NPOT texture with REPEAT is INCOMPLETE - every later use on it fails (0x502) */
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
-    if (((w & (w-1)) != 0) || ((h & (h-1)) != 0)) repeat = 0;
+    if (tex_dims_get((GLuint)tex, &w, &h) && (((w & (w-1)) != 0) || ((h & (h-1)) != 0))) repeat = 0;
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
 }
