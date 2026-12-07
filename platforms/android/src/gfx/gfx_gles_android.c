@@ -639,6 +639,7 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
     if (g_tex_count <= 5) MF_GL_LOGI("tex made: id=%u %dx%d repeat=%d", (unsigned)tex, w, h, repeat);
     free(shrunk);
+    gl_check("tex upload");
     t.tex=tex; t.w=w; t.h=h; return t;
 }
 static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, int repeat, int mip_mode, int skip, int plain, uint32_t key) {
@@ -1107,11 +1108,15 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uModel >= 0) { float id[16]; mat_identity(id); glUniformMatrix4fv(p->uModel, 1, GL_FALSE, id); }
     gl_check("u:matrix");
     if (p->uAmb >= 0) glUniform4fv(p->uAmb, 1, g_mat.amb);
+    gl_check("u:m1");
     if (p->uDif >= 0) glUniform3fv(p->uDif, 1, g_mat.dif);
+    gl_check("u:m2");
     if (p->uSpc >= 0) glUniform4fv(p->uSpc, 1, g_mat.spc);
+    gl_check("u:m3");
     if (p->uKk >= 0) glUniform1f(p->uKk, g_mat.kk);
     if (p->uKz >= 0) glUniform1f(p->uKz, g_mat.kz);
     if (p->uTint >= 0) glUniform4fv(p->uTint, 1, g_mat.tint);
+    gl_check("u:m4");
     gl_check("u:mat");
     if (p->uSun >= 0) {
         float s[3] = { g_frame_par.sun[0], g_frame_par.sun[1], g_frame_par.sun[2] };
