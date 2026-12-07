@@ -83,8 +83,12 @@ static void log_gl(const char *where) {
 static void gl_check(const char *where) {
     static int total;
     GLenum e = glGetError();
-    if (e == GL_NO_ERROR) return;
-    if (total++ < 300) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
+    int n = 0;
+    while (e != GL_NO_ERROR) {
+        n++;
+        if (total++ < 300) MF_GL_LOGE("%s: glGetError=0x%x", where, (unsigned)e);
+        e = glGetError();
+    }
 }
 
 static GLuint compile_shader(GLenum type, const char *src) {
@@ -1110,7 +1114,9 @@ static void prog_set_uniforms(GfxProg *p) {
     gl_check("u:use");
     mat_mul(mvp, g_proj, g_mv);
     glUniformMatrix4fv(p->uMVP, 1, GL_FALSE, mvp);
+    gl_check("u:mx1");
     glUniformMatrix4fv(p->uMV, 1, GL_FALSE, g_mv);
+    gl_check("u:mx2");
     if (p->uModel >= 0) { float id[16]; mat_identity(id); glUniformMatrix4fv(p->uModel, 1, GL_FALSE, id); }
     gl_check("u:matrix");
     if (p->uAmb >= 0) glUniform4fv(p->uAmb, 1, g_mat.amb);
