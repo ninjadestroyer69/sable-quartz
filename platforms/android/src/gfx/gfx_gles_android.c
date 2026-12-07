@@ -443,7 +443,7 @@ static void gles_target_free(GlTarget *t) {
 }
 /* The engine's y is top-down (its 2D path passes bottom=H, top=0): GL's is bottom-up. */
 static void gles_viewport(int x, int y, int w, int h) { if(g_inited) glViewport(x, g_h - y - h, w, h); }
-static void gles_scissor(int on, int x, int y, int w, int h) { if(!g_inited) return; if(on){ glEnable(GL_SCISSOR_TEST); glScissor(x, g_h - y - h, w, h);} else glDisable(GL_SCISSOR_TEST); }
+static void gles_scissor(int on, int x, int y, int w, int h) { if(!g_inited) return; if(on){ glEnable(GL_SCISSOR_TEST); glScissor(x, y, w, h);} else glDisable(GL_SCISSOR_TEST); }
 static void gles_clear(unsigned what, const float rgba[4]) {
     GLbitfield m=0; if(!g_inited) return;
     if (what & 1) { glClearColor(rgba?rgba[0]:0,rgba?rgba[1]:0,rgba?rgba[2]:0,rgba?rgba[3]:1); m|=GL_COLOR_BUFFER_BIT; }
