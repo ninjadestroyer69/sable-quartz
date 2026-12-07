@@ -323,7 +323,14 @@ public class MFactorActivity extends SDLActivity {
                 toast(editMode ? "Drag the controls; tap EDIT again to save" : "Layout saved");
             });
 
+            TextView back = chip("BACK");
+            back.setOnClickListener(v -> {
+                nativeKey(SC_ESCAPE, true);
+                v.postDelayed(() -> nativeKey(SC_ESCAPE, false), 150);
+            });
+
             col.addView(menu, chipLp());
+            col.addView(back, chipLp());
             col.addView(shot, chipLp());
             col.addView(ed, chipLp());
 
