@@ -1356,7 +1356,10 @@ static const void *gles_buf_peek(int kind, unsigned buf){ GBuf *b=gbuf_slot(buf)
 static const void *gles_buf_storage(unsigned buf){ GBuf *b=gbuf_slot(buf); if(!b) return NULL; if(b->block) return b->block; return b->cpu; }
 static void *gles_block_new(size_t bytes){ void *p=calloc(1,bytes?bytes:1); return p; }
 static void gles_block_free(void *block){
+    /* no buffer may keep a pointer to freed memory: the driver reads it at the next draw (SIGSEGV) */
+    unsigned i;
     if (g_buf_zero.block == block) g_buf_zero.block = NULL;
+    for (i = 0; i < g_nbuf; i++) if (g_bufs[i].block == block) g_bufs[i].block = NULL;
     free(block);
 }
 static void gles_buf_block(int kind, unsigned buf, const void *block){
