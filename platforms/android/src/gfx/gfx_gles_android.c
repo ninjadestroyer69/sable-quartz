@@ -740,7 +740,17 @@ static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, 
       if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D); }
     return 1;
 }
-static void gles_tex_repeat(unsigned tex, int repeat) { if(!tex) return; glBindTexture(GL_TEXTURE_2D,(GLuint)tex); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE); }
+static void gles_tex_repeat(unsigned tex, int repeat) {
+    GLint w = 0, h = 0;
+    if(!tex) return;
+    glBindTexture(GL_TEXTURE_2D,(GLuint)tex);
+    /* GLES2: an NPOT texture with REPEAT is INCOMPLETE - every later use on it fails (0x502) */
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    if (((w & (w-1)) != 0) || ((h & (h-1)) != 0)) repeat = 0;
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
+}
 static void gles_tex_free(unsigned tex) { GLuint t=(GLuint)tex; if(t) glDeleteTextures(1,&t); }
 static uint32_t gles_tex_texel(unsigned tex, int w, int x, int y) { (void)tex;(void)w;(void)x;(void)y; return 0; }
 /* old buffer/basic stubs removed: real implementations above */
