@@ -220,8 +220,10 @@ void plat_pad_read(PlatPad *out) {
        for controller files that bind steering to buttons) */
     if (g_touch_steer_set && g_touch_steer != 0.0f) {
         out->lx = (unsigned char)(128 + (int)(g_touch_steer * 127.0f));
-        if (g_touch_steer < -0.3f) out->buttons |= PLAT_BTN_LEFT;
-        if (g_touch_steer > 0.3f) out->buttons |= PLAT_BTN_RIGHT;
+        /* Controller files bind steering to different pad buttons: the d-pad
+           and the stick clicks (R3/L3) are all offered at once. */
+        if (g_touch_steer < -0.3f) { out->buttons |= PLAT_BTN_LEFT; out->buttons |= PLAT_BTN_R3; }
+        if (g_touch_steer > 0.3f) { out->buttons |= PLAT_BTN_RIGHT; out->buttons |= PLAT_BTN_L3; }
     }
     if (g_keys[SDL_SCANCODE_W]) out->ly = 0;
     if (g_keys[SDL_SCANCODE_S]) out->ly = 255;
