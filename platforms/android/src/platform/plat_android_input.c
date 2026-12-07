@@ -221,6 +221,10 @@ void plat_pad_read(PlatPad *out) {
     if (g_keys[SDL_SCANCODE_LSHIFT]) out->buttons |= PLAT_BTN_RTRIGGER;
     if (g_keys[SDL_SCANCODE_A]) out->lx = 0;
     if (g_keys[SDL_SCANCODE_D]) out->lx = 255;
+    /* Up / Down also drive the LY axis: controller files commonly bind
+       Accelerate / Brake to it (e.g. "(1,4)" / "(1,3)" = +ly / -ly) */
+    if (g_keys[SDL_SCANCODE_UP]) out->ly = 0;
+    if (g_keys[SDL_SCANCODE_DOWN]) out->ly = 255;
     /* TASK035: the look pad drives the right stick (look left/right, rear look, free look) */
     if (g_touch_look_set && (g_touch_look_x != 0.0f || g_touch_look_y != 0.0f)) {
         out->rx = (unsigned char)(128 + (int)(g_touch_look_x * 127.0f));
