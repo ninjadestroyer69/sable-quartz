@@ -48,12 +48,18 @@ static uint64_t g_boot_ns;
 static FILE *g_logf;
 static unsigned g_log_attempts;
 static unsigned g_log_lines;
+static int g_log_rotated;
 
 static void mf_log_file(const char *line) {
     if (!g_logf) {
         /* Before the first successful open, retry every 100 calls (All files access may be granted late). */
         if (g_log_attempts++ % 100 != 0) return;
-        g_logf = fopen(MF_LOG_FILE, g_log_lines ? "a" : "w");
+        if (!g_log_rotated) {
+            /* keep the previous run's log: a crash report must survive the next launch */
+            g_log_rotated = 1;
+            rename(MF_LOG_FILE, MF_LOG_FILE "-prev.txt");
+        }
+        g_logf = fopen(MF_LOG_FILE, "w");
         if (!g_logf) return;
     }
     g_log_lines++;
