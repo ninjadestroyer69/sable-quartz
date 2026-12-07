@@ -111,6 +111,16 @@ SDL_Window *android_window(void) { return g_win; }
 JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeKey(JNIEnv *env, jclass cls, jint sc, jboolean down) {
     (void)env; (void)cls;
     if (sc >= 0 && sc < (jint)sizeof(g_keys)) g_keys[sc] = down ? 1 : 0;
+    /* a real SDL event too: the race's pause menu is event-driven, the polled state alone was not enough */
+    if (sc >= 0) {
+        SDL_Event e;
+        memset(&e, 0, sizeof(e));
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.scancode = (SDL_Scancode)sc;
+        e.key.key = SDL_GetKeyFromScancode((SDL_Scancode)sc, SDL_KMOD_NONE, false);
+        e.key.down = down ? true : false;
+        SDL_PushEvent(&e);
+    }
 }
 JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeSteer(JNIEnv *env, jclass cls, jfloat v) {
     (void)env; (void)cls;

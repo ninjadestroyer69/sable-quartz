@@ -70,6 +70,15 @@ public class MFactorActivity extends SDLActivity {
     private static final int C_DARK = 0xFF0E0E12;
 
     private static native void nativeKey(int scancode, boolean down);
+
+    /** Touch trace to Download/MFactor-touch.txt (readable without a PC). */
+    private static void touchLog(String what) {
+        try {
+            FileOutputStream fos = new FileOutputStream(new File("/storage/emulated/0/Download/MFactor-touch.txt"), true);
+            fos.write((what + "\n").getBytes());
+            fos.close();
+        } catch (Exception ignored) {}
+    }
     private static native void nativeSteer(float v);
     private static native void nativeLook(float x, float y);
 
@@ -558,6 +567,7 @@ public class MFactorActivity extends SDLActivity {
                 if (r <= 0) return false;
                 knob = Math.max(-1f, Math.min(1f, (e.getX() - cx) / r));
                 active = true;
+                touchLog("steer " + knob);
                 nativeSteer(knob);
                 invalidate();
                 return true;
