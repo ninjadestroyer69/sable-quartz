@@ -17599,11 +17599,20 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 int cc = (part->corner - 1) & 3, k2;
                 int carry = wheels && part->corner <= 4;
                 if (self_ok && (!carry || !wheels->carry_hide[cc])) {
-                    memcpy(part_mv, car_mv, sizeof(part_mv));
-                    wheel_transform(part_mv, wheels, part->corner);
-                    g_cur_mv = part_mv;
-                    part_out_r(part, tex, alpha, &dc, bright, pass);
-                    g_cur_mv = car_mv;
+                    /* Only the wheel's own meshes (near its centre) take the wheel's move: a wing the model
+                       groups under the WHEEL instance stays fixed on the car. 0.7 m. */
+                    const float *wc = g_m->wheel_centre[cc];
+                    float dx = part->mesh_c[0] - wc[0], dy = part->mesh_c[1] - wc[1], dz = part->mesh_c[2] - wc[2];
+                    if (dx * dx + dy * dy + dz * dz > 0.49f) {
+                        g_cur_mv = car_mv;
+                        part_out_r(part, tex, alpha, &dc, bright, pass);
+                    } else {
+                        memcpy(part_mv, car_mv, sizeof(part_mv));
+                        wheel_transform(part_mv, wheels, part->corner);
+                        g_cur_mv = part_mv;
+                        part_out_r(part, tex, alpha, &dc, bright, pass);
+                        g_cur_mv = car_mv;
+                    }
                 }
                 for (k2 = 0; carry && k2 < wheels->carry_n[cc] && k2 < 2; k2++) {
                     if (!carry_ok[k2]) continue;
