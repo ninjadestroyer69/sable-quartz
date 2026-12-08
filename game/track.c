@@ -11393,6 +11393,7 @@ void track_set_view_range(float far_plane, float lod_mult) {
     /* Keep far plane and per-object LOD ranges together: scaling only far would
        reveal an empty horizon while scenery still popped in too early.
        RF_RENDER_DISTANCE_SCALE=1 restores original per-camera values; clamp GPU cost. */
+    float in_far = far_plane, in_lod = lod_mult;
     float range_scale = render_distance_scale();
     if (range_scale > 1.0f) {
         /* Equalize every camera mode.  A per-camera ClipPlanes/Lod short limit
@@ -11411,6 +11412,18 @@ void track_set_view_range(float far_plane, float lod_mult) {
     }
     g_lens_far = far_plane > 0 ? far_plane : 0;
     g_lod_mul = lod_mult > 0.01f ? 1.0f / (lod_mult * lod_mult) : 1.0f;
+    {
+        static unsigned range_logged;
+        if (range_logged < 16) {
+            char line[320];
+            range_logged++;
+            snprintf(line, sizeof(line),
+                     "render range: in_far=%.1f in_lod=%.3f scale=%.3f far=%.1f lod=%.3f detail=%.3f lod_mul=%.5f mode=%s",
+                     in_far, in_lod, range_scale, g_lens_far, lod_mult, g_detail_f, g_lod_mul,
+                     range_scale > 1.0f ? "scaled-common" : "original");
+            plat_log_echo(line);
+        }
+    }
 }
 
 void track_set_mirror_lens(float fov_x, float fov_y, float near_plane, float far_plane) {
