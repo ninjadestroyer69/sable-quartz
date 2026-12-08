@@ -1581,6 +1581,35 @@ static void draw_error_dump(const char *where, GLenum err, int count) {
             MF_GL_LOGE("  declared sampler uMap%d (loc %d)%s", ui, (int)g_prog_cur->uMap[ui], ui == g_prog_cur->cube_unit ? " CUBE" : "");
 }
 
+/* Redraw a rejected material draw with the simple textured program, so the
+   surface shows instead of disappearing. */
+static void fallback_draw(int first, int count, int is_index_vbo, const uint16_t *idx) {
+    GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+    const uint8_t *base = NULL;
+    int st = g_prog_layout.stride;
+    if (!g_prog3d) return;
+    g_basic_tex = g_maps_n > 0 ? g_maps_tex[0] : 0;
+    g_basic_tex_on = g_basic_tex ? 1 : 0;
+    g_basic_color[0] = g_basic_color[1] = g_basic_color[2] = g_basic_color[3] = 1.0f;
+    apply_basic_uniforms();
+    if (vb && vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
+    else { glBindBuffer(GL_ARRAY_BUFFER, 0); if (vb) base = (const uint8_t*)(vb->block ? vb->block : vb->cpu); }
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[0]);
+    glEnableVertexAttribArray(0);
+    if (g_prog_layout.present & 2u) { glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[1]); glEnableVertexAttribArray(1); }
+    if (g_prog_layout.present & 8u) { glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[3]); glEnableVertexAttribArray(2); }
+    if (g_prog_layout.present & 4u) { glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, base + g_prog_layout.off[2]); glEnableVertexAttribArray(3); }
+    glDisableVertexAttribArray(4); glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
+    glDisableVertexAttribArray(7); glDisableVertexAttribArray(8);
+    if (is_index_vbo) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gbuf_slot_k(g_bind_ibo, GFX_INDICES)->gl);
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
+    } else {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
+    }
+}
+
 static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
@@ -1620,6 +1649,8 @@ static void gles_draw_indexed(int first, int count) {
         { GLenum err = glGetError();
           if (err != GL_NO_ERROR) {
               draw_error_dump("vbo", err, count);
+              fallback_draw(first, count, 1, NULL);
+              MF_GL_LOGE("fallback draw done: err after 0x%x", (unsigned)glGetError());
               /* bisect: retry with no texture and only the position attribute */
               {
                   static int retries;
@@ -1650,7 +1681,7 @@ static void gles_draw_indexed(int first, int count) {
         const uint16_t *idx = (const uint16_t*)ib->block;
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
-        { GLenum err = glGetError(); if (err != GL_NO_ERROR) draw_error_dump("client", err, count); }
+        { GLenum err = glGetError(); if (err != GL_NO_ERROR) { draw_error_dump("client", err, count); fallback_draw(first, count, 0, idx); } }
     } else {
         /* no index buffer */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
