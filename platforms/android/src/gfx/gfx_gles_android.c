@@ -279,6 +279,9 @@ static int gles_init(void) {
         MF_GL_LOGE("failed to build 3D basic shader program (continuing)");
     }
     ensure_white_tex();
+    { GLint hr[2] = {0, 0}, hp = 0;
+      glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, hr, &hp);
+      MF_GL_LOGI("fragment highp float: range=2^%d, %d mantissa bits (0 bits = unsupported, shaders stay mediump)", (int)hr[1], (int)hp); }
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     g_inited = 1;
@@ -979,7 +982,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "#version 100\nattribute vec3 aPos;\nuniform mat4 uMVP; uniform mat4 uMV;\nvarying vec3 vDir;\n"
             "void main() { vDir = mat3(uMV) * aPos; gl_Position = uMVP * vec4(aPos, 1.0); }\n");
         snprintf(sfs, sizeof(sfs),
-            "#version 100\nprecision mediump float;\nvarying vec3 vDir;\n"
+            "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec3 vDir;\n"
             "uniform vec3 vSun; uniform vec4 vFogColor;\n"
             "void main() {\n"
             " vec3 dw = normalize(vDir);\n"
@@ -1067,7 +1070,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
 
     /* ---------------- pixel shader ---------------- */
     fsw.p = fs; fsw.n = 0; fsw.cap = sizeof(fs);
-    sb_add(&fsw, "#version 100\nprecision mediump float;\n");
+    sb_add(&fsw, "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n");
     sb_cg_defs(&fsw);
     sb_add(&fsw, "varying vec4 oCol;\nvarying vec4 oN;\n");
     if (nd.e) sb_add(&fsw, "varying vec3 oE;\n");
@@ -1463,7 +1466,7 @@ static int make_prog3d(void){
         "varying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
         "void main(){ vec4 p=u_mv*vec4(a_pos,1.0); v_pos=p.xyz; v_nrm=mat3(u_mv[0].xyz,u_mv[1].xyz,u_mv[2].xyz)*a_nrm; v_uv=a_uv; v_col=a_col; gl_Position=u_mvp*vec4(a_pos,1.0); }\n";
     const char *fs =
-        "precision mediump float;\nvarying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
+        "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v_uv; varying vec4 v_col; varying vec3 v_nrm; varying vec3 v_pos;\n"
         "uniform sampler2D u_tex; uniform float u_use_tex; uniform vec4 u_color; uniform vec3 u_lightdir; uniform vec3 u_lightcol; uniform vec3 u_ambient; uniform float u_lighting; uniform int u_alpha_test_func; uniform float u_alpha_test_ref;\n"
         "void main(){ vec4 base = u_color * v_col; vec4 texc = mix(vec4(1.0), texture2D(u_tex,v_uv), u_use_tex); vec3 n = length(v_nrm) > 0.000001 ? normalize(v_nrm) : vec3(0.0,0.0,1.0); float ndl = 0.0; if(dot(u_lightdir,u_lightdir) > 0.000001) ndl = max(dot(n, normalize(-u_lightdir)), 0.0); vec3 lit = u_ambient + u_lightcol*ndl; vec3 rgb = base.rgb*texc.rgb*mix(vec3(1.0),lit,u_lighting); if(u_alpha_test_func >= 0){ float a = base.a * texc.a; if(u_alpha_test_func == 1) { /* GFX_LESS: pass if alpha < ref */ if(a >= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 2) { /* GFX_EQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) > 0.001) discard; } else if(u_alpha_test_func == 3) { /* GFX_LEQUAL: discard if alpha > ref */ if(a > u_alpha_test_ref) discard; } else if(u_alpha_test_func == 4) { /* GFX_GREATER: discard if alpha <= ref */ if(a <= u_alpha_test_ref) discard; } else if(u_alpha_test_func == 5) { /* GFX_NOTEQUAL: discard if alpha != ref */ if(abs(a - u_alpha_test_ref) <= 0.001) discard; } else if(u_alpha_test_func == 6) { /* GFX_GEQUAL: pass if alpha >= ref */ if(a < u_alpha_test_ref) discard; } } gl_FragColor=vec4(rgb, base.a*texc.a); }\n";
     GLuint v=compile_shader(GL_VERTEX_SHADER,vs), f=compile_shader(GL_FRAGMENT_SHADER,fs); GLint ok=0;
