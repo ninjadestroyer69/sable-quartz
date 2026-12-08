@@ -1446,7 +1446,7 @@ static void apply_basic_uniforms(void){
 static void bind_basic_arrays_for_draw(int vertex_count){
     /* Returns; caller ensures shader active. */
     const uint8_t *base = NULL;
-    GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+    GBuf *vbc = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
     if (g_client_mode) {
         /* client arrays: xyz tightly packed float3, uv tightly packed float2 */
         glBindBuffer(GL_ARRAY_BUFFER,0);
