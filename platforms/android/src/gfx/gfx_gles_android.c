@@ -720,23 +720,34 @@ static unsigned gles_tex_cube(const uint8_t *data, size_t size) {
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    for (f = 0; f < 6; f++) {
-        uint8_t *tmp = (uint8_t*)malloc(128 + chain);
-        Image img;
-        if (!tmp) break;
-        memcpy(tmp, hdr, 128);
-        if (off + chain <= size) memcpy(tmp + 128, data + off, chain);
-        else memset(tmp + 128, 0, chain);
-        memset(&img, 0, sizeof(img));
-        if (image_dds_decode(tmp, 128 + chain, 0, &img)) {
-            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA, img.width, img.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.rgba);
-            image_free(&img);
-            g_tex_count++;
+    {
+        int faces = 0;
+        for (f = 0; f < 6; f++) {
+            uint8_t *tmp = (uint8_t*)malloc(128 + chain);
+            Image img;
+            if (!tmp) break;
+            memcpy(tmp, hdr, 128);
+            if (off + chain <= size) memcpy(tmp + 128, data + off, chain);
+            else memset(tmp + 128, 0, chain);
+            memset(&img, 0, sizeof(img));
+            if (image_dds_decode(tmp, 128 + chain, 0, &img)) {
+                glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA, img.width, img.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.rgba);
+                image_free(&img);
+                g_tex_count++;
+                faces++;
+            } else {
+                MF_GL_LOGE("cube face %d failed to decode", f);
+            }
+            free(tmp);
+            off += chain;
         }
-        free(tmp);
-        off += chain;
+        if (faces != 6) {
+            /* an incomplete cube makes every draw that samples it fail (0x502) */
+            MF_GL_LOGE("cube %dx%d has %d of 6 faces: dropped", w, h, faces);
+            glDeleteTextures(1, &tex);
+            return 0;
+        }
     }
-    g_tex_count++;
     tex_dims_note(tex, w, h);
     MF_GL_LOGI("tex made: cube id=%u %dx%d", (unsigned)tex, w, h);
     return tex;
@@ -1546,7 +1557,21 @@ static void gles_draw_indexed(int first, int count) {
         /* no index buffer */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     }
-    if (g_prog_draws < 20) log_gl("prog draw");
+    if (g_prog_draws < 20) {
+        GLenum err = glGetError();
+        if (err != GL_NO_ERROR) {
+            static int dumped;
+            if (!dumped) {
+                int mi;
+                dumped = 1;
+                MF_GL_LOGE("first failing draw: prog=%u cube_unit=%d count=%d stride=%d present=0x%x",
+                           g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, g_prog_cur ? g_prog_cur->cube_unit : -1,
+                           count, g_prog_layout.stride, g_prog_layout.present);
+                for (mi = 0; mi < g_maps_n; mi++)
+                    MF_GL_LOGE("  map %d: unit=%d tex=%u", mi, g_maps_unit[mi], g_maps_tex[mi]);
+            }
+        }
+    }
     if ((g_drawi_count % 5000) == 0) MF_GL_LOGI("draw mark: %u draws, target fbo=%d", g_drawi_count, 0);
     if ((g_drawi_count % 250000) == 0) {
         GLint vp[4] = {0,0,0,0}; GLboolean dt = 0, bl = 0;
