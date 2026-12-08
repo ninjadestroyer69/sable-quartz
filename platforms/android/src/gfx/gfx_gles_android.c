@@ -410,6 +410,7 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -644,9 +645,9 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
     if (shrunk) rgba = shrunk;
     ensure_white_tex();
     glGenTextures(1,&tex); glBindTexture(GL_TEXTURE_2D,tex);
-    /* mipmaps for power-of-two sides (GLES2: NPOT textures cannot have them) */
-    { int pot = ((w & (w-1)) == 0) && ((h & (h-1)) == 0);
-      glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER, pot ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR); }
+    /* LINEAR only: any missing mip level makes the texture incomplete and every
+       draw using it fails (0x502) */
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     { int pot = ((w & (w-1)) == 0) && ((h & (h-1)) == 0);
       int rep = repeat && pot; /* GLES2: NPOT textures only support CLAMP_TO_EDGE */
@@ -655,7 +656,6 @@ static GlTex gles_tex_rgba_mips(const uint8_t *rgba, int w, int h, int repeat, i
       if (g_max_aniso > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE, (GLfloat)g_max_aniso); }
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
-    if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D);
     g_tex_count++; g_tex_bytes += (unsigned long long)w*(unsigned long long)h*4ull;
     tex_dims_note(tex, w, h);
     if (g_tex_count <= 5) MF_GL_LOGI("tex made: id=%u %dx%d repeat=%d", (unsigned)tex, w, h, repeat);
@@ -767,7 +767,6 @@ static int gles_tex_write_rect(unsigned tex, int w, int h, const uint8_t *rgba, 
       for(int yy=0; yy<rh; yy++) memcpy(tmp + (size_t)yy*rw*4, rgba + ((size_t)(y0+yy)*w + x0)*4, (size_t)rw*4);
       glTexSubImage2D(GL_TEXTURE_2D,0,x0,y0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,tmp); free(tmp);
       /* a partial write leaves the mip levels stale: the text would sample empty at any minified scale */
-      if (((w & (w-1)) == 0) && ((h & (h-1)) == 0)) glGenerateMipmap(GL_TEXTURE_2D);
       gl_check("write_rect"); }
     return 1;
 }
@@ -776,7 +775,8 @@ static void gles_tex_repeat(unsigned tex, int repeat) {
     if(!tex) return;
     glBindTexture(GL_TEXTURE_2D,(GLuint)tex);
     /* GLES2: an NPOT texture with REPEAT is INCOMPLETE - every later use on it fails (0x502) */
-    if (tex_dims_get((GLuint)tex, &w, &h) && (((w & (w-1)) != 0) || ((h & (h-1)) != 0))) repeat = 0;
+    /* incomplete-texture rule: only known power-of-two textures may repeat */
+    if (!tex_dims_get((GLuint)tex, &w, &h) || ((w & (w-1)) != 0) || ((h & (h-1)) != 0)) repeat = 0;
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,repeat?GL_REPEAT:GL_CLAMP_TO_EDGE);
 }
