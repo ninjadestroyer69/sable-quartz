@@ -437,6 +437,9 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     if (with_depth) {
         /* 24-bit depth where the GPU has it: 16 bits fought at distance */
         int d24 = strstr((const char*)(glGetString(GL_EXTENSIONS) ? glGetString(GL_EXTENSIONS) : (const unsigned char*)""), "GL_OES_depth24") != NULL;
+#ifndef GL_DEPTH_COMPONENT24_OES
+#define GL_DEPTH_COMPONENT24_OES 0x81A6
+#endif
         glGenRenderbuffers(1, &depth);
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
         glRenderbufferStorage(GL_RENDERBUFFER, d24 ? GL_DEPTH_COMPONENT24_OES : GL_DEPTH_COMPONENT16, w, h);
