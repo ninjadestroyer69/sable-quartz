@@ -69,6 +69,7 @@ static int g_prog_active = 0;
 static int g_stub_active = 0;
 static unsigned g_stub_made = 0, g_stub_draws = 0;
 static unsigned g_prog_draws = 0;
+static GLboolean g_depth_write_state = GL_TRUE; /* GL_TRUE = write depth, GL_FALSE = no write */
 
 /* TASK035: compact diagnostics counters (no per-frame log spam). */
 static unsigned g_tex_count = 0, g_buf_count = 0, g_shader_errors = 0, g_target_made = 0, g_target_failed = 0;
@@ -561,13 +562,18 @@ static void gles_state(const GfxState *s) {
     if(!s) return;
     if(s->blend){ glEnable(GL_BLEND); glBlendFunc(gl_blend_factor(s->src), gl_blend_factor(s->dst)); } else glDisable(GL_BLEND);
     if(s->depth_test){ glEnable(GL_DEPTH_TEST); glDepthFunc(gl_depth_func(s->depth_func)); } else glDisable(GL_DEPTH_TEST);
-    glDepthMask(s->depth_write?GL_TRUE:GL_FALSE);
+    g_depth_write_state = s->depth_write ? GL_TRUE : GL_FALSE;
+    glDepthMask(g_depth_write_state);
     glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */
 }
 static void gles_blend(int on) { if(!g_inited) return; if(on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
 static void gles_blend_func(int src, int dst) { if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
 static void gles_depth_test(int on) { if(!g_inited) return; if(on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
-static void gles_depth_write(int on) { if(g_inited) glDepthMask(on?GL_TRUE:GL_FALSE); }
+static void gles_depth_write(int on) {
+    if(!g_inited) return;
+    g_depth_write_state = on ? GL_TRUE : GL_FALSE;
+    glDepthMask(g_depth_write_state);
+}
 static void gles_depth_func(int func) { if(g_inited) glDepthFunc(gl_depth_func(func)); }
 static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */ }
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
@@ -1178,6 +1184,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW2 = glGetUniformLocation(prog, "fW2");
     p->n_maps = 0;
     p->cube_unit = (k->f.cube && unit[RS_CUBE] >= 0) ? unit[RS_CUBE] : -1;
+    if (k->f.light == 0 && k->f.combo[0] == 'k') p->is_sky = 1;
+    if (k->f.sky == 8) p->is_sky = 1;
     MF_GL_LOGI("prog made (%s): feat light=%d dx8=%d bump=%d cube=%d skin=%d maps=%d",
                what ? what : "", k->f.light, k->f.dx8, k->f.bump, k->f.cube, k->skin, p->n_maps);
     return p;
@@ -1286,7 +1294,7 @@ static void prog_set_uniforms(GfxProg *p) {
         if (p->uMap[i] >= 0) {
             glActiveTexture(GL_TEXTURE0 + i);
             if (i == p->cube_unit) { glBindTexture(GL_TEXTURE_CUBE_MAP, g_tex_cube_black); }
-            else glBindTexture(GL_TEXTURE_2D, i == RS_SPEC ? g_tex_black : (i == RS_BUMP ? g_tex_flat : g_tex_white));
+            else glBindTexture(GL_TEXTURE_2D, g_tex_white);
             glUniform1i(p->uMap[i], i);
         }
     for (i = 0; i < g_maps_n; i++) {
@@ -1670,18 +1678,25 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
     if (!g_prog3d || !vb || count <= 0) return;
     g_basic_tex = t; g_basic_tex_on = t ? 1 : 0;
     g_basic_color[0] = g_basic_color[1] = g_basic_color[2] = g_basic_color[3] = 1.0f;
-    g_at_func = 4; g_at_ref = 0.5f; /* GFX_GREATER */
+    if (g_mat.ref > 0.001f) { g_at_func = 4; g_at_ref = g_mat.ref; } /* GFX_GREATER only when requested */
+    else { g_at_func = 7; g_at_ref = 0.0f; } /* GFX_ALWAYS: do not discard opaque ground/walls */
+    g_basic_lighting = (g_prog_layout.present & 2u) ? 1 : 0;
     apply_basic_uniforms();
     if (vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
     else { glBindBuffer(GL_ARRAY_BUFFER, 0); base = (const uint8_t*)(vb->block ? vb->block : vb->cpu); }
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[0]);
     glEnableVertexAttribArray(0);
-    if (g_prog_layout.present & 2u) { glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[1]); glEnableVertexAttribArray(1); }
-    else glDisableVertexAttribArray(1);
-    if (g_prog_layout.present & 8u) { glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[3]); glEnableVertexAttribArray(2); }
-    else glDisableVertexAttribArray(2);
-    if (g_prog_layout.present & 4u) { glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, base + g_prog_layout.off[2]); glEnableVertexAttribArray(3); }
-    else { glDisableVertexAttribArray(3); glVertexAttrib4f(3, 1.0f, 1.0f, 1.0f, 1.0f); }
+    if (g_prog_layout.present & 2u) {
+        if (g_prog_layout.packed) glVertexAttribPointer(1, 3, GL_BYTE, GL_TRUE, st, base + g_prog_layout.off[1]);
+        else glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[1]);
+        glEnableVertexAttribArray(1);
+    } else { glDisableVertexAttribArray(1); glVertexAttrib3f(1, 0.0f, 1.0f, 0.0f); }
+    if (g_prog_layout.present & 8u) {
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[3]);
+        glEnableVertexAttribArray(2);
+    } else { glDisableVertexAttribArray(2); glVertexAttrib2f(2, 0.0f, 0.0f); }
+    glDisableVertexAttribArray(3);
+    glVertexAttrib4f(3, 1.0f, 1.0f, 1.0f, 1.0f);
     glDisableVertexAttribArray(4); glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
     glDisableVertexAttribArray(7); glDisableVertexAttribArray(8);
     if (idx) {
@@ -1695,7 +1710,7 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
         g_stub_draws++;
         MF_GL_LOGI("mod-shader draw via basic path: tex=%u count=%d stride=%d present=0x%x err=0x%x", t, count, st, (unsigned)g_prog_layout.present, (unsigned)glGetError());
     }
-    g_at_func = sf; g_at_ref = sr;
+    g_at_func = sf; g_at_ref = sr; g_basic_lighting = 0;
 }
 static void stub_indexed(int first, int count) {
     GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
@@ -1731,7 +1746,7 @@ static void gles_draw_indexed(int first, int count) {
         gl_check("after_uniforms");
         bind_prog_arrays();
         gl_check("after_arrays");
-        if (sky) glDepthMask(GL_TRUE);
+        if (sky) glDepthMask(g_depth_write_state);
         if (g_prog_draws < 20) {
             float mvp[16];
             g_prog_draws++;
