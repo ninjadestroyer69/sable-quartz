@@ -1390,9 +1390,8 @@ static int gles_buf_data(unsigned id, int kind, size_t bytes, const void *data, 
     b->kind = kind;
     b->block = NULL;
     if(bytes==0) bytes=4;
-    /* the engine reuses buffer ids: keep the largest size ever put there, or a
-       later small upload would make valid draws look like overruns */
-    if ((GLsizeiptr)bytes > b->bytes) b->bytes = (GLsizeiptr)bytes;
+    /* actual GL store size: glBufferData reallocates to this upload's size */
+    b->bytes = (GLsizeiptr)bytes;
     if(!b->gl) glGenBuffers(1,&b->gl);
     glBindBuffer(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, b->gl);
     glBufferData(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, (GLsizeiptr)bytes, data, dynamic?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
@@ -1657,10 +1656,15 @@ static void gles_draw_indexed(int first, int count) {
     }
     GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
     if (ib && ib->gl && ib->bytes > 0) {
-        /* never read past the index buffer: GLES2 rejects such a draw (0x502) */
+        /* never read past the index buffer: GLES2 rejects such a draw (0x502).  Clamp; log what we trimmed. */
         long avail = (long)(ib->bytes / 2);
-        if (first >= avail) return;
-        if (first + count > avail) { count = (int)(avail - first); }
+        if (first < 0) first = 0;
+        if ((long)first >= avail) return;
+        if ((long)first + (long)count > avail) {
+            static int logged;
+            if (logged < 20) { logged++; MF_GL_LOGE("index overrun trimmed: first=%d count->%d avail=%ld ibo=%u (was %d)", first, (int)(avail - first), avail, g_bind_ibo, count); }
+            count = (int)(avail - first);
+        }
     }
     { GBuf *vbb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
       snprintf(g_last_op, sizeof(g_last_op), "draw prog=%u count=%d stride=%d ibo=%s idx=%p vb=%s vptr=%p off0=%u",
