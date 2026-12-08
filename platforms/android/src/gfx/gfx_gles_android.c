@@ -1674,6 +1674,7 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
     const uint8_t *base = NULL;
     int st = g_prog_layout.stride, sf = g_at_func;
     float sr = g_at_ref;
+    int sl = g_basic_lighting;
     float save_amb[4], save_dif[4];
     unsigned t = stub_pick_tex();
     if (!g_prog3d || !vb || count <= 0) return;
