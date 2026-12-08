@@ -65,6 +65,9 @@ static GLint g_u_mvp = -1;
 static GfxLayout g_prog_layout;
 static int g_prog_layout_ok = 0;
 static int g_prog_active = 0;
+/* the active program is a track mod's own HLSL shader: it has no GLES program here, see stub_draw() */
+static int g_stub_active = 0;
+static unsigned g_stub_made = 0, g_stub_draws = 0;
 static unsigned g_prog_draws = 0;
 
 /* TASK035: compact diagnostics counters (no per-frame log spam). */
@@ -837,12 +840,12 @@ static uint32_t gles_tex_texel(unsigned tex, int w, int x, int y) { (void)tex;(v
 static void gles_basic_arrays_on(unsigned arrays){ if(arrays&GFX_ARR_POS) g_basic_pos=1; if(arrays&GFX_ARR_NRM) g_basic_nrm=1; if(arrays&GFX_ARR_UV) g_basic_uv=1; if(arrays&GFX_ARR_COL) g_basic_col=1; }
 static void gles_basic_arrays_off(unsigned arrays){ if(arrays&GFX_ARR_POS) g_basic_pos=0; if(arrays&GFX_ARR_NRM) g_basic_nrm=0; if(arrays&GFX_ARR_UV) g_basic_uv=0; if(arrays&GFX_ARR_COL) g_basic_col=0; }
 static void gles_basic_pointers(int stride, size_t pos, int pos_dims, long nrm, long uv){
-    g_prog_active = 0;
+    g_prog_active = 0; g_stub_active = 0;
     g_client_mode=0; g_basic_stride=stride; g_basic_pos_off=pos; g_basic_pos_dims=pos_dims;
     if(nrm>=0) { g_basic_nrm_off=(size_t)nrm; g_basic_nrm=1; }
     if(uv>=0)  { g_basic_uv_off=(size_t)uv;  g_basic_uv=1; }
 }
-static void gles_basic_client(const float *xyz, const float *uv){ g_prog_active = 0; g_client_mode=1; g_client_xyz=xyz; g_client_uv=uv; g_basic_pos=1; g_basic_uv = uv?1:0; g_basic_nrm=0; g_basic_pos_dims=3; }
+static void gles_basic_client(const float *xyz, const float *uv){ g_prog_active = 0; g_stub_active = 0; g_client_mode=1; g_client_xyz=xyz; g_client_uv=uv; g_basic_pos=1; g_basic_uv = uv?1:0; g_basic_nrm=0; g_basic_pos_dims=3; }
 static void gles_basic_texture(int on){ g_basic_tex_on = on?1:0; }
 static void gles_basic_bind(unsigned tex){ g_basic_tex = tex; }
 static int g_at_func;
@@ -1179,13 +1182,19 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
                what ? what : "", k->f.light, k->f.dx8, k->f.bump, k->f.cube, k->skin, p->n_maps);
     return p;
 }
-static GfxProg *gles_prog_make_mod(const struct HlslShader *s) { (void)s; return &g_prog_stub; }
+static GfxProg *gles_prog_make_mod(const struct HlslShader *s) {
+    (void)s;
+    g_stub_made++;
+    if (g_stub_made <= 12) MF_GL_LOGI("mod shader #%u has no GLES program: drawn by the basic textured path (stub_draw)", g_stub_made);
+    return &g_prog_stub;
+}
 static void gles_prog_free(GfxProg *p) {
     if (!p || p == &g_prog_stub) return;
     if (p->prog) glDeleteProgram(p->prog);
     free(p);
 }
 static void gles_prog_use(GfxProg *p) {
+    g_stub_active = (p == &g_prog_stub);
     g_prog_active = (p && p != &g_prog_stub && p->prog) ? 1 : 0;
     if (g_prog_active) g_prog_cur = p;
 }
@@ -1363,7 +1372,7 @@ static void gles_prog_arrays(GfxProg *p, const GfxLayout *l) {
 }
 static unsigned gles_prog_default_map(int which) { (void)which; return 0; }
 static void gles_prog_bones(GfxProg *p, const float *rows, int n) { (void)p;(void)rows;(void)n; }
-static void gles_prog_unbind(int was_used) { (void)was_used; g_prog_active = 0; g_prog_cur = NULL; }
+static void gles_prog_unbind(int was_used) { (void)was_used; g_prog_active = 0; g_stub_active = 0; g_prog_cur = NULL; }
 static void gles_prog_status(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic backend"); }
 static int gles_prog_cache_hits(void) { return 0; }
 static void gles_prog_limits(char *out, size_t cap) { if(out&&cap) snprintf(out,cap,"gles diagnostic"); }
@@ -1641,6 +1650,67 @@ static void fallback_draw(int first, int count, int is_index_vbo, const uint16_t
     }
 }
 
+
+/* A track mod's own HLSL shader has no GLES program here (gles_prog_make_mod gives the stub).  Its draws used to fall to the basic
+   path with stale array pointers and no vertex colour, which draws black.  Draw them with the basic textured program instead, through
+   the vertex layout and maps the engine set for the stub: stage 0's map, white vertex colour when the layout has none, a cut at
+   alpha 0.5 for cutouts (fences, trees). */
+static unsigned stub_pick_tex(void) {
+    int i;
+    for (i = 0; i < g_maps_n; i++) if (g_maps_unit[i] == 0) return g_maps_tex[i];
+    return g_maps_n > 0 ? g_maps_tex[0] : 0;
+}
+static void stub_draw(int first, int count, const uint16_t *idx) {
+    GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+    GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
+    const uint8_t *base = NULL;
+    int st = g_prog_layout.stride, sf = g_at_func;
+    float sr = g_at_ref;
+    unsigned t = stub_pick_tex();
+    if (!g_prog3d || !vb || count <= 0) return;
+    g_basic_tex = t; g_basic_tex_on = t ? 1 : 0;
+    g_basic_color[0] = g_basic_color[1] = g_basic_color[2] = g_basic_color[3] = 1.0f;
+    g_at_func = 4; g_at_ref = 0.5f; /* GFX_GREATER */
+    apply_basic_uniforms();
+    if (vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
+    else { glBindBuffer(GL_ARRAY_BUFFER, 0); base = (const uint8_t*)(vb->block ? vb->block : vb->cpu); }
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[0]);
+    glEnableVertexAttribArray(0);
+    if (g_prog_layout.present & 2u) { glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[1]); glEnableVertexAttribArray(1); }
+    else glDisableVertexAttribArray(1);
+    if (g_prog_layout.present & 8u) { glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[3]); glEnableVertexAttribArray(2); }
+    else glDisableVertexAttribArray(2);
+    if (g_prog_layout.present & 4u) { glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, base + g_prog_layout.off[2]); glEnableVertexAttribArray(3); }
+    else { glDisableVertexAttribArray(3); glVertexAttrib4f(3, 1.0f, 1.0f, 1.0f, 1.0f); }
+    glDisableVertexAttribArray(4); glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
+    glDisableVertexAttribArray(7); glDisableVertexAttribArray(8);
+    if (idx) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
+    } else if (ib && ib->gl) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
+    }
+    if (g_stub_draws < 6) {
+        g_stub_draws++;
+        MF_GL_LOGI("mod-shader draw via basic path: tex=%u count=%d stride=%d present=0x%x err=0x%x", t, count, st, (unsigned)g_prog_layout.present, (unsigned)glGetError());
+    }
+    g_at_func = sf; g_at_ref = sr;
+}
+static void stub_indexed(int first, int count) {
+    GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
+    if (!ib) return;
+    if (ib->gl && ib->bytes > 0) {
+        long avail = (long)(ib->bytes / 2);
+        if (first < 0) first = 0;
+        if ((long)first >= avail) return;
+        if ((long)first + (long)count > avail) count = (int)(avail - first);
+        stub_draw(first, count, NULL);
+    } else if (ib->block || ib->cpu) {
+        stub_draw(first, count, (const uint16_t*)(ib->block ? ib->block : ib->cpu));
+    }
+}
+
 static int no_vertex_data(void) {
     GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
     if (vb && (vb->gl || vb->block || vb->cpu)) return 0;
@@ -1652,6 +1722,7 @@ static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
     if(no_vertex_data()) return;
+    if (g_stub_active && g_prog_layout_ok) { stub_indexed(first, count); g_drawi_count++; g_frame_drawi++; return; }
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
         int sky = g_prog_cur->is_sky;
         /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
@@ -1742,6 +1813,7 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if(!g_inited || !idx || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
     if(no_vertex_data()) return;
+    if (g_stub_active && g_prog_layout_ok) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();

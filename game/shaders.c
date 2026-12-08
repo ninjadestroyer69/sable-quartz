@@ -2205,6 +2205,9 @@ void shader_modelview(const float mv[16]) {
         hlsl_modelview(p->gp, mv, &g_frame);
         /* (a caster's depth, the rain drawn over its draw: rain_over_on) */
         if (g_caster || rain_over_on()) gfx_prog_modelview(p->gp, mv);
+#ifdef __ANDROID__
+        else gfx_prog_modelview(p->gp, mv); /* the Android stub for a mod's shader draws through the basic path and needs it */
+#endif
     } else {
         gfx_prog_modelview(p->gp, mv);
     }
