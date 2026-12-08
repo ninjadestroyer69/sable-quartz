@@ -242,6 +242,16 @@ void plat_pad_read(PlatPad *out) {
     if (g_keys[SDL_SCANCODE_W]) out->ly = 0;
     if (g_keys[SDL_SCANCODE_S]) out->ly = 255;
     out->touches = 0; out->touch_u = 0; out->touch_v = 0;
+    /* what the engine really gets, once a second while something is held */
+    if (out->lx != 128 || out->ly != 128 || out->rx != 128 || out->ry != 128 || out->buttons) {
+        static uint64_t last;
+        uint64_t now = SDL_GetTicksNS();
+        if (now - last > 1000000000ull) {
+            last = now;
+            android_log("pad: lx=%u ly=%u rx=%u ry=%u buttons=0x%x", (unsigned)out->lx, (unsigned)out->ly,
+                        (unsigned)out->rx, (unsigned)out->ry, out->buttons);
+        }
+    }
 }
 
 int plat_focus(void) { return g_focus; }
