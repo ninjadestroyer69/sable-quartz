@@ -17574,13 +17574,23 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 part_out_r(part, tex, alpha, &dc, bright, pass);
                 g_cur_mv = car_mv;
             } else if (steering) {
-                memcpy(part_mv, car_mv, sizeof(part_mv));
-                gfx_mat_translate(part_mv, g_steer_pivot[0], g_steer_pivot[1], g_steer_pivot[2]);
-                gfx_mat_rotate(part_mv, steer_deg, g_steer_axis[0], g_steer_axis[1], g_steer_axis[2]);
-                gfx_mat_translate(part_mv, -g_steer_pivot[0], -g_steer_pivot[1], -g_steer_pivot[2]);
-                g_cur_mv = part_mv;
-                part_out_r(part, tex, alpha, &dc, bright, pass);
-                g_cur_mv = car_mv;
+                /* Only the wheel itself turns about the pivot: other meshes of the WHEEL instance (a wing the
+                   model parents there) stay on the car. 0.4 m about the pivot. */
+                float dx = part->mesh_c[0] - g_steer_pivot[0];
+                float dy = part->mesh_c[1] - g_steer_pivot[1];
+                float dz = part->mesh_c[2] - g_steer_pivot[2];
+                if (dx * dx + dy * dy + dz * dz > 0.16f) {
+                    g_cur_mv = car_mv;
+                    part_out_r(part, tex, alpha, &dc, bright, pass);
+                } else {
+                    memcpy(part_mv, car_mv, sizeof(part_mv));
+                    gfx_mat_translate(part_mv, g_steer_pivot[0], g_steer_pivot[1], g_steer_pivot[2]);
+                    gfx_mat_rotate(part_mv, steer_deg, g_steer_axis[0], g_steer_axis[1], g_steer_axis[2]);
+                    gfx_mat_translate(part_mv, -g_steer_pivot[0], -g_steer_pivot[1], -g_steer_pivot[2]);
+                    g_cur_mv = part_mv;
+                    part_out_r(part, tex, alpha, &dc, bright, pass);
+                    g_cur_mv = car_mv;
+                }
             } else if (part->corner) {
                 /* The port's animated pit crew (SpinWheels.carry: the player's car, an AI car with ~AI Pit Crews): a tyre
                    off its hub is not drawn there; it is drawn where the crew holds it or put it down, each place a
