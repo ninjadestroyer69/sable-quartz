@@ -703,6 +703,21 @@ static GlTex gles_tex_file(const char *name, const uint8_t *data, size_t size, i
     /* Try DDS first (common), then generic image decode. */
     if (size>=4 && memcmp(data,"DDS ",4)==0) {
         if (!image_dds_decode(data,size,0,&img)) { MF_GL_LOGE("tex decode FAILED (DDS): %s (%u bytes)", name?name:"?", (unsigned)size); return t; }
+        if (plain) {
+            /* image_file_alpha() rejects DDS.  Use the actual decoded source:
+               keyed pixels are handled whether or not source alpha exists; don't
+               force an opaque DDS or destroy alpha already decoded. */
+            int file_alpha = 0;
+            size_t npix = (size_t)(img.width > 0 ? img.width : 0) * (size_t)(img.height > 0 ? img.height : 0);
+            size_t k;
+            if (img.rgba) {
+                for (k = 0; k < npix; k++) {
+                    if (img.rgba[k * 4 + 3] != 255) { file_alpha = 1; break; }
+                }
+            }
+            image_stage_keys(&img, key, file_alpha);
+        }
+        if (skip>0) image_reduce(&img, skip, 0);
     } else {
         if (plain) {
             if(!image_decode_plain(name?name:"tex",data,size,&img)) { MF_GL_LOGE("tex decode FAILED (plain): %s (%u bytes)", name?name:"?", (unsigned)size); return t; }
