@@ -1370,6 +1370,15 @@ static int gles_buf_data(unsigned id, int kind, size_t bytes, const void *data, 
     if(!b->gl) glGenBuffers(1,&b->gl);
     glBindBuffer(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, b->gl);
     glBufferData(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, (GLsizeiptr)bytes, data, dynamic?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
+    { GLenum e = glGetError();
+      if (e != GL_NO_ERROR) {
+          /* no storage: every draw from it is INVALID_OPERATION (0x502) until memory comes back */
+          GLuint gl = b->gl;
+          MF_GL_LOGE("buffer alloc FAILED: %u bytes (err 0x%x) buf=%u", (unsigned)bytes, (unsigned)e, id);
+          glDeleteBuffers(1, &gl);
+          b->gl = 0; b->bytes = 0;
+          return 0;
+      } }
     g_buf_count++; g_buf_bytes += (unsigned long long)bytes;
     /* keep CPU copy for peek/debug minimalism (optional) */
     if(data){ void *n=realloc(b->cpu, bytes); if(n){ memcpy(n,data,bytes); b->cpu=n; } }
