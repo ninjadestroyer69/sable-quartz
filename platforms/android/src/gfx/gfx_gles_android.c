@@ -1366,7 +1366,7 @@ static void dyn_vbo_frame_reset(void){
 }
 
 /* --- minimal buffer tracking (VBO/EBO) --- */
-typedef struct { GLuint gl; GLsizeiptr bytes; int kind; const void *block; void *cpu; } GBuf;
+typedef struct { GLuint gl; GLsizeiptr bytes; int kind; const void *block; void *cpu; int used; } GBuf;
 static GBuf *g_bufs=NULL; static unsigned g_nbuf=0,g_capbuf=0;
 static unsigned g_bind_vbo=0, g_bind_ibo=0;
 
@@ -1380,9 +1380,10 @@ static GBuf *gbuf_slot(unsigned id){ if(id == 0) return &g_buf_zero[0]; return (
 static GBuf *gbuf_slot_k(unsigned id, int kind){ if(id == 0) return gbuf_zero_of(kind); return (id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
 
 static unsigned gles_buf_new(void){
-    for(unsigned i=0;i<g_nbuf;i++) if(!g_bufs[i].gl && !g_bufs[i].block && !g_bufs[i].cpu && g_bufs[i].bytes==0 && g_bufs[i].kind==0){ return i+1; }
+    /* a slot is free only when never handed out: a buffer given by gfx_buf_new() but not yet filled (the track's run IBO) must stay reserved */
+    for(unsigned i=0;i<g_nbuf;i++) if(!g_bufs[i].used){ g_bufs[i].used=1; return i+1; }
     if(g_nbuf>=g_capbuf){ unsigned nc=g_capbuf?g_capbuf*2:256; GBuf *nb=(GBuf*)realloc(g_bufs,nc*sizeof(GBuf)); if(!nb) return 0; memset(nb+g_capbuf,0,(nc-g_capbuf)*sizeof(GBuf)); g_bufs=nb; g_capbuf=nc; }
-    g_nbuf++; memset(&g_bufs[g_nbuf-1],0,sizeof(GBuf)); return g_nbuf;
+    g_nbuf++; memset(&g_bufs[g_nbuf-1],0,sizeof(GBuf)); g_bufs[g_nbuf-1].used=1; return g_nbuf;
 }
 static int gles_buf_data(unsigned id, int kind, size_t bytes, const void *data, int dynamic, const char *what){
     GBuf *b=gbuf_slot(id); (void)what;
@@ -1425,6 +1426,8 @@ static void gles_block_free(void *block){
     free(block);
 }
 static void gles_buf_block(int kind, unsigned buf, const void *block){
+    /* engine contract (as the PC backends): buffer 0 means the buffer bound now */
+    if (buf == 0) buf = (kind == GFX_INDICES) ? g_bind_ibo : g_bind_vbo;
     GBuf *b=gbuf_slot_k(buf, kind); if(!b) return;
     if (b->block != block) /* log only changes: per-call spam filled the log */
         MF_GL_LOGI("block set: buf=%u kind=%d ptr=%p", buf, kind, block);
