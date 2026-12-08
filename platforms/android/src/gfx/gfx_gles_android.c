@@ -1674,13 +1674,33 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
     const uint8_t *base = NULL;
     int st = g_prog_layout.stride, sf = g_at_func;
     float sr = g_at_ref;
+    float save_amb[4], save_dif[4];
     unsigned t = stub_pick_tex();
     if (!g_prog3d || !vb || count <= 0) return;
+    memcpy(save_amb, g_basic_ambient, sizeof(save_amb));
+    memcpy(save_dif, g_basic_lightcol, sizeof(save_dif));
+
     g_basic_tex = t; g_basic_tex_on = t ? 1 : 0;
     g_basic_color[0] = g_basic_color[1] = g_basic_color[2] = g_basic_color[3] = 1.0f;
-    if (g_mat.ref > 0.001f) { g_at_func = 4; g_at_ref = g_mat.ref; } /* GFX_GREATER only when requested */
-    else { g_at_func = 7; g_at_ref = 0.0f; } /* GFX_ALWAYS: do not discard opaque ground/walls */
-    g_basic_lighting = (g_prog_layout.present & 2u) ? 1 : 0;
+    if (g_mat.ref > 0.001f) { g_at_func = 4; g_at_ref = g_mat.ref; }
+    else { g_at_func = 7; g_at_ref = 0.0f; }
+
+    /* If the material is unlit (skybox, glowing signs, emissive) or has no normals, draw fullbright unlit */
+    int unlit_mat = !(g_prog_layout.present & 2u) ||
+                    (g_mat.dif[0] + g_mat.dif[1] + g_mat.dif[2] < 0.01f &&
+                     g_mat.amb[0] + g_mat.amb[1] + g_mat.amb[2] > 0.5f);
+    if (unlit_mat) {
+        g_basic_lighting = 0;
+    } else {
+        g_basic_lighting = 1;
+        /* Ensure minimum ambient floor so signs/walls facing away from the sun never turn pure black */
+        for (int c = 0; c < 3; c++) {
+            float a = g_mat.amb[c] > 0.35f ? g_mat.amb[c] : 0.35f;
+            g_basic_ambient[c] = a;
+            g_basic_lightcol[c] = g_mat.dif[c] > 0.01f ? g_mat.dif[c] : save_dif[c];
+        }
+    }
+
     apply_basic_uniforms();
     if (vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
     else { glBindBuffer(GL_ARRAY_BUFFER, 0); base = (const uint8_t*)(vb->block ? vb->block : vb->cpu); }
@@ -1699,6 +1719,10 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
     glVertexAttrib4f(3, 1.0f, 1.0f, 1.0f, 1.0f);
     glDisableVertexAttribArray(4); glDisableVertexAttribArray(5); glDisableVertexAttribArray(6);
     glDisableVertexAttribArray(7); glDisableVertexAttribArray(8);
+
+    /* If depth write was disabled by the engine (e.g. mod SKYBOXI), keep it disabled */
+    glDepthMask(g_depth_write_state);
+
     if (idx) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
@@ -1706,11 +1730,9 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
     }
-    if (g_stub_draws < 6) {
-        g_stub_draws++;
-        MF_GL_LOGI("mod-shader draw via basic path: tex=%u count=%d stride=%d present=0x%x err=0x%x", t, count, st, (unsigned)g_prog_layout.present, (unsigned)glGetError());
-    }
-    g_at_func = sf; g_at_ref = sr; g_basic_lighting = 0;
+    g_at_func = sf; g_at_ref = sr; g_basic_lighting = sl;
+    memcpy(g_basic_ambient, save_amb, sizeof(save_amb));
+    memcpy(g_basic_lightcol, save_dif, sizeof(save_dif));
 }
 static void stub_indexed(int first, int count) {
     GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
