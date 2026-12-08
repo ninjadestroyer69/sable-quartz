@@ -897,6 +897,7 @@ float track_detail_factor(void) {
 }
 
 static float g_detail_force;
+static float render_distance_scale(void);
 
 void track_test_detail(float f) {
     g_detail_force = f;
@@ -917,6 +918,7 @@ void track_detail_frame(float frame_dt) {
     int i, j, n;
     g_frames[g_frame_n & 3] = frame_dt;
     g_frame_n++;
+    if (render_distance_scale() > 1.0f) { g_detail_f = 1.0f; return; }
     if (g_detail_force > 0.0f) {
         /* Test word detail=F (autotest.txt): f held, below the game's floor of 0.5 if asked (far plane checks). */
         g_detail_f = g_detail_force;
@@ -11377,16 +11379,21 @@ float track_main_view_far(void) {
     return g_main_view_far;
 }
 
+static float render_distance_scale(void) {
+    float range_scale = 4.0f;
+    const char *scale_env = getenv("RF_RENDER_DISTANCE_SCALE");
+    if (scale_env && scale_env[0]) {
+        float v = strtof(scale_env, NULL);
+        if (v >= 0.5f && v <= 16.0f) range_scale = v;
+    }
+    return range_scale;
+}
+
 void track_set_view_range(float far_plane, float lod_mult) {
     /* Keep far plane and per-object LOD ranges together: scaling only far would
        reveal an empty horizon while scenery still popped in too early.
        RF_RENDER_DISTANCE_SCALE=1 restores original; clamp excessive GPU cost. */
-    float range_scale = 1.5f;
-    const char *scale_env = getenv("RF_RENDER_DISTANCE_SCALE");
-    if (scale_env && scale_env[0]) {
-        float v = strtof(scale_env, NULL);
-        if (v >= 0.5f && v <= 4.0f) range_scale = v;
-    }
+    float range_scale = render_distance_scale();
     if (far_plane > 0.0f) far_plane *= range_scale;
     if (lod_mult > 0.0f) lod_mult *= range_scale;
     g_lens_far = far_plane > 0 ? far_plane : 0;

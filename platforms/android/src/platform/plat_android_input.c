@@ -221,6 +221,9 @@ void plat_pad_read(PlatPad *out) {
     if (g_keys[SDL_SCANCODE_LSHIFT]) out->buttons |= PLAT_BTN_RTRIGGER;
     if (g_keys[SDL_SCANCODE_A]) out->lx = 0;
     if (g_keys[SDL_SCANCODE_D]) out->lx = 255;
+    /* Arrow keyboard controls: Left/Right steer; LEFT/RIGHT d-pad is also emitted. */
+    if (g_keys[SDL_SCANCODE_LEFT]) out->lx = 0;
+    if (g_keys[SDL_SCANCODE_RIGHT]) out->lx = 255;
     /* Up / Down also drive the LY axis: controller files commonly bind
        Accelerate / Brake to it (e.g. "(1,4)" / "(1,3)" = +ly / -ly) */
     if (g_keys[SDL_SCANCODE_UP]) out->ly = 0;
