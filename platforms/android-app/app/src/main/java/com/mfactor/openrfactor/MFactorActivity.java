@@ -377,7 +377,7 @@ public class MFactorActivity extends SDLActivity {
     /* SDL scancodes, chosen for the engine's own pad defaults
        (controls.c: accelerate CROSS, brake SQUARE, shift RTRIGGER/LTRIGGER, cameras TRIANGLE) */
     private static final int SC_RETURN = 40, SC_ESCAPE = 41, SC_SPACE = 44;
-    private static final int SC_UP = 82, SC_DOWN = 81;
+    private static final int SC_UP = 82, SC_DOWN = 81, SC_LEFT = 80, SC_RIGHT = 79;
     private static final int SC_LSHIFT = 225, SC_LCTRL = 224, SC_BACKSPACE = 42;
 
     private static final String PREFS_CTL = "pref_ctl_layout";
@@ -476,6 +476,10 @@ public class MFactorActivity extends SDLActivity {
             lp.gravity = Gravity.TOP | Gravity.START;
             pad.setLayoutParams(lp);
             placeControl("pad", pad, 0.01f, 0.72f);
+
+            /* Arrow-key steering, in addition to the analog pad. */
+            placeControl("left",  ctrlButton("left",  "\u25c0", SC_LEFT,  52, 52, 0.01f, 0.65f), 0.01f, 0.65f);
+            placeControl("right", ctrlButton("right", "\u25b6", SC_RIGHT, 52, 52, 0.13f, 0.65f), 0.13f, 0.65f);
 
             /* GAS / BRAKE as Up / Down: button AND LY axis for the common bindings */
             placeControl("gas",   ctrlButton("gas",   "GAS",        SC_UP,        92, 70, 0.88f, 0.72f), 0.88f, 0.72f);
