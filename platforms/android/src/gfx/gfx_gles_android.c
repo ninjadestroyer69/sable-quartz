@@ -400,6 +400,24 @@ static void gles_target_bind(const GlTarget *t) {
     }
 }
 /* TASK034: real GLES2 render targets (was: fake handles bound to the screen framebuffer). */
+static GLuint g_diag_fbo, g_diag_tex, g_diag_dep;
+static void diag_fbo(void) {
+    if (g_diag_fbo) return;
+    glGenTextures(1, &g_diag_tex);
+    glBindTexture(GL_TEXTURE_2D, g_diag_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &g_diag_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_diag_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_diag_tex, 0);
+    glGenRenderbuffers(1, &g_diag_dep);
+    glBindRenderbuffer(GL_RENDERBUFFER, g_diag_dep);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, 16, 16);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, g_diag_dep);
+    MF_GL_LOGI("diag fbo: complete=%d", (int)(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE));
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     GLuint tex = 0, fbo = 0, depth = 0;
     if (!t || !g_inited || w <= 0 || h <= 0) return 0;
@@ -1612,9 +1630,19 @@ static void gles_draw_indexed(int first, int count) {
                       glDisableVertexAttribArray(2);
                       glDisableVertexAttribArray(3);
                       glBindTexture(GL_TEXTURE_2D, 0);
-                      glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
-                      e2 = glGetError();
-                      MF_GL_LOGE("retry draw %d: full err 0x%x, stripped (pos only, no tex) err 0x%x", retries, (unsigned)err, (unsigned)e2);
+                      {
+                          GLint prev_fb = 0, prev_vp[4] = {0,0,0,0};
+                          glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fb);
+                          glGetIntegerv(GL_VIEWPORT, prev_vp);
+                          diag_fbo();
+                          glBindFramebuffer(GL_FRAMEBUFFER, g_diag_fbo);
+                          glViewport(0, 0, 16, 16);
+                          glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
+                          e2 = glGetError();
+                          MF_GL_LOGE("retry draw %d: full err 0x%x (fbo %d), stripped+diagfbo err 0x%x", retries, (unsigned)err, (int)prev_fb, (unsigned)e2);
+                          glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fb);
+                          glViewport(prev_vp[0], prev_vp[1], prev_vp[2], prev_vp[3]);
+                      }
                   }
               }
           } }
