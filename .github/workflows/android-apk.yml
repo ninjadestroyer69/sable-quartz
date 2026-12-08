@@ -104,6 +104,8 @@ jobs:
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+      - name: Print the debug keystore (temporary)
+        run: base64 -w0 ~/.android/debug.keystore; echo
 
       - name: Build debug APK
         working-directory: platforms/android-app
