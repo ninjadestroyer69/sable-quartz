@@ -1590,7 +1590,25 @@ static void gles_draw_indexed(int first, int count) {
     if(ib && ib->gl){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
-        { GLenum err = glGetError(); if (err != GL_NO_ERROR) draw_error_dump("vbo", err, count); }
+        { GLenum err = glGetError();
+          if (err != GL_NO_ERROR) {
+              draw_error_dump("vbo", err, count);
+              /* bisect: retry with no texture and only the position attribute */
+              {
+                  static int retries;
+                  if (retries < 5) {
+                      GLenum e2;
+                      retries++;
+                      glDisableVertexAttribArray(1);
+                      glDisableVertexAttribArray(2);
+                      glDisableVertexAttribArray(3);
+                      glBindTexture(GL_TEXTURE_2D, 0);
+                      glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
+                      e2 = glGetError();
+                      MF_GL_LOGE("retry draw %d: full err 0x%x, stripped (pos only, no tex) err 0x%x", retries, (unsigned)err, (unsigned)e2);
+                  }
+              }
+          } }
     } else if(ib && ib->block){
         const uint16_t *idx = (const uint16_t*)ib->block;
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
