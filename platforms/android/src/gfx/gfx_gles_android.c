@@ -1563,18 +1563,26 @@ static void gles_draw_indexed(int first, int count) {
         /* no index buffer */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     }
-    if (g_prog_draws < 20) {
-        GLenum err = glGetError();
-        if (err != GL_NO_ERROR) {
-            static int dumped;
-            if (!dumped) {
-                int mi;
-                dumped = 1;
-                MF_GL_LOGE("first failing draw: prog=%u cube_unit=%d count=%d stride=%d present=0x%x",
-                           g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, g_prog_cur ? g_prog_cur->cube_unit : -1,
-                           count, g_prog_layout.stride, g_prog_layout.present);
-                for (mi = 0; mi < g_maps_n; mi++)
-                    MF_GL_LOGE("  map %d: unit=%d tex=%u", mi, g_maps_unit[mi], g_maps_tex[mi]);
+    /* dump the full state once at the first failing draw (whichever draw it is) */
+    {
+        static int dumped, checked;
+        if (!dumped && checked < 200000) {
+            checked++;
+            {
+                GLenum err = glGetError();
+                if (err != GL_NO_ERROR) {
+                    int mi;
+                    dumped = 1;
+                    MF_GL_LOGE("first failing draw (err 0x%x): prog=%u cube_unit=%d count=%d stride=%d present=0x%x packed=%d",
+                               (unsigned)err, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u,
+                               g_prog_cur ? g_prog_cur->cube_unit : -1,
+                               count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
+                    for (mi = 0; mi < g_maps_n; mi++)
+                        MF_GL_LOGE("  map %d: unit=%d tex=%u", mi, g_maps_unit[mi], g_maps_tex[mi]);
+                    { int ui; for (ui = 0; ui < RS_COUNT; ui++)
+                        if (g_prog_cur && g_prog_cur->uMap[ui] >= 0)
+                            MF_GL_LOGE("  declared sampler uMap%d (loc %d)%s", ui, (int)g_prog_cur->uMap[ui], ui == g_prog_cur->cube_unit ? " CUBE" : ""); }
+                }
             }
         }
     }
