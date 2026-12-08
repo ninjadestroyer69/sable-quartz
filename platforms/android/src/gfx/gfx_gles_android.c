@@ -1517,6 +1517,23 @@ static void bind_prog_arrays(void) {
     } else glDisableVertexAttribArray(8);
 }
 
+/* The full state of the first failing draw (the 0x502 that makes surfaces vanish). */
+static void draw_error_dump(const char *where, GLenum err, int count) {
+    static int dumped;
+    int mi, ui;
+    if (dumped) return;
+    dumped = 1;
+    MF_GL_LOGE("first failing draw %s (err 0x%x): prog=%u cube_unit=%d count=%d stride=%d present=0x%x packed=%d",
+               where, (unsigned)err, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u,
+               g_prog_cur ? g_prog_cur->cube_unit : -1,
+               count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
+    for (mi = 0; mi < g_maps_n; mi++)
+        MF_GL_LOGE("  map %d: unit=%d tex=%u", mi, g_maps_unit[mi], g_maps_tex[mi]);
+    for (ui = 0; ui < RS_COUNT; ui++)
+        if (g_prog_cur && g_prog_cur->uMap[ui] >= 0)
+            MF_GL_LOGE("  declared sampler uMap%d (loc %d)%s", ui, (int)g_prog_cur->uMap[ui], ui == g_prog_cur->cube_unit ? " CUBE" : "");
+}
+
 static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
@@ -1553,55 +1570,15 @@ static void gles_draw_indexed(int first, int count) {
     if(ib && ib->gl){
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->gl);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (const void*)(size_t)(first * (int)sizeof(uint16_t)));
-        gl_check("draw_indexed_vbo");
+        { GLenum err = glGetError(); if (err != GL_NO_ERROR) draw_error_dump("vbo", err, count); }
     } else if(ib && ib->block){
         const uint16_t *idx = (const uint16_t*)ib->block;
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, idx + first);
-        gl_check("draw_indexed_client");
+        { GLenum err = glGetError(); if (err != GL_NO_ERROR) draw_error_dump("client", err, count); }
     } else {
         /* no index buffer */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
-    }
-    /* dump the full state once at the first failing draw (whichever draw it is) */
-    {
-        static int dumped, checked;
-        if (!dumped && checked < 200000) {
-            checked++;
-            {
-                GLenum err = glGetError();
-                if (err != GL_NO_ERROR) {
-                    int mi;
-                    dumped = 1;
-                    MF_GL_LOGE("first failing draw (err 0x%x): prog=%u cube_unit=%d count=%d stride=%d present=0x%x packed=%d",
-                               (unsigned)err, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u,
-                               g_prog_cur ? g_prog_cur->cube_unit : -1,
-                               count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
-                    for (mi = 0; mi < g_maps_n; mi++)
-                        MF_GL_LOGE("  map %d: unit=%d tex=%u", mi, g_maps_unit[mi], g_maps_tex[mi]);
-                    { int ui; for (ui = 0; ui < RS_COUNT; ui++)
-                        if (g_prog_cur && g_prog_cur->uMap[ui] >= 0)
-                            MF_GL_LOGE("  declared sampler uMap%d (loc %d)%s", ui, (int)g_prog_cur->uMap[ui], ui == g_prog_cur->cube_unit ? " CUBE" : ""); }
-                }
-            }
-        }
-    }
-    if ((g_drawi_count % 5000) == 0) MF_GL_LOGI("draw mark: %u draws, target fbo=%d", g_drawi_count, 0);
-    if ((g_drawi_count % 250000) == 0) {
-        GLint vp[4] = {0,0,0,0}; GLboolean dt = 0, bl = 0;
-        glGetIntegerv(GL_VIEWPORT, vp);
-        dt = glIsEnabled(GL_DEPTH_TEST);
-        bl = glIsEnabled(GL_BLEND);
-        MF_GL_LOGI("draw state: n=%u vp=%d,%d %dx%d depth=%d blend=%d at_func=%d at_ref=%.2f mvp0=%.2f,%.2f,%.2f,%.2f mvp3=%.2f,%.2f,%.2f,%.2f",
-                   g_drawi_count, vp[0], vp[1], vp[2], vp[3], (int)dt, (int)bl,
-                   g_at_func, g_at_ref,
-                   g_proj[0], g_proj[1], g_proj[2], g_proj[3], g_proj[12], g_proj[13], g_proj[14], g_proj[15]);
-        MF_GL_LOGI("draw params: fog=%.1f,%.1f,%.3f,%.1f fogcol=%.2f,%.2f,%.2f sun=%.2f,%.2f,%.2f amb=%.2f,%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f",
-                   g_frame_par.fog[0], g_frame_par.fog[1], g_frame_par.fog[2], g_frame_par.fog[3],
-                   g_frame_par.fog_color[0], g_frame_par.fog_color[1], g_frame_par.fog_color[2],
-                   g_frame_par.sun[0], g_frame_par.sun[1], g_frame_par.sun[2],
-                   g_mat.amb[0], g_mat.amb[1], g_mat.amb[2], g_mat.amb[3],
-                   g_mat.dif[0], g_mat.dif[1], g_mat.dif[2]);
     }
     g_drawi_count++; g_frame_drawi++;
 }
