@@ -11392,10 +11392,23 @@ static float render_distance_scale(void) {
 void track_set_view_range(float far_plane, float lod_mult) {
     /* Keep far plane and per-object LOD ranges together: scaling only far would
        reveal an empty horizon while scenery still popped in too early.
-       RF_RENDER_DISTANCE_SCALE=1 restores original; clamp excessive GPU cost. */
+       RF_RENDER_DISTANCE_SCALE=1 restores original per-camera values; clamp GPU cost. */
     float range_scale = render_distance_scale();
-    if (far_plane > 0.0f) far_plane *= range_scale;
-    if (lod_mult > 0.0f) lod_mult *= range_scale;
+    if (range_scale > 1.0f) {
+        /* Equalize every camera mode.  A per-camera ClipPlanes/Lod short limit
+           must not leave cockpit/nose/TV/swingman/trackside rendering shorter. */
+        float target_far = 8000.0f;
+        const char *far_env = getenv("RF_RENDER_DISTANCE_FAR");
+        if (far_env && far_env[0]) {
+            float v = strtof(far_env, NULL);
+            if (v >= 100.0f && v <= 100000.0f) target_far = v;
+        }
+        far_plane = target_far;
+        lod_mult = range_scale;
+    } else {
+        if (far_plane > 0.0f) far_plane *= range_scale;
+        if (lod_mult > 0.0f) lod_mult *= range_scale;
+    }
     g_lens_far = far_plane > 0 ? far_plane : 0;
     g_lod_mul = lod_mult > 0.01f ? 1.0f / (lod_mult * lod_mult) : 1.0f;
 }
