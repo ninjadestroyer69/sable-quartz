@@ -43,6 +43,7 @@ static void dyn_vbo_frame_reset(void);
 static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba);
 static void tex_dims_note(GLuint id, int w, int h);
 
+
 /* Basic material state (used before full definitions are available) */
 static int g_basic_lighting = 0;
 static float g_basic_ambient[4] = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -1610,9 +1611,17 @@ static void fallback_draw(int first, int count, int is_index_vbo, const uint16_t
     }
 }
 
+static int no_vertex_data(void) {
+    GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+    if (vb && (vb->gl || vb->block || vb->cpu)) return 0;
+    { static int logged; if (logged < 3) { logged++; MF_GL_LOGE("draw skipped: vertex buffer %u has no storage", g_bind_vbo); } }
+    return 1;
+}
+
 static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
+    if(no_vertex_data()) return;
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
         int sky = g_prog_cur->is_sky;
         /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
@@ -1691,6 +1700,7 @@ static void gles_draw_indexed(int first, int count) {
 static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if(!g_inited || !idx || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
+    if(no_vertex_data()) return;
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();

@@ -121,8 +121,14 @@ jobs:
           sha256sum "$APK"
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/|AndroidManifest.xml|classes.dex|META-INF' | head -60
 
+      - name: Version the APK
+        run: |
+          cd platforms/android-app/app/build/outputs/apk/debug
+          cp app-debug.apk "MFactor-${GITHUB_SHA:0:7}.apk"
+          ls -la
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: MFactor-debug-apk
-          path: platforms/android-app/app/build/outputs/apk/debug/app-debug.apk
+          path: platforms/android-app/app/build/outputs/apk/debug/MFactor-*.apk
