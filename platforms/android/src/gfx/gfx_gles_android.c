@@ -41,6 +41,7 @@ static int make_prog3d(void);
 static void ensure_white_tex(void);
 static void dyn_vbo_frame_reset(void);
 static int gles_read_pixels(int x, int y, int w, int h, uint8_t *rgba);
+static void tex_dims_note(GLuint id, int w, int h);
 
 /* Basic material state (used before full definitions are available) */
 static int g_basic_lighting = 0;
@@ -433,6 +434,7 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     t->fbo = fbo; t->tex = tex; t->depth = depth; t->w = w; t->h = h;
+    tex_dims_note(tex, w, h);
     g_target_made++;
     MF_GL_LOGI("target made: fbo=%u tex=%u depth=%u %dx%d", (unsigned)fbo, (unsigned)tex, (unsigned)depth, w, h);
     return 1;
@@ -1527,8 +1529,17 @@ static void draw_error_dump(const char *where, GLenum err, int count) {
                where, (unsigned)err, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u,
                g_prog_cur ? g_prog_cur->cube_unit : -1,
                count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
-    for (mi = 0; mi < g_maps_n; mi++)
-        MF_GL_LOGE("  map %d: unit=%d tex=%u", mi, g_maps_unit[mi], g_maps_tex[mi]);
+    for (mi = 0; mi < g_maps_n; mi++) {
+        GLint ws = 0, wt = 0, w = 0, h = 0;
+        int target = (g_prog_cur && g_maps_unit[mi] == g_prog_cur->cube_unit) ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+        glBindTexture((GLenum)target, (GLuint)g_maps_tex[mi]);
+        glGetTexParameteriv((GLenum)target, GL_TEXTURE_WRAP_S, &ws);
+        glGetTexParameteriv((GLenum)target, GL_TEXTURE_WRAP_T, &wt);
+        tex_dims_get((GLuint)g_maps_tex[mi], &w, &h);
+        MF_GL_LOGE("  map %d: unit=%d tex=%u target=%s size=%dx%d wrapS=0x%x wrapT=0x%x",
+                   mi, g_maps_unit[mi], g_maps_tex[mi], target == GL_TEXTURE_CUBE_MAP ? "cube" : "2d",
+                   w, h, (unsigned)ws, (unsigned)wt);
+    }
     for (ui = 0; ui < RS_COUNT; ui++)
         if (g_prog_cur && g_prog_cur->uMap[ui] >= 0)
             MF_GL_LOGE("  declared sampler uMap%d (loc %d)%s", ui, (int)g_prog_cur->uMap[ui], ui == g_prog_cur->cube_unit ? " CUBE" : "");
