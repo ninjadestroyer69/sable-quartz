@@ -1335,9 +1335,14 @@ typedef struct { GLuint gl; GLsizeiptr bytes; int kind; const void *block; void 
 static GBuf *g_bufs=NULL; static unsigned g_nbuf=0,g_capbuf=0;
 static unsigned g_bind_vbo=0, g_bind_ibo=0;
 
-static GBuf g_buf_zero; /* buffer id 0: client-memory storage the engine passes with gfx_buf_block */
-static GBuf *gbuf_get(unsigned id){ if(id == 0) return &g_buf_zero; if(id>g_nbuf) return NULL; return &g_bufs[id-1]; }
-static GBuf *gbuf_slot(unsigned id){ if(id == 0) return &g_buf_zero; return (id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
+/* buffer id 0: the engine passes client-memory blocks; vertices and indices
+   are different storage and must not share one slot (the index block was
+   overwritten by the vertex block: indices read from vertex memory, SIGSEGV) */
+static GBuf g_buf_zero[2]; /* [0] vertices, [1] indices */
+static GBuf *gbuf_zero_of(int kind){ return &g_buf_zero[kind == GFX_INDICES ? 1 : 0]; }
+static GBuf *gbuf_get(unsigned id){ if(id == 0) return &g_buf_zero[0]; if(id>g_nbuf) return NULL; return &g_bufs[id-1]; }
+static GBuf *gbuf_slot(unsigned id){ if(id == 0) return &g_buf_zero[0]; return (id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
+static GBuf *gbuf_slot_k(unsigned id, int kind){ if(id == 0) return gbuf_zero_of(kind); return (id<=g_nbuf) ? &g_bufs[id-1] : NULL; }
 
 static unsigned gles_buf_new(void){
     for(unsigned i=0;i<g_nbuf;i++) if(!g_bufs[i].gl && !g_bufs[i].block && !g_bufs[i].cpu && g_bufs[i].bytes==0 && g_bufs[i].kind==0){ return i+1; }
@@ -1369,12 +1374,13 @@ static void *gles_block_new(size_t bytes){ void *p=calloc(1,bytes?bytes:1); retu
 static void gles_block_free(void *block){
     /* no buffer may keep a pointer to freed memory: the driver reads it at the next draw (SIGSEGV) */
     unsigned i;
-    if (g_buf_zero.block == block) g_buf_zero.block = NULL;
+    if (g_buf_zero[0].block == block) g_buf_zero[0].block = NULL;
+    if (g_buf_zero[1].block == block) g_buf_zero[1].block = NULL;
     for (i = 0; i < g_nbuf; i++) if (g_bufs[i].block == block) g_bufs[i].block = NULL;
     free(block);
 }
 static void gles_buf_block(int kind, unsigned buf, const void *block){
-    GBuf *b=gbuf_slot(buf); if(!b) return;
+    GBuf *b=gbuf_slot_k(buf, kind); if(!b) return;
     if (b->block != block) /* log only changes: per-call spam filled the log */
         MF_GL_LOGI("block set: buf=%u kind=%d ptr=%p", buf, kind, block);
     b->kind=kind; b->block=block; /* block is CPU memory owned elsewhere; drawn via client pointer */
@@ -1440,7 +1446,7 @@ static void apply_basic_uniforms(void){
 static void bind_basic_arrays_for_draw(int vertex_count){
     /* Returns; caller ensures shader active. */
     const uint8_t *base = NULL;
-    GBuf *vb = gbuf_slot(g_bind_vbo);
+    GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
     if (g_client_mode) {
         /* client arrays: xyz tightly packed float3, uv tightly packed float2 */
         glBindBuffer(GL_ARRAY_BUFFER,0);
@@ -1452,10 +1458,10 @@ static void bind_basic_arrays_for_draw(int vertex_count){
         (void)vertex_count;
         return;
     }
-    if(vb && vb->gl){ glBindBuffer(GL_ARRAY_BUFFER, vb->gl); base = (const uint8_t*)0; }
-    else if(vb && vb->block){ glBindBuffer(GL_ARRAY_BUFFER,0); base = (const uint8_t*)vb->block; }
+    if(vbc && vbc->gl){ glBindBuffer(GL_ARRAY_BUFFER, vbc->gl); base = (const uint8_t*)0; }
+    else if(vbc && vbc->block){ glBindBuffer(GL_ARRAY_BUFFER,0); base = (const uint8_t*)vbc->block; }
     else { glBindBuffer(GL_ARRAY_BUFFER,0); base = NULL; }
-    if(!base && !(vb && vb->gl)) {
+    if(!base && !(vbc && vbc->gl)) {
         /* no vertex data */
         glDisableVertexAttribArray((GLuint)g3_a_pos);
         return;
@@ -1473,7 +1479,7 @@ static void bind_basic_arrays_for_draw(int vertex_count){
 /* TASK034: attribute pointers from the program path's GfxLayout.
    present bits: 0 pos, 1 nrm, 2 col, 3..6 uv0..3, 7 tangent, 8 binormal. */
 static void bind_prog_arrays(void) {
-    GBuf *vb = gbuf_slot(g_bind_vbo);
+    GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
     const uint8_t *base = NULL;
     int st = g_prog_layout.stride;
     if (!g_prog_layout_ok) return;
