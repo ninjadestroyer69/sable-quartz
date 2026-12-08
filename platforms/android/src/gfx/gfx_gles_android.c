@@ -1653,8 +1653,14 @@ static void gles_draw_indexed(int first, int count) {
         apply_basic_uniforms();
         bind_basic_arrays_for_draw(0);
     }
-    GBuf *ib = gbuf_slot(g_bind_ibo);
-    { GBuf *vbb = gbuf_slot(g_bind_vbo);
+    GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
+    if (ib && ib->gl && ib->bytes > 0) {
+        /* never read past the index buffer: GLES2 rejects such a draw (0x502) */
+        long avail = (long)(ib->bytes / 2);
+        if (first >= avail) return;
+        if (first + count > avail) { count = (int)(avail - first); }
+    }
+    { GBuf *vbb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
       snprintf(g_last_op, sizeof(g_last_op), "draw prog=%u count=%d stride=%d ibo=%s idx=%p vb=%s vptr=%p off0=%u",
              g_prog_cur ? (unsigned)g_prog_cur->prog : 0u, count, g_prog_layout.stride,
              (ib && ib->gl) ? "gl" : "client", ib ? (ib->gl ? (void*)0 : ib->block) : (void*)0,
