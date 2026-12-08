@@ -1390,7 +1390,9 @@ static int gles_buf_data(unsigned id, int kind, size_t bytes, const void *data, 
     b->kind = kind;
     b->block = NULL;
     if(bytes==0) bytes=4;
-    b->bytes = (GLsizeiptr)bytes;
+    /* the engine reuses buffer ids: keep the largest size ever put there, or a
+       later small upload would make valid draws look like overruns */
+    if ((GLsizeiptr)bytes > b->bytes) b->bytes = (GLsizeiptr)bytes;
     if(!b->gl) glGenBuffers(1,&b->gl);
     glBindBuffer(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, b->gl);
     glBufferData(kind==GFX_INDICES?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER, (GLsizeiptr)bytes, data, dynamic?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
