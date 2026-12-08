@@ -1571,6 +1571,9 @@ static void draw_error_dump(const char *where, GLenum err, int count) {
                where, (unsigned)err, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u,
                g_prog_cur ? g_prog_cur->cube_unit : -1,
                count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed);
+    { GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES); GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+      MF_GL_LOGE("  ibo bytes=%d (draw needs %d) vbo bytes=%d gl=%u",
+                 ib ? (int)ib->bytes : -1, count * 2, vb ? (int)vb->bytes : -1, vb ? (unsigned)vb->gl : 0u); }
     for (mi = 0; mi < g_maps_n; mi++) {
         GLint ws = 0, wt = 0, w = 0, h = 0;
         int target = (g_prog_cur && g_maps_unit[mi] == g_prog_cur->cube_unit) ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
