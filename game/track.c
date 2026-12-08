@@ -11380,7 +11380,7 @@ float track_main_view_far(void) {
 }
 
 static float render_distance_scale(void) {
-    float range_scale = 4.0f;
+    float range_scale = 16.0f;
     const char *scale_env = getenv("RF_RENDER_DISTANCE_SCALE");
     if (scale_env && scale_env[0]) {
         float v = strtof(scale_env, NULL);

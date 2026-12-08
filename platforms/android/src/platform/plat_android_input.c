@@ -280,7 +280,23 @@ void plat_mouse(PlatMouse *out) {
 int plat_mouse_warp(int x, int y) { if (g_win) { SDL_WarpMouseInWindow(g_win,(float)x,(float)y); g_mouse_x=x; g_mouse_y=y; return 1; } return 0; }
 void plat_mouse_capture(int on) { if (g_win) SDL_SetWindowRelativeMouseMode(g_win, on ? true : false); }
 
-void plat_keys(unsigned char down[256]) { if(!down) return; memset(down,0,256); int n = 256 < (int)sizeof(g_keys) ? 256 : (int)sizeof(g_keys); memcpy(down,g_keys,(size_t)n); }
+void plat_keys(unsigned char down[256]) {
+    int n;
+    if(!down) return;
+    memset(down,0,256);
+    n = 256 < (int)sizeof(g_keys) ? 256 : (int)sizeof(g_keys);
+    memcpy(down,g_keys,(size_t)n);
+    /* SDL scancodes -> DIK keyboard scancodes read by game/controls.c (DirectInput numbering).
+       Arrow keys work for keyboard-bound Steer Left/Right; pad lx/buttons are separate. */
+    if (g_keys[SDL_SCANCODE_LEFT])  down[203] = 1; /* DIK_LEFT */
+    if (g_keys[SDL_SCANCODE_RIGHT]) down[205] = 1; /* DIK_RIGHT */
+    if (g_keys[SDL_SCANCODE_UP])    down[200] = 1; /* DIK_UP */
+    if (g_keys[SDL_SCANCODE_DOWN])  down[208] = 1; /* DIK_DOWN */
+    if (g_keys[SDL_SCANCODE_RETURN]) down[28] = 1; /* DIK_RETURN */
+    if (g_keys[SDL_SCANCODE_ESCAPE]) down[1] = 1;  /* DIK_ESCAPE */
+    if (g_keys[SDL_SCANCODE_SPACE]) down[57] = 1;  /* DIK_SPACE */
+    if (g_keys[SDL_SCANCODE_BACKSPACE]) down[14] = 1; /* DIK_BACK */
+}
 void plat_keyboard_flags(int flags) { (void)flags; }
 int plat_keyboard_language(void) { return 0; }
 int plat_key_char(unsigned code, int language) { (void)code; (void)language; return 0; }
