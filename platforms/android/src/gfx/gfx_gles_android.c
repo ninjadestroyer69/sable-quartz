@@ -541,7 +541,16 @@ static void gles_depth_write(int on) { if(g_inited) glDepthMask(on?GL_TRUE:GL_FA
 static void gles_depth_func(int func) { if(g_inited) glDepthFunc(gl_depth_func(func)); }
 static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */ }
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
-static void gles_depth_bias(int bias) { (void)bias; }
+static void gles_depth_bias(int bias) {
+    if (!g_inited) return;
+    if (bias) {
+        /* decals and ground marks: pull them toward the eye so coplanar surfaces do not fight */
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-1.0f, -(float)bias);
+    } else {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+}
 /* sizes of the textures this backend made (GLES2 cannot query them) */
 static struct { GLuint id; int w, h; } g_tex_dims[1024];
 static int g_tex_dims_n;
