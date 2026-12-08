@@ -111,6 +111,7 @@ typedef struct SpinPart {
     int corner; /* 1..4 tyre (LF RF LR RR), 5..8 spindle, 0 body */
     int lay;    /* its move to where the game draws it (gen_poses: the model's lay[lay - 1]), 0 none */
     int instance;
+    int steer_mesh; /* WHEEL instance mesh which is actually the steering wheel, not bodywork grouped under it */
     int light; /* LIGHT_* when the material's texture frames show the lamp state */
     int disc;  /* brake disc glow: 1..4 corner, -1 until resolved */
     int dash;  /* cockpit instrument handle (gauge, LED, mirror), 0 for none */
@@ -4854,6 +4855,8 @@ static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float l
         part->dent = DENT_NONE;
         part->dp = 0;
         part->instance = inst;
+        part->steer_mesh = inst >= 0 && inst < g_inst_count && g_inst[inst].steering &&
+                           (has_word(mesh->name, "wheel") || has_word(mesh->name, "steer"));
         part->light = LIGHT_NONE;
         part->disc = 0;
         part->dash = 0;
@@ -17574,12 +17577,9 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 part_out_r(part, tex, alpha, &dc, bright, pass);
                 g_cur_mv = car_mv;
             } else if (steering) {
-                /* Only the wheel itself turns about the pivot: other meshes of the WHEEL instance (a wing the
-                   model parents there) stay on the car. 0.4 m about the pivot. */
-                float dx = part->mesh_c[0] - g_steer_pivot[0];
-                float dy = part->mesh_c[1] - g_steer_pivot[1];
-                float dz = part->mesh_c[2] - g_steer_pivot[2];
-                if (dx * dx + dy * dy + dz * dz > 0.16f) {
+                /* Only the actual steering-wheel mesh turns about the pivot.  Wings, side skirts,
+                   bodywork, or other meshes grouped under WHEEL stay fixed on the car. */
+                if (!part->steer_mesh) {
                     g_cur_mv = car_mv;
                     part_out_r(part, tex, alpha, &dc, bright, pass);
                 } else {
