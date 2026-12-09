@@ -483,9 +483,17 @@ static void gles_viewport(int x, int y, int w, int h) { if(g_inited) glViewport(
 static void gles_scissor(int on, int x, int y, int w, int h) { if(!g_inited) return; if(on){ glEnable(GL_SCISSOR_TEST); glScissor(x, y, w, h);} else glDisable(GL_SCISSOR_TEST); }
 static void gles_clear(unsigned what, const float rgba[4]) {
     GLbitfield m=0; if(!g_inited) return;
-    if (what & 1) { glClearColor(rgba?rgba[0]:0,rgba?rgba[1]:0,rgba?rgba[2]:0,rgba?rgba[3]:1); m|=GL_COLOR_BUFFER_BIT; }
-    if (what & 2) { glDepthMask(GL_TRUE); m|=GL_DEPTH_BUFFER_BIT; }
-    if (what & 4) { m|=GL_STENCIL_BUFFER_BIT; }
+    if (what & 1) {
+        float r = rgba ? rgba[0] : 0.0f, g = rgba ? rgba[1] : 0.0f, b = rgba ? rgba[2] : 0.0f, a = rgba ? rgba[3] : 1.0f;
+        /* Soften bright cyan 3D clear color so any gap under the SKYBOXI skirt matches the horizon haze */
+        if (b > 0.60f && g > 0.40f && r < 0.50f) {
+            r = 0.66f; g = 0.74f; b = 0.82f;
+        }
+        glClearColor(r, g, b, a);
+        m |= GL_COLOR_BUFFER_BIT;
+    }
+    if (what & 2) { glDepthMask(GL_TRUE); m |= GL_DEPTH_BUFFER_BIT; }
+    if (what & 4) { m |= GL_STENCIL_BUFFER_BIT; }
     if (m) glClear(m);
 }
 static float g_proj[16], g_mv[16];
@@ -1124,6 +1132,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     body[0] = 0;
     shader_pixel_body(k, 0, body, sizeof(body));
     sb_add(&fsw, "%s", body);
+    /* If multi-texture blend/multiply produced pure black (e.g. failed T1/T2 map or zero vertex-alpha), fall back to base texture t0 */
+    sb_add(&fsw, " if (c.r + c.g + c.b < 0.002 && t0.r + t0.g + t0.b > 0.01) c.rgb = t0.rgb;\n");
     if (k->f.cube && unit[RS_CUBE] >= 0)
         sb_add(&fsw, " E = textureCube(uMap%d, float3(dot(fW0, R), dot(fW1, R), dot(fW2, R)));\n", unit[RS_CUBE]);
     body[0] = 0;
