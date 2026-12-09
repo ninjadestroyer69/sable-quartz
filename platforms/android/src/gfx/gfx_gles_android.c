@@ -34,6 +34,7 @@ static int g_inited = 0;
 static GLuint g_prog = 0;
 static int g_fbo_bound = 0;
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 static GLint g_a_pos = -1;
 
 /* Forward declarations for shader programs and helpers (called before their definitions below) */
@@ -400,6 +401,7 @@ static void gles_target_bind(const GlTarget *t) {
         snprintf(g_last_op, sizeof(g_last_op), "target bind fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h);
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)t->fbo);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDepthMask(GL_TRUE);
         glClearColor(0.58f, 0.72f, 0.88f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -411,7 +413,8 @@ static void gles_target_bind(const GlTarget *t) {
         g_fbo_bound = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDepthMask(GL_TRUE);
-        glClear(GL_DEPTH_BUFFER_BIT);
+        glClearColor(0.58f, 0.72f, 0.88f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, g_w, g_h);
         last_w = last_h = -1;
     }
