@@ -398,12 +398,17 @@ static void gles_target_bind(const GlTarget *t) {
     if (t && t->fbo) {
         snprintf(g_last_op, sizeof(g_last_op), "target bind fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h);
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)t->fbo);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, t->w, t->h);
         gl_check("target_bind");
         if (t->w != last_w || t->h != last_h) { last_w = t->w; last_h = t->h;
             MF_GL_LOGI("target bind: fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h); }
     } else {
+        g_fbo_bound = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, g_w, g_h);
         last_w = last_h = -1;
     }
@@ -424,7 +429,10 @@ static void diag_fbo(void) {
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, 16, 16);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, g_diag_dep);
     MF_GL_LOGI("diag fbo: complete=%d", (int)(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE));
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    g_fbo_bound = 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
 }
 
 static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
@@ -461,7 +469,10 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         MF_GL_LOGE("target %dx%d incomplete (status=0x%x)", w, h, (unsigned)glCheckFramebufferStatus(GL_FRAMEBUFFER));
         g_target_failed++;
+        g_fbo_bound = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &tex);
         if (depth) glDeleteRenderbuffers(1, &depth);
@@ -471,7 +482,10 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | (depth ? GL_DEPTH_BUFFER_BIT : 0));
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    g_fbo_bound = 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
 
     t->fbo = fbo;
     t->tex = tex;
