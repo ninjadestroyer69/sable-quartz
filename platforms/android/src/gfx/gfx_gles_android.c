@@ -1148,8 +1148,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         sb_add(&fsw, " o.rgb = mix(o.rgb, float3(0.75, 0.79, 0.84), cyan * 0.65);\n");
     }
     if (k->f.light > 0) {
-        sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.45, 0.45, 0.45)) * 0.65);\n");
-        sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && t0.a > 0.5) o.rgb = max(o.rgb, float3(0.42, 0.43, 0.45) * max(vCol.rgb, float3(0.5, 0.5, 0.5)));\n");
+        /* Brighten dark trees, grandstands, walls, and buildings so they look naturally sunlit */
+        sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && t0.a > 0.5) o.rgb = max(o.rgb, float3(0.80, 0.82, 0.85) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
     }
     sb_add(&fsw, " if (uTestOn > 0 && t0.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
