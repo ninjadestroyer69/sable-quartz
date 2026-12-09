@@ -33,8 +33,6 @@ static unsigned g_frame = 0;
 static int g_inited = 0;
 static GLuint g_prog = 0;
 static int g_fbo_bound = 0;
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 static GLint g_a_pos = -1;
 
 /* Forward declarations for shader programs and helpers (called before their definitions below) */
@@ -412,9 +410,6 @@ static void gles_target_bind(const GlTarget *t) {
     } else {
         g_fbo_bound = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glDepthMask(GL_TRUE);
-        glClearColor(0.58f, 0.72f, 0.88f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, g_w, g_h);
         last_w = last_h = -1;
     }
@@ -453,8 +448,8 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 
     glGenFramebuffers(1, &fbo);
