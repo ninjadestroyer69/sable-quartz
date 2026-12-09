@@ -32,6 +32,7 @@ static int g_w = 1280, g_h = 720;
 static unsigned g_frame = 0;
 static int g_inited = 0;
 static GLuint g_prog = 0;
+static int g_fbo_bound = 0;
 static GLint g_a_pos = -1;
 
 /* Forward declarations for shader programs and helpers (called before their definitions below) */
