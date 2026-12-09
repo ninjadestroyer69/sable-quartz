@@ -14057,7 +14057,7 @@ static void mirror_exec(void) {
     GlTarget *t = g_dp.mirror_t;
     /* the "perf" lines' zone of the rear view (gfx_gpu_zone; its sky the sky's) */
     int zone = gfx_gpu_zone(GFX_ZONE_MIRROR);
-    glview_target_bind(t, 1);
+    glview_target_bind(t, 0);
     track_set_mirror_lens(g_dp.mirror_lens[0], g_dp.mirror_lens[1], g_dp.mirror_lens[2], g_dp.mirror_lens[3]);
     g_x_eye = g_dp.mirror_eye;
     g_x_target = g_dp.mirror_target;
