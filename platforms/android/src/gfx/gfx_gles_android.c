@@ -33,6 +33,7 @@ static unsigned g_frame = 0;
 static int g_inited = 0;
 static GLuint g_prog = 0;
 static int g_fbo_bound = 0;
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 static GLint g_a_pos = -1;
 
 /* Forward declarations for shader programs and helpers (called before their definitions below) */
@@ -398,8 +399,10 @@ static void gles_target_bind(const GlTarget *t) {
     if (t && t->fbo) {
         snprintf(g_last_op, sizeof(g_last_op), "target bind fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h);
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)t->fbo);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDepthMask(GL_TRUE);
-        glClear(GL_DEPTH_BUFFER_BIT);
+        glClearColor(0.58f, 0.72f, 0.88f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, t->w, t->h);
         gl_check("target_bind");
         if (t->w != last_w || t->h != last_h) { last_w = t->w; last_h = t->h;
@@ -1178,7 +1181,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         sb_add(&fsw, " o.rgb = mix(o.rgb, float3(0.75, 0.79, 0.84), cyan * 0.65);\n");
     }
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
-        /* Brighten dark trees, grandstands, walls, and buildings so they look naturally sunlit */
+        /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
         sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
     }
