@@ -560,7 +560,6 @@ static void gles_view_frustum(const float frustum[6]) {
 static void gles_view_2d(int w, int h, float left, float right, float bottom, float top) {
     if (g_fbo_bound) gles_viewport(0, 0, w > 0 ? w : 1, h > 0 ? h : 1);
     else gles_viewport(0,0,g_w>0?g_w:w,g_h>0?g_h:h);
-    gles_viewport(0,0,g_w>0?g_w:w,g_h>0?g_h:h);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -1154,7 +1153,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     body[0] = 0;
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
-    sb_add(&fsw, " o = clamp(o, 0.0, 1.0) * fTint;\n");
+    sb_add(&fsw, " o = clamp(o * clamp(fTint, 0.0, 1.2), 0.0, 1.0);\n");
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
