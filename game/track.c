@@ -12961,10 +12961,12 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
     } else {
         int v = g_in_mirror ? 1 : 0;
         float fog[4] = {g_fog_color[0], g_fog_color[1], g_fog_color[2], 1};
-        if (g_scn.clear[v]) {
+        if (g_scn.clear[v] && (!g_in_mirror || g_scn.color[v][0] + g_scn.color[v][1] + g_scn.color[v][2] > 0.05f)) {
             fog[0] = g_scn.color[v][0];
             fog[1] = g_scn.color[v][1];
             fog[2] = g_scn.color[v][2];
+        } else if (g_in_mirror && fog[0] + fog[1] + fog[2] < 0.05f) {
+            fog[0] = 0.68f; fog[1] = 0.76f; fog[2] = 0.86f;
         }
         if (g_refl_draw) {
             /* A mapper's view: its own colour (sub_5CBE50: grey 0x808080, black for a PLANAR one). */
