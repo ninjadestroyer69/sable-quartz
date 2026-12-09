@@ -33,6 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          gradle-home-cache-strict-match: false # <-- Added: maximizes cache hits across branches
 
       - name: Install Android SDK/NDK (official)
         uses: android-actions/setup-android@v3
@@ -105,12 +106,17 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build debug APK
+      - name: Build debug APK # <-- Updated: throttled connections + 3x retry loop
         working-directory: platforms/android-app
         run: |
           set -euxo pipefail
           gradle --version
-          gradle :app:assembleDebug --stacktrace
+          for i in 1 2 3; do
+            gradle :app:assembleDebug --stacktrace --max-workers=2 -Dhttp.maxConnections=2 -Dhttps.maxConnections=2 && break
+            if [ "$i" -eq 3 ]; then exit 1; fi
+            echo "Gradle build failed (attempt $i/3). Waiting 30s before retrying..."
+            sleep 30
+          done
 
       - name: Verify APK
         run: |
@@ -132,3 +138,4 @@ jobs:
         with:
           name: MFactor-debug-apk
           path: platforms/android-app/app/build/outputs/apk/debug/MFactor-*.apk
+          
