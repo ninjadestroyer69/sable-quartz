@@ -1143,6 +1143,14 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
+    if (k->f.light == 0 && k->f.combo[0] == 'k') {
+        sb_add(&fsw, " float cyan = clamp((o.b - o.r) * 2.5, 0.0, 1.0);\n");
+        sb_add(&fsw, " o.rgb = mix(o.rgb, float3(0.75, 0.79, 0.84), cyan * 0.65);\n");
+    }
+    if (k->f.light > 0) {
+        sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.45, 0.45, 0.45)) * 0.65);\n");
+        sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && t0.a > 0.5) o.rgb = max(o.rgb, float3(0.42, 0.43, 0.45) * max(vCol.rgb, float3(0.5, 0.5, 0.5)));\n");
+    }
     sb_add(&fsw, " if (uTestOn > 0 && t0.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
 
