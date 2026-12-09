@@ -12971,7 +12971,7 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
             float c = g_rmap[g_refl_draw - 1].type == RMAP_PLANAR ? 0.0f : 128.0f / 255.0f;
             fog[0] = fog[1] = fog[2] = c;
             gfx_clear(GFX_CLEAR_COLOR, fog);
-        } else if (g_scn.clear[v] || port_on(PORT_VIEW_NO_CLEAR)) gfx_clear(GFX_CLEAR_COLOR, fog);
+        } else if (g_in_mirror || g_scn.clear[v] || port_on(PORT_VIEW_NO_CLEAR)) gfx_clear(GFX_CLEAR_COLOR, fog);
     }
     /* The camera the sky is put over this frame: the main view's (the rear view, drawn before it, takes the one race.c
        gave for the frame; spec_ciel 2.2). */
