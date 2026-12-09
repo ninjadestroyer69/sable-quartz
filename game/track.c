@@ -13436,6 +13436,7 @@ int track_shadow_maps(float w, float h, const float eye[3], const float target[3
     }
     g_in_mirror = 0;
     g_run_mask = g_session_mask & g_day_mask;
+    if (g_in_mirror) g_run_mask |= 0x20000000; /* include VisGroups=32 for mirrors */
     frustum_build(&g_live_fr, eye, f, r, u, fov_y, fmaxf(w, 8.0f) / fmaxf(h, 8.0f), far_plane);
     g_live_on = 1;
     memcpy(g_live_eye, eye, sizeof(g_live_eye));
