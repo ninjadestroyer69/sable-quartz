@@ -430,42 +430,53 @@ static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     GLuint tex = 0, fbo = 0, depth = 0;
     if (!t || !g_inited || w <= 0 || h <= 0) return 0;
     memset(t, 0, sizeof(*t));
+    while (glGetError() != GL_NO_ERROR) {}
+
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+
     if (with_depth) {
-        /* 24-bit depth where the GPU has it: 16 bits fought at distance */
-        int d24 = strstr((const char*)(glGetString(GL_EXTENSIONS) ? glGetString(GL_EXTENSIONS) : (const unsigned char*)""), "GL_OES_depth24") != NULL;
-#ifndef GL_DEPTH_COMPONENT24_OES
-#define GL_DEPTH_COMPONENT24_OES 0x81A6
-#endif
         glGenRenderbuffers(1, &depth);
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, d24 ? GL_DEPTH_COMPONENT24_OES : GL_DEPTH_COMPONENT16, w, h);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            /* Driver rejected depth renderbuffer on this FBO size; detach and retry color-only */
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+            glDeleteRenderbuffers(1, &depth);
+            depth = 0;
+        }
     }
+
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        MF_GL_LOGE("target %dx%d incomplete; falling back to screen", w, h); g_target_failed++;
+        MF_GL_LOGE("target %dx%d incomplete (status=0x%x)", w, h, (unsigned)glCheckFramebufferStatus(GL_FRAMEBUFFER));
+        g_target_failed++;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &tex);
         if (depth) glDeleteRenderbuffers(1, &depth);
         return 0;
     }
-    /* depth and colour are undefined until cleared: nothing would ever pass the depth test */
-    glClearColor(0, 0, 0, 0);
+
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glDepthMask(GL_TRUE);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | (depth ? GL_DEPTH_BUFFER_BIT : 0));
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    t->fbo = fbo; t->tex = tex; t->depth = depth; t->w = w; t->h = h;
+
+    t->fbo = fbo;
+    t->tex = tex;
+    t->depth = depth;
+    t->w = w;
+    t->h = h;
     tex_dims_note(tex, w, h);
     g_target_made++;
     MF_GL_LOGI("target made: fbo=%u tex=%u depth=%u %dx%d", (unsigned)fbo, (unsigned)tex, (unsigned)depth, w, h);
