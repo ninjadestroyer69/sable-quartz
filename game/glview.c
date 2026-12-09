@@ -1677,8 +1677,7 @@ void glview_begin_scene(float x, float y, float w, float h, const GlviewScene *s
         set_frustum(f);
         /* One flip (mirror or texture target) turns the winding of every face on screen; glview_scene_flip turns it
            once more (the other faces are the front ones). */
-        g_front_ccw = ((sx < 0) != (sy < 0)) ^ g_scene_flip;
-    gfx_front_flip(g_target_mirror);
+                g_front_ccw = ((sx < 0) == (sy < 0)) ^ g_scene_flip;
     }
     memcpy(v.frustum, g_frus, sizeof(v.frustum));
     v.front_ccw = g_front_ccw;

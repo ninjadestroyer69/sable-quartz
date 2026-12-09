@@ -495,6 +495,7 @@ static void gles_scissor(int on, int x, int y, int w, int h) { if(!g_inited) ret
 static void gles_clear(unsigned what, const float rgba[4]) {
     GLbitfield m=0; if(!g_inited) return;
     if (what & 1) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         float r = rgba ? rgba[0] : 0.0f, g = rgba ? rgba[1] : 0.0f, b = rgba ? rgba[2] : 0.0f, a = rgba ? rgba[3] : 1.0f;
         /* Soften bright cyan 3D clear color so any gap under the SKYBOXI skirt matches the horizon haze */
         if (b > 0.60f && g > 0.40f && r < 0.50f) {
@@ -506,6 +507,7 @@ static void gles_clear(unsigned what, const float rgba[4]) {
     if (what & 2) { glDepthMask(GL_TRUE); m |= GL_DEPTH_BUFFER_BIT; }
     if (what & 4) { m |= GL_STENCIL_BUFFER_BIT; }
     if (m) glClear(m);
+    if (g_fbo_bound) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 }
 static float g_proj[16], g_mv[16];
 static void mat_copy(float *d,const float*s){ memcpy(d,s,16*sizeof(float)); }
@@ -555,7 +557,8 @@ static void gles_view_frustum(const float frustum[6]) {
       g_proj[10]=-(f+n)/(f-n); g_proj[11]=-1.0f; g_proj[14]=-(2*f*n)/(f-n); }
 }
 static void gles_view_2d(int w, int h, float left, float right, float bottom, float top) {
-    (void)w;(void)h;
+    if (g_fbo_bound) gles_viewport(0, 0, w > 0 ? w : 1, h > 0 ? h : 1);
+    else gles_viewport(0,0,g_w>0?g_w:w,g_h>0?g_h:h);
     gles_viewport(0,0,g_w>0?g_w:w,g_h>0?g_h:h);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
