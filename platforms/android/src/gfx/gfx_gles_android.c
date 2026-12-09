@@ -438,6 +438,8 @@ static void diag_fbo(void) {
 static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     GLuint tex = 0, fbo = 0, depth = 0;
     if (!t || !g_inited || w <= 0 || h <= 0) return 0;
+    /* Upgrade 1024x64 mirror FBO to 2048x128 for sharp mirrors */
+    if (w <= 1024 && h <= 256) { w *= 2; h *= 2; }
     memset(t, 0, sizeof(*t));
     while (glGetError() != GL_NO_ERROR) {}
 
