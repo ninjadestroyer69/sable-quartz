@@ -3052,7 +3052,7 @@ static int mirror_target(void) {
     static unsigned refused_frame;
     char line[200];
     GlTarget neu;
-    int was, want_w = g_mirror_w, want_h = g_mirror_h;
+    int was, want_w = g_mirror_w < 2048 ? 2048 : g_mirror_w, want_h = g_mirror_h < 128 ? 128 : g_mirror_h;
     {
         /* Port choice (the game renders at the texture's size whatever it is): a target wider than the limit is halved
            both ways until it fits, its shape kept (the view's horizontal field comes from that shape). The limit is

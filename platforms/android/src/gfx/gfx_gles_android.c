@@ -439,8 +439,6 @@ static void diag_fbo(void) {
 static int gles_target_create(GlTarget *t, int w, int h, int with_depth) {
     GLuint tex = 0, fbo = 0, depth = 0;
     if (!t || !g_inited || w <= 0 || h <= 0) return 0;
-    /* Upgrade 1024x64 mirror FBO to 2048x128 for sharp mirrors */
-    if (w <= 1024 && h <= 256) { w *= 2; h *= 2; }
     memset(t, 0, sizeof(*t));
     while (glGetError() != GL_NO_ERROR) {}
 
@@ -1355,6 +1353,11 @@ static void prog_set_uniforms(GfxProg *p) {
             glBindTexture(GL_TEXTURE_CUBE_MAP, (GLuint)g_maps_tex[i]);
         } else {
             glBindTexture(GL_TEXTURE_2D, g_maps_tex[i] ? (GLuint)g_maps_tex[i] : g_tex_white);
+            { int tw = 0, th = 0;
+              if (g_maps_tex[i] && tex_dims_get((GLuint)g_maps_tex[i], &tw, &th) && tw >= 512 && th >= 32 && tw >= th * 8) {
+                  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+                  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+              } }
         }
         glUniform1i(p->uMap[u], u);
     }
