@@ -124,74 +124,45 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         uint32_t tail  = rd32(data + 0x10);
         uint32_t flag  = rd32(data + 0x14);
         if (magic == 0x960524e9u && flag == 0x04000020u && (size_t)tail + 0x20 < size) {
-            size_t enc_len = (size - (size_t)tail) - 0x1E;
-            uint8_t *backup = (uint8_t *)malloc(enc_len);
+            size_t start;
+            size_t enc_end;
+            size_t enc_len;
+            uint8_t *backup;
+            size_t p;
+            uint8_t prev_k;
+            int have_prev;
+            start = 0x14 + ((size - 20) % 128);
+            enc_end = size - (size_t)tail;
+            if (enc_end <= start) return 0;
+            enc_len = enc_end - start;
+            backup = (uint8_t *)malloc(enc_len);
             if (!backup) return 0;
-            memcpy(backup, data + 0x1E, enc_len);
-            size_t j;
-            size_t vj = ((0x1E4 - 0x1E) / 128) * 128;
-            uint8_t prev_k = 0, vk = 0;
-            for (j = 0; j < enc_len; j += 128) {
-                size_t blen = (enc_len - j < 128) ? (enc_len - j) : 128;
-                uint16_t freq[256];
-                memset(freq, 0, sizeof(freq));
-                size_t c;
-                for (c = 0; c < blen; c++) {
-                    freq[data[0x1E + j + c]]++;
-                }
-                uint8_t dom_b = 0;
-                uint16_t dom_cnt = 0;
-                size_t dc;
-                for (c = 0; c < 256; c++) {
-                    if (freq[c] > dom_cnt) {
-                        dom_cnt = freq[c];
-                        dom_b = (uint8_t)c;
-                    }
-                }
-                uint8_t k;
-                if (dom_cnt >= 16) {
-                    k = dom_b;
-                } else {
-                    int margin;
-                    k = ams1_best_key(data + 0x1E + j, 0x1E + j, blen, &margin);
-                    if (j > 0 && margin < 4) k = prev_k;
+            memcpy(backup, data + start, enc_len);
+            prev_k = 0;
+            have_prev = 0;
+            for (p = start; p < enc_end; p += 128) {
+                size_t blen = (enc_end - p < 128) ? (enc_end - p) : 128;
+                int margin;
+                uint8_t k = ams1_best_key(data + p, p, blen, &margin);
+                if (margin < 4 && have_prev) k = prev_k;
+                if (p <= 0x1E4 && 0x1E4 < p + blen) {
+                    k = (uint8_t)(data[0x1E4] ^ 0xC8);
                 }
                 prev_k = k;
-                if (j == vj) vk = k;
-#ifdef AMS1_TIMING
-                static clock_t t0 = 0;
-                if (j == 0) t0 = clock();
-                clock_t dt = clock() - t0;
-                /* Could log here: project log function would go here */
-#endif
-                size_t t;
-                for (t = 0; t < blen; t++) {
-                    data[0x1E + j + t] ^= k;
+                have_prev = 1;
+                {
+                    size_t t;
+                    for (t = 0; t < blen; t++) {
+                        data[p + t] ^= k;
+                    }
                 }
             }
             if (version_ok(data + 0x1E4)) {
                 free(backup);
                 return 1;
             }
-            if (vj < enc_len) {
-                uint8_t cur = vk;
-                int k2;
-                size_t kj = vj;
-                size_t blen_j = (enc_len - vj < 128) ? (enc_len - vj) : 128;
-                size_t t;
-                for (k2 = 0; k2 < 256; k2++) {
-                    for (t = 0; t < blen_j; t++) {
-                        data[0x1E + vj + t] ^= (uint8_t)(cur ^ k2);
-                    }
-                    if (version_ok(data + 0x1E4)) {
-                        free(backup);
-                        return 1;
-                    }
-                    cur = (uint8_t)k2;
-                }
-            }
-            /* On final failure: memcpy the backup back to data + 0x1E, free it, return 0. */
-            memcpy(data + 0x1E, backup, enc_len);
+            /* On final failure: restore backup and return 0. */
+            memcpy(data + start, backup, enc_len);
             free(backup);
             return 0;
         }
