@@ -1327,6 +1327,7 @@ static int line_key(const char *line, const char *key, char *out, size_t cap) {
 static int veh_key(const char *line, const char *key, char *out, size_t cap) {
     const char *p = line;
     size_t n = strlen(key), k = 0;
+    int quoted = 0;
     while (*p == ' ' || *p == '\t') p++;
     if (strncasecmp(p, key, n) != 0) return 0;
     p += n;
@@ -1335,13 +1336,21 @@ static int veh_key(const char *line, const char *key, char *out, size_t cap) {
     p++;
     while (*p == ' ' || *p == '\t') p++;
     if (*p == '"') {
+        quoted = 1;
         for (p++; p[k] && p[k] != '"' && p[k] != '\r' && p[k] != '\n'; k++) {
         }
     } else {
         for (; p[k] && p[k] != '\r' && p[k] != '\n' && !(p[k] == '/' && p[k + 1] == '/'); k++) {
         }
-        while (k > 0 && (p[k - 1] == ' ' || p[k - 1] == '\t')) k--;
     }
+    /* Strip trailing inline // comment and whitespace (e.g. Upgrades=foo.ini //_L3.ini) */
+    if (!quoted) {
+        size_t j;
+        for (j = 0; j + 1 < k; j++) {
+            if (p[j] == '/' && p[j + 1] == '/') { k = j; break; }
+        }
+    }
+    while (k > 0 && (p[k - 1] == ' ' || p[k - 1] == '\t')) k--;
     if (k + 1 > cap) k = cap - 1;
     memcpy(out, p, k);
     out[k] = 0;
