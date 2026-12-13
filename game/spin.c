@@ -16686,6 +16686,7 @@ static int room_draw(float x, float y, float w, float h, const SpinCarView *cv) 
         gfx_blend(1);
         gfx_depth_write(0);
         /* The shadows come at the start of the last bucket (spec_ombres 6.6). */
+        shadow = 0; /* showroom floor shadow disabled (desynced silhouette) */
         draw_pass(0, 0, &dc, dist * dist, shadow ? 1 : 0);
         if (shadow) {
             cache_end(&dc);
