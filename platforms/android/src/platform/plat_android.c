@@ -365,18 +365,35 @@ int plat_dedicated(void) { return 0; }
 
 /* audio */
 static SDL_AudioStream *g_audio;
-static int g_audio_frames = 1024;
+static int g_audio_frames = 512;
 int plat_audio_open(int rate, int frames) {
-    SDL_AudioSpec spec; spec.format=SDL_AUDIO_S16; spec.channels=2; spec.freq=rate;
+    SDL_AudioSpec spec;
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+        SDL_InitSubSystem(SDL_INIT_AUDIO);
+    }
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    spec.freq = rate;
     g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    if (!g_audio) { android_log("audio open failed: %s", SDL_GetError()); return -1; }
-    g_audio_frames = frames > 0 ? frames : 1024;
+    if (!g_audio) {
+        android_log("audio open failed: %s", SDL_GetError());
+        return 0;
+    }
+    g_audio_frames = frames > 0 ? frames : 512;
     SDL_ResumeAudioStreamDevice(g_audio);
-    return 0;
+    android_log("audio opened: rate=%d frames=%d", rate, g_audio_frames);
+    return 1;
 }
 void plat_audio_write(const int16_t *block) {
-    if(!g_audio||!block) return;
-    SDL_PutAudioStreamData(g_audio, block, g_audio_frames * 2 * (int)sizeof(int16_t));
+    int block_bytes;
+    if (!g_audio || !block) return;
+    block_bytes = g_audio_frames * 2 * (int)sizeof(int16_t);
+    while (g_audio && SDL_GetAudioStreamQueued(g_audio) > block_bytes * 3) {
+        SDL_Delay(2);
+    }
+    if (g_audio) {
+        SDL_PutAudioStreamData(g_audio, block, block_bytes);
+    }
 }
 void plat_audio_close(void) { android_audio_shutdown(); }
-void android_audio_shutdown(void) { if(g_audio){ SDL_DestroyAudioStream(g_audio); g_audio=NULL; } }
+void android_audio_shutdown(void) { if (g_audio) { SDL_DestroyAudioStream(g_audio); g_audio = NULL; } }
