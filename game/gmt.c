@@ -133,11 +133,37 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             uint8_t prev_k = 0, vk = 0;
             for (j = 0; j < enc_len; j += 128) {
                 size_t blen = (enc_len - j < 128) ? (enc_len - j) : 128;
-                int margin;
-                uint8_t k = ams1_best_key(data + 0x1E + j, 0x1E + j, blen, &margin);
-                if (j > 0 && margin < 4) k = prev_k;
+                uint16_t freq[256];
+                memset(freq, 0, sizeof(freq));
+                size_t c;
+                for (c = 0; c < blen; c++) {
+                    freq[data[0x1E + j + c]]++;
+                }
+                uint8_t dom_b = 0;
+                uint16_t dom_cnt = 0;
+                size_t dc;
+                for (c = 0; c < 256; c++) {
+                    if (freq[c] > dom_cnt) {
+                        dom_cnt = freq[c];
+                        dom_b = (uint8_t)c;
+                    }
+                }
+                uint8_t k;
+                if (dom_cnt >= 16) {
+                    k = dom_b;
+                } else {
+                    int margin;
+                    k = ams1_best_key(data + 0x1E + j, 0x1E + j, blen, &margin);
+                    if (j > 0 && margin < 4) k = prev_k;
+                }
                 prev_k = k;
                 if (j == vj) vk = k;
+#ifdef AMS1_TIMING
+                static clock_t t0 = 0;
+                if (j == 0) t0 = clock();
+                clock_t dt = clock() - t0;
+                /* Could log here: project log function would go here */
+#endif
                 size_t t;
                 for (t = 0; t < blen; t++) {
                     data[0x1E + j + t] ^= k;
