@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "gmt.h"
+#include "glview.h"
 #include "gmtcrypt.h"
 #include "port.h"
 #include "shaders.h"
@@ -156,6 +157,16 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         data[p + t] ^= k;
                     }
                 }
+            }
+            {
+                char _ams1log[160];
+                snprintf(_ams1log, sizeof(_ams1log),
+                         "ams1-gmt: size=%zu tail=%u start=0x%zx k_1e4=0x%02x ok=%d ver_bytes=%02x%02x%02x%02x",
+                         size, (unsigned)tail, start, (unsigned)(data[0x1E4] ^ 0xC8),
+                         version_ok(data + 0x1E4) ? 1 : 0,
+                         (unsigned)data[0x1E4], (unsigned)data[0x1E5],
+                         (unsigned)data[0x1E6], (unsigned)data[0x1E7]);
+                glview_log(_ams1log);
             }
             if (version_ok(data + 0x1E4)) {
                 free(backup);
