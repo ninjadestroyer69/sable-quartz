@@ -126,34 +126,28 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         uint32_t flag  = rd32(data + 0x14);
         if (magic == 0x960524e9u && flag == 0x04000020u && (size_t)tail + 0x20 < size) {
             size_t start;
-            size_t enc_end;
-            size_t enc_len;
-            uint8_t *backup;
             size_t p;
-            uint8_t k_1e4_used;
+            uint8_t prev_k;
+            int have_prev;
+            int blocks;
+            int weak_blocks;
             start = 0x14 + ((size - 20) % 128);
-            enc_end = size - (size_t)tail;
-            if (enc_end <= start) return 0;
-            enc_len = enc_end - start;
-            backup = (uint8_t *)malloc(enc_len);
-            if (!backup) return 0;
-            memcpy(backup, data + start, enc_len);
-            k_1e4_used = 0;
-            for (p = start; p < enc_end; p += 128) {
-                size_t blen = (enc_end - p < 128) ? (enc_end - p) : 128;
+            if (start >= size) return 0;
+            prev_k = 0;
+            have_prev = 0;
+            blocks = 0;
+            weak_blocks = 0;
+            for (p = start; p < size; p += 128) {
+                size_t blen = (size - p < 128) ? (size - p) : 128;
                 uint8_t k;
+                blocks++;
                 if (p <= 0x1E4 && 0x1E4 < p + blen) {
                     k = (uint8_t)(data[0x1E4] ^ 0xC8);
-                    k_1e4_used = k;
                 } else {
                     int freq[256];
                     int i;
                     int dom;
                     int cnt;
-                    uint8_t a;
-                    uint8_t b;
-                    int sa;
-                    int sb;
                     memset(freq, 0, sizeof(freq));
                     for (i = 0; i < (int)blen; i++) {
                         freq[data[p + i]]++;
@@ -167,16 +161,20 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         }
                     }
                     if (cnt >= 16) {
-                        a = (uint8_t)dom;
-                        b = (uint8_t)(dom ^ 0xFF);
-                        sa = ams1_score_key(data + p, p, blen, a);
-                        sb = ams1_score_key(data + p, p, blen, b);
+                        uint8_t a = (uint8_t)dom;
+                        uint8_t b = (uint8_t)(dom ^ 0xFF);
+                        int sa = ams1_score_key(data + p, p, blen, a);
+                        int sb = ams1_score_key(data + p, p, blen, b);
                         k = (sb > sa) ? b : a;
                     } else {
                         int margin;
+                        weak_blocks++;
                         k = ams1_best_key(data + p, p, blen, &margin);
+                        if (margin < 2 && have_prev) k = prev_k;
                     }
                 }
+                prev_k = k;
+                have_prev = 1;
                 {
                     size_t t;
                     for (t = 0; t < blen; t++) {
@@ -186,22 +184,20 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             }
             {
                 char _ams1log[200];
+                uint32_t pc = rd32(data + 0x184);
+                uint32_t to = rd32(data + 0x188);
+                uint32_t mat_off = rd32(data);
+                uint32_t mat_count = 0;
+                if ((size_t)mat_off + 4 + 4 <= size) mat_count = rd32(data + (size_t)mat_off + 4);
                 snprintf(_ams1log, sizeof(_ams1log),
-                         "ams1-gmt: size=%zu tail=%u start=0x%zx k_1e4=0x%02x ok=%d 184=%08x 188=%08x 18C=%08x 190=%08x",
-                         size, (unsigned)tail, start, (unsigned)k_1e4_used,
-                         version_ok(data + 0x1E4) ? 1 : 0,
-                         (unsigned)rd32(data + 0x184), (unsigned)rd32(data + 0x188),
-                         (unsigned)rd32(data + 0x18C), (unsigned)rd32(data + 0x190));
+                         "ams1-gmt: size=%zu tail=%u start=0x%zx blocks=%d weak=%d mats=%u pc=%u to=%u",
+                         size, (unsigned)tail, start, blocks, weak_blocks, (unsigned)mat_count, (unsigned)pc, (unsigned)to);
                 glview_log(_ams1log);
             }
-            if (version_ok(data + 0x1E4)) {
-                free(backup);
-                return 1;
+            if (rd32(data + 0x184) < 1 || rd32(data + 0x184) > 4096 || rd32(data + 0x188) >= size) {
+                return 0;
             }
-            /* On final failure: restore backup and return 0. */
-            memcpy(data + start, backup, enc_len);
-            free(backup);
-            return 0;
+            return version_ok(data + 0x1E4) ? 1 : 0;
         }
     }
     /* Fall back to original rFactor 1 path: decryption failed. */
