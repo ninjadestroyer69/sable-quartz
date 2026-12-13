@@ -1179,7 +1179,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
         /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
         sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        #ifdef MF_RECOVER_BLACK_TEXELS
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        #endif
     }
     sb_add(&fsw, " if (uTestOn > 0 && t0.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
