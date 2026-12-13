@@ -664,6 +664,13 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     memset(prim, 0, sizeof(*prim));
     prim->material = (int)rd32(rec + 56);
     prim->tag = pi->tag;
+    if (mesh->material_count > 0) {
+        if (prim->material < 0 || prim->material >= mesh->material_count) {
+            prim->material = 0;
+        }
+    } else {
+        prim->material = 0;
+    }
     if (prim->material >= 0 && prim->material < mesh->material_count) {
         uv_set = mesh->materials[prim->material].uv_set;
     }
