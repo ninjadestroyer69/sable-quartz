@@ -2888,6 +2888,19 @@ static MeshReq *gen_mesh_req(MeshReqs *reqs, const char *mesh, const char *norm,
               : gen_shadow(line, "SHADOWCASTER=(", &r->sspec, r->blot, sizeof(r->blot)) ? 1 : 0;
     r->recv = strstr(line, "SHADOWRECEIVER=TRUE") != 0 || strstr(line, "SHADOWRECEIVER=(TRUE") != 0;
     r->reflect = strstr(line, "REFLECT=TRUE") != 0;
+    /* Hide commented-out debries*.gmt scraps (floating debris meshes) */
+    {
+        const char *bn = r->file;
+        const char *sl = strrchr(bn, '/');
+        const char *bs = strrchr(bn, '\\');
+        if (sl) bn = sl + 1;
+        if (bs && bs > bn) bn = bs + 1;
+        if ((bn[0]=='d'||bn[0]=='D') && (bn[1]=='e'||bn[1]=='E') && (bn[2]=='b'||bn[2]=='B') &&
+            (bn[3]=='r'||bn[3]=='R') && (bn[4]=='i'||bn[4]=='I') && (bn[5]=='e'||bn[5]=='E') &&
+            (bn[6]=='s'||bn[6]=='S')) {
+            r->reg = r->reg_only = 1;
+        }
+    }
     return r;
 }
 
@@ -3210,9 +3223,24 @@ static void parse_gen(const char *text, const GenCtx *ctx, MeshReqs *list, GenDi
         }
         {
             MeshReq *r = gen_mesh_req(list, mesh, norm, line, top);
-            /* Skip impossible LOD ranges (LODIn >= LODOut hides unused meshes in RFE mods) */
-            if (r && r->lod_in > 0.0f && r->lod_out > 0.0f && r->lod_in >= r->lod_out) {
-                r->reg = r->reg_only = 1;
+            if (r) {
+                /* Skip impossible LOD ranges (LODIn >= LODOut hides unused meshes in RFE mods) */
+                if (r->lod_in > 0.0f && r->lod_out > 0.0f && r->lod_in >= r->lod_out) {
+                    r->reg = r->reg_only = 1;
+                }
+                /* Hide commented-out debries*.gmt scraps (floating debris meshes) */
+                {
+                    const char *bn = r->file;
+                    const char *sl = strrchr(bn, '/');
+                    const char *bs = strrchr(bn, '\\');
+                    if (sl) bn = sl + 1;
+                    if (bs && bs > bn) bn = bs + 1;
+                    if ((bn[0]=='d'||bn[0]=='D') && (bn[1]=='e'||bn[1]=='E') && (bn[2]=='b'||bn[2]=='B') &&
+                        (bn[3]=='r'||bn[3]=='R') && (bn[4]=='i'||bn[4]=='I') && (bn[5]=='e'||bn[5]=='E') &&
+                        (bn[6]=='s'||bn[6]=='S')) {
+                        r->reg = r->reg_only = 1;
+                    }
+                }
             }
         }
     }
@@ -13809,10 +13837,10 @@ static int is_spinning_wheel_mesh(const char *file) {
     char buf[128];
     int i;
     static const char *const no[] = {
-        "_LFS.", "_RFS.", "_LRS.", "_RRS.", "_PART", "SHADOW",
-        "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "COCKPIT", "MIRROR", "WINDOW", "GLASS"
+        "WHEEL_PART", "_PART", "DG_", "_LFS", "_RFS", "_LRS", "_RRS", "SHADOW",
+        "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "DEBRIES", "COCKPIT", "MIRROR", "WINDOW", "GLASS"
     };
-    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "HUB", "SPINDLE", "SPIN"};
+    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "HUB"};
     if (!file || !file[0]) return 0;
     for (i = 0; file[i] && i < (int)sizeof(buf) - 1; i++) {
         char c = file[i];
@@ -14057,9 +14085,20 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                     g_inst[r->inst].aux_corner = aux;
                     mark_corner(first, aux, 0, 0);
                 } else {
-                    /* Only actual wheel/tyre/rim/disc/spindle meshes may spin or steer. */
+                    /* Only actual wheel/tyre/rim/disc/hub meshes may spin or steer. */
                     if (corner >= 1 && corner <= 8 && !is_spinning_wheel_mesh(r->file)) {
-                        corner = 0;
+                        char ubuf[128];
+                        int ui;
+                        int has_spin = 0;
+                        int has_part = 0;
+                        for (ui = 0; r->file[ui] && ui < (int)sizeof(ubuf) - 1; ui++) {
+                            char c = r->file[ui];
+                            ubuf[ui] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+                        }
+                        ubuf[ui] = 0;
+                        if (strstr(ubuf, "SPIN")) has_spin = 1;
+                        if (strstr(ubuf, "PART")) has_part = 1;
+                        if (!(has_spin && !has_part)) corner = 0;
                     }
                     mark_corner(first, corner, corner >= 1 && corner <= 4 && by_token >= 1 && by_token <= 4, 1);
                 }
