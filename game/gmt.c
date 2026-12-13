@@ -445,6 +445,11 @@ static void read_matrix(const uint8_t *data, size_t size, float m[16]) {
     if (size >= 0xf8 + 64) {
         for (i = 0; i < 16; i++) {
             m[i] = rdf(data + 0xf8 + i * 4);
+            if (!isfinite(m[i]) || fabsf(m[i]) > 1000.0f) {
+                memset(m, 0, sizeof(float) * 16);
+                m[0] = m[5] = m[10] = m[15] = 1.0f;
+                return;
+            }
             if (m[i] != 0.0f) {
                 zero = 0;
             }
