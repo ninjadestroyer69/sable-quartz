@@ -68,8 +68,8 @@ void mas_index_free(MasIndex *index);
 /* The file window of one scene file, a track SCN or a vehicle's expanded GEN (spec_shared.md 2): its SearchPath
    folders and MASFile archives, in file order. A name is looked up relative to the game folder, then in each
    SearchPath folder, then in each MAS (base name). Folder listings are read once and kept. */
-#define MAS_SEARCH_PATHS 16
-#define MAS_SEARCH_MAS 16
+#define MAS_SEARCH_PATHS 64
+#define MAS_SEARCH_MAS 64
 
 typedef struct MasDir {
     char path[PATH_CAP];

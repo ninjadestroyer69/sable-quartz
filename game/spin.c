@@ -3006,6 +3006,59 @@ static void parse_gen(const char *text, const GenCtx *ctx, MeshReqs *list, GenDi
             }
             /* The new block's parent instance is the nearest instance around it (the feeler generation looks for its
                instances under SLOT<ID>, as the game does). */
+            /* Wheel/spindle ancestry check: prevent wheel transforms from inheriting into body/window/wing parts */
+            if (opens >= 0) {
+                const char *open_name = g_inst[opens].name;
+                int is_top_level_non_wheel = 0;
+                int tk;
+                static const char *const top_level_keys[] = {
+                    "WINDOW", "FWING", "RWING", "BODY", "COCKPIT", "HELMET", "DRIVER",
+                    "ARMS", "WHEEL", "MIRROR", "SPOILER", "HALO"
+                };
+                for (tk = 0; tk < 12; tk++) {
+                    if (strcasecmp(open_name, top_level_keys[tk]) == 0) {
+                        is_top_level_non_wheel = 1;
+                        break;
+                    }
+                }
+                if (!is_top_level_non_wheel) {
+                    if (strncasecmp(open_name, "DEBRIS", 6) == 0 ||
+                        strncasecmp(open_name, "FDEBRIS", 7) == 0 ||
+                        strncasecmp(open_name, "RDEBRIS", 7) == 0) {
+                        is_top_level_non_wheel = 1;
+                    }
+                }
+                if (is_top_level_non_wheel) {
+                    int ancestor_is_wheel = 0;
+                    int aw;
+                    int anc = -1;
+                    for (aw = 0; aw < depth; aw++) {
+                        anc = stack[aw];
+                        if (anc >= 0 && anc < g_inst_count) {
+                            const char *anc_name = g_inst[anc].name;
+                            if (strcasecmp(anc_name, "LFTIRE") == 0 ||
+                                strcasecmp(anc_name, "RFTIRE") == 0 ||
+                                strcasecmp(anc_name, "LRTIRE") == 0 ||
+                                strcasecmp(anc_name, "RRTIRE") == 0 ||
+                                strcasecmp(anc_name, "LFSPINDLE") == 0 ||
+                                strcasecmp(anc_name, "RFSPINDLE") == 0 ||
+                                strcasecmp(anc_name, "LRSPINDLE") == 0 ||
+                                strcasecmp(anc_name, "RRSPINDLE") == 0 ||
+                                aux_tyre_corner(anc_name) > 0) {
+                                ancestor_is_wheel = 1;
+                                break;
+                            }
+                        }
+                    }
+                    if (ancestor_is_wheel && anc >= 0) {
+                        /* Unwind depth back to the wheel/spindle level so this attaches above the wheel */
+                        while (depth > 0 && stack[depth - 1] != anc) {
+                            depth--;
+                        }
+                        if (depth > 0) depth--;
+                    }
+                }
+            }
             blks[depth] = -1;
             if (opens >= 0) {
                 int up = depth - 1;
@@ -3022,6 +3075,20 @@ static void parse_gen(const char *text, const GenCtx *ctx, MeshReqs *list, GenDi
             stack[depth] = opens;
             skip[depth] = 0;
             unrend[depth] = 0;
+            /* Hide intact-car body_damage overlay (pre-deformed damage shells) */
+            if (opens >= 0) {
+                const char *dn = g_inst[opens].name;
+                const char *q;
+                for (q = dn; *q; q++) {
+                    char c0 = q[0], c1 = q[1], c2 = q[2], c3 = q[3], c4 = q[4], c5 = q[5];
+                    if ((c0=='d'||c0=='D') && (c1=='a'||c1=='A') && (c2=='m'||c2=='M') &&
+                        (c3=='a'||c3=='A') && (c4=='g'||c4=='G') && (c5=='e'||c5=='E')) {
+                        unrend[depth] = 1;
+                        break;
+                    }
+                    if (!q[1]) break;
+                }
+            }
             vis[depth] = depth ? vis[depth - 1] : 0;
             if (opens >= 0) g_inst[opens].vis |= vis[depth];
             depth++;
@@ -3140,7 +3207,13 @@ static void parse_gen(const char *text, const GenCtx *ctx, MeshReqs *list, GenDi
             }
             continue;
         }
-        gen_mesh_req(list, mesh, norm, line, top);
+        {
+            MeshReq *r = gen_mesh_req(list, mesh, norm, line, top);
+            /* Skip impossible LOD ranges (LODIn >= LODOut hides unused meshes in RFE mods) */
+            if (r && r->lod_in > 0.0f && r->lod_out > 0.0f && r->lod_in >= r->lod_out) {
+                r->reg = r->reg_only = 1;
+            }
+        }
     }
 }
 
@@ -13941,6 +14014,10 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                     g_inst[r->inst].aux_corner = aux;
                     mark_corner(first, aux, 0, 0);
                 } else {
+                    /* Demote non-movable tyre to spindle if not moved by token */
+                    if (corner >= 1 && corner <= 4 && r->inst >= 0 && !g_inst[r->inst].moveable && by_token == 0) {
+                        corner += 4; /* spindle (5..8) instead of tyre (1..4) */
+                    }
                     mark_corner(first, corner, corner >= 1 && corner <= 4 && by_token >= 1 && by_token <= 4, 1);
                 }
                 if (r->inst >= 0 && strcasecmp(g_inst[r->inst].name, "WHEEL") == 0 && !g_steer_pivot_found) {
