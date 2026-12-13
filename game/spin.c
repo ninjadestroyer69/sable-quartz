@@ -3177,18 +3177,6 @@ static void parse_gen(const char *text, const GenCtx *ctx, MeshReqs *list, GenDi
            Visible= / Render= other than TRUE: not drawn (the port has no use for its collision either). The game keeps
            both in their instance, where the feeler generation of a race model sees them: read for that only. */
         if (strstr(line, "SHADOWOBJECT=") || render_off(line) || (depth > 0 && unrend[depth - 1])) {
-            int hidden = render_off(line) || (depth > 0 && unrend[depth - 1]);
-            /* ShadowObject on a visible mesh (no Render=False/Visible=False): draw normally, keep cast. */
-            if (strstr(line, "SHADOWOBJECT=") && !hidden) {
-                MeshReq *r = gen_mesh_req(list, mesh, norm, line, top);
-                if (r) {
-                    if (!r->cast) r->cast = 1;
-                    if (r->lod_in > 0.0f && r->lod_out > 0.0f && r->lod_in >= r->lod_out) {
-                        r->reg = r->reg_only = 1;
-                    }
-                }
-                continue;
-            }
             /* A model's shadow mesh is read when its shadow is made (spec_ombres 1.2; the showroom's scene has every
                shadow, 2.4): kept apart from the parts (shadow_mesh_add), never drawn. A mesh not drawn casts all the
                same (spec_ombres 1.1, read again on 27 November 2026): the reader makes the projector of a ShadowCaster
@@ -6723,6 +6711,9 @@ static void susp_prepare(void) {
     short all = dv_find("SUSPENSION");
     int k, p, v;
     susp_free(g_m);
+    /* Disabled: suspension vertex pulling causes stretched/rotated arms on some mods. */
+    g_m->susp_n = 0;
+    return;
     for (k = 0; k < 4; k++) {
         short inst = dv_find(g_m->susp_ins[k]);
         int whole = inst >= 0, mesh = -1;
@@ -10286,6 +10277,9 @@ static int follow_inst_ok(int i) {
     for (k = 0; k < 4; k++) {
         if (g_m->susp_ins[k][0] && strcasecmp(in->name, g_m->susp_ins[k]) == 0) return 0;
     }
+    /* Never follow/drag major body parts or debris (nosecones/sidepods/wings) with suspension/wheels. */
+    if (strcasecmp(in->name, "FWING") == 0 || strcasecmp(in->name, "RWING") == 0 || strcasecmp(in->name, "BODY") == 0) return 0;
+    if (strncasecmp(in->name, "DEBRIS", 6) == 0) return 0;
     return 1;
 }
 
@@ -13814,8 +13808,11 @@ static int load_vehicle_do(const char *veh_path, const SpinUpgradePick *picks, i
 static int is_spinning_wheel_mesh(const char *file) {
     char buf[128];
     int i;
-    static const char *const no[] = {"_LFS.", "_RFS.", "_LRS.", "_RRS.", "_PART", "SHADOW"};
-    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "HUB"};
+    static const char *const no[] = {
+        "_LFS.", "_RFS.", "_LRS.", "_RRS.", "_PART", "SHADOW",
+        "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "COCKPIT", "MIRROR", "WINDOW", "GLASS"
+    };
+    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "HUB", "SPINDLE", "SPIN"};
     if (!file || !file[0]) return 0;
     for (i = 0; file[i] && i < (int)sizeof(buf) - 1; i++) {
         char c = file[i];
@@ -14060,21 +14057,9 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                     g_inst[r->inst].aux_corner = aux;
                     mark_corner(first, aux, 0, 0);
                 } else {
-                    /* Non-wheel meshes should not roll/steer with wheel corners. */
-                    if (corner >= 1 && corner <= 8 && by_token == 0 && !is_spinning_wheel_mesh(r->file)) {
-                        char ubuf[128];
-                        int ui;
-                        int has_spin = 0;
-                        for (ui = 0; r->file[ui] && ui < (int)sizeof(ubuf) - 1; ui++) {
-                            char c = r->file[ui];
-                            ubuf[ui] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
-                        }
-                        ubuf[ui] = 0;
-                        if (strstr(ubuf, "SPIN")) has_spin = 1;
-                        if (!has_spin) corner = 0;
-                    } else if (corner >= 1 && corner <= 4 && r->inst >= 0 && !g_inst[r->inst].moveable && by_token == 0) {
-                        /* Fallback: demote non-movable tyre to spindle */
-                        corner += 4; /* spindle (5..8) instead of tyre (1..4) */
+                    /* Only actual wheel/tyre/rim/disc/spindle meshes may spin or steer. */
+                    if (corner >= 1 && corner <= 8 && !is_spinning_wheel_mesh(r->file)) {
+                        corner = 0;
                     }
                     mark_corner(first, corner, corner >= 1 && corner <= 4 && by_token >= 1 && by_token <= 4, 1);
                 }
