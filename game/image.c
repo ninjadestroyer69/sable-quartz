@@ -373,7 +373,8 @@ static void pic_texel(const Pic *p, const uint8_t *s, uint8_t *o) {
         o[0] = widen((v >> 10) & 31u, 5);
         o[1] = widen((v >> 5) & 31u, 5);
         o[2] = widen(v & 31u, 5);
-        o[3] = p->px == PX_A555 && !(v & 0x8000u) ? 0 : 255;
+        /* 16-bit TGA RGB555/ARGB1555: keep opaque (alpha bit is often unset/undefined in mod TGAs) */
+        o[3] = 255;
         break;
     case PX_GREY:
         o[0] = o[1] = o[2] = s[0], o[3] = 255;
