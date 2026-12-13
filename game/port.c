@@ -229,7 +229,11 @@ static const PortDef k_port[PORT_CHOICES] = {
     [PORT_PROJECTOR_PER_CAR] = {"~Projector Per Car", 1.0f, NAN, 1.0f},
     [PORT_MOD_ARCHIVES] = {"~Mod Archives", 1.0f, NAN, 2.0f},
     [PORT_MOD_MENUS] = {"~Mod Menus", 0.0f, NAN, 0.0f},
+    #ifdef __ANDROID__
+    [PORT_MODS_FOLDER_ONLY] = {"~Mods Folder Only", 1.0f, NAN, 0.0f},
+#else
     [PORT_MODS_FOLDER_ONLY] = {"~Mods Folder Only", 1.0f, NAN, 1.0f},
+#endif
     [PORT_MOD_FOLDERS] = {"~Mod Folders", 1.0f, NAN, 1.0f},
     [PORT_MENU_THEME] = {"~Menu Theme", 0.0f, NAN, 0.0f},
     [PORT_THEME_SCREENS] = {"~Theme Screens", 0.0f, NAN, 0.0f},
