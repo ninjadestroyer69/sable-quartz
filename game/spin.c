@@ -13847,9 +13847,10 @@ static int is_spinning_wheel_mesh(const char *file) {
     int i;
     static const char *const no[] = {
         "WHEEL_PART", "_PART", "DG_", "_LFS", "_RFS", "_LRS", "_RRS", "SHADOW",
-        "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "DEBRIES", "COCKPIT", "MIRROR", "WINDOW", "GLASS"
+        "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "DEBRIES", "COCKPIT", "MIRROR", "WINDOW", "GLASS",
+        "CALIPER", "BRAKE", "BRK", "UPRIGHT", "DUCT"
     };
-    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "HUB"};
+    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT"};
     if (!file || !file[0]) return 0;
     for (i = 0; file[i] && i < (int)sizeof(buf) - 1; i++) {
         char c = file[i];
@@ -13918,7 +13919,27 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
     free(text);
     text = 0;
     load_cockpit_info(veh_path, cockpit, variant == VARIANT_RACE);
-    if (veh_ref(upgrades, ".ini", path, sizeof(path))) parse_upgrade_defs(path, &g_ld_defs, picks, pick_count);
+    if (veh_ref(upgrades, ".ini", path, sizeof(path))) {
+        SpinUpgradePick defp[32];
+        const char *types[32];
+        int levels[32];
+        int np = 0;
+        int k;
+        const SpinUpgradePick *use_picks = picks;
+        int use_count = pick_count;
+        /* Showroom with no explicit picks: use vehicle default/AI upgrade levels (like race path)
+           so class-specific tokens such as EXTRA_MAS resolve. */
+        if (variant == VARIANT_SPINNER && pick_count == 0) {
+            np = phys_veh_levels(veh_path, 1, types, levels, 32);
+            for (k = 0; k < np; k++) {
+                defp[k].type = types[k];
+                defp[k].level = levels[k];
+            }
+            use_picks = defp;
+            use_count = np;
+        }
+        parse_upgrade_defs(path, &g_ld_defs, use_picks, use_count);
+    }
     /* Same fallback as the game: a missing spinner GEN falls back to the vehicle's normal GEN. A scene file given for a
        body (the multiplayer's temporary vehicle) is its own. */
     if (scn_body(veh_path)) {
@@ -14094,8 +14115,11 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                     g_inst[r->inst].aux_corner = aux;
                     mark_corner(first, aux, 0, 0);
                 } else {
-                    /* Only actual wheel/tyre/rim/disc/hub meshes may spin or steer. */
-                    if (corner >= 1 && corner <= 8 && !is_spinning_wheel_mesh(r->file)) {
+                    /* Only actual wheel/tyre/rim/disc/rotor/glow/nut meshes spin; calipers/brakes steer but don't spin. */
+                    if (corner >= 1 && corner <= 4 && by_token == 0 && !is_spinning_wheel_mesh(r->file)) {
+                        /* Demote front/rear non-spinning tyre-corner meshes to non-spinning spindle corner (steers, no spin). */
+                        corner = corner + 4;
+                    } else if (corner >= 5 && corner <= 8 && !is_spinning_wheel_mesh(r->file)) {
                         char ubuf[128];
                         int ui;
                         int has_spin = 0;
@@ -16435,19 +16459,17 @@ static void draw_pass(int opaque, int sky, DrawCache *dc, float lod_d2, int last
    draws now. 1 when the map is made. */
 static int room_shadow_map(float lod_d2) {
     const SpinModelShadow *sh = &g_m->shadow;
-    float a = -(g_yaw + 180.0f) * 0.017453293f, s = sinf(a), c = cosf(a);
-    float off[3], dir[3], centre[3], mv[16];
+    float off[3], centre[3], mv[16];
     const float *l = g_view.light_dir;
     int i;
     if (g_variant != VARIANT_SPINNER || !sh->valid) return 0;
     room_car_offset(off);
-    /* The room's light in the turntable's space: the table is turned by yaw + 180 degrees about the vertical. */
-    dir[0] = l[0] * c + l[2] * s;
-    dir[1] = l[1];
-    dir[2] = -l[0] * s + l[2] * c;
     for (i = 0; i < 3; i++) centre[i] = sh->c[i] + off[i];
-    if (!shadows_room_begin(&sh->spec, centre, sh->r, dir)) return 0;
+    if (!shadows_room_begin(&sh->spec, centre, sh->r, l)) return 0;
     memcpy(mv, shadows_light_view(), sizeof(mv));
+    /* Match turntable drawing: rotate car by yaw+180, then apply car offset. */
+    gfx_mat_rotate(mv, g_yaw, 0, 1, 0);
+    gfx_mat_rotate(mv, 180.0f, 0, 1, 0);
     gfx_mat_translate(mv, off[0], off[1], off[2]);
     gfx_basic_arrays_off(GFX_ARR_NRM | GFX_ARR_UV | GFX_ARR_COL);
     gfx_basic_arrays_on(GFX_ARR_POS);
