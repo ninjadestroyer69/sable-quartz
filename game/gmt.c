@@ -130,8 +130,7 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             size_t enc_len;
             uint8_t *backup;
             size_t p;
-            uint8_t prev_k;
-            int have_prev;
+            uint8_t k_1e4_used;
             start = 0x14 + ((size - 20) % 128);
             enc_end = size - (size_t)tail;
             if (enc_end <= start) return 0;
@@ -139,18 +138,45 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             backup = (uint8_t *)malloc(enc_len);
             if (!backup) return 0;
             memcpy(backup, data + start, enc_len);
-            prev_k = 0;
-            have_prev = 0;
+            k_1e4_used = 0;
             for (p = start; p < enc_end; p += 128) {
                 size_t blen = (enc_end - p < 128) ? (enc_end - p) : 128;
-                int margin;
-                uint8_t k = ams1_best_key(data + p, p, blen, &margin);
-                if (margin < 4 && have_prev) k = prev_k;
+                uint8_t k;
                 if (p <= 0x1E4 && 0x1E4 < p + blen) {
                     k = (uint8_t)(data[0x1E4] ^ 0xC8);
+                    k_1e4_used = k;
+                } else {
+                    int freq[256];
+                    int i;
+                    int dom;
+                    int cnt;
+                    uint8_t a;
+                    uint8_t b;
+                    int sa;
+                    int sb;
+                    memset(freq, 0, sizeof(freq));
+                    for (i = 0; i < (int)blen; i++) {
+                        freq[data[p + i]]++;
+                    }
+                    dom = 0;
+                    cnt = 0;
+                    for (i = 0; i < 256; i++) {
+                        if (freq[i] > cnt) {
+                            cnt = freq[i];
+                            dom = i;
+                        }
+                    }
+                    if (cnt >= 16) {
+                        a = (uint8_t)dom;
+                        b = (uint8_t)(dom ^ 0xFF);
+                        sa = ams1_score_key(data + p, p, blen, a);
+                        sb = ams1_score_key(data + p, p, blen, b);
+                        k = (sb > sa) ? b : a;
+                    } else {
+                        int margin;
+                        k = ams1_best_key(data + p, p, blen, &margin);
+                    }
                 }
-                prev_k = k;
-                have_prev = 1;
                 {
                     size_t t;
                     for (t = 0; t < blen; t++) {
@@ -159,13 +185,13 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                 }
             }
             {
-                char _ams1log[160];
+                char _ams1log[200];
                 snprintf(_ams1log, sizeof(_ams1log),
-                         "ams1-gmt: size=%zu tail=%u start=0x%zx k_1e4=0x%02x ok=%d ver_bytes=%02x%02x%02x%02x",
-                         size, (unsigned)tail, start, (unsigned)(data[0x1E4] ^ 0xC8),
+                         "ams1-gmt: size=%zu tail=%u start=0x%zx k_1e4=0x%02x ok=%d 184=%08x 188=%08x 18C=%08x 190=%08x",
+                         size, (unsigned)tail, start, (unsigned)k_1e4_used,
                          version_ok(data + 0x1E4) ? 1 : 0,
-                         (unsigned)data[0x1E4], (unsigned)data[0x1E5],
-                         (unsigned)data[0x1E6], (unsigned)data[0x1E7]);
+                         (unsigned)rd32(data + 0x184), (unsigned)rd32(data + 0x188),
+                         (unsigned)rd32(data + 0x18C), (unsigned)rd32(data + 0x190));
                 glview_log(_ams1log);
             }
             if (version_ok(data + 0x1E4)) {
