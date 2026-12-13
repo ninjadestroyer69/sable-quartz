@@ -51,6 +51,53 @@ static void crypt_apply(uint8_t *p, size_t n, uint64_t key) {
 /* An encrypted file decrypted in its own buffer (gmt_parse_full_owned): its first bytes are tried on a copy, up to the
    version string, and the whole file is decrypted only when they are a GMT; the plain bytes then start CRYPT_PREFIX in.
    0 when it is not one (the buffer is left as it was). */
+
+/* Plausibility check for a uint32_t interpreted as a float: small values are always plausible,
+   large values must be finite and in a reasonable range. */
+static int ams1_plausible(uint32_t u)
+{
+    float f;
+    memcpy(&f, &u, 4);
+    if (u < 0x10000u) return 1;
+    return isfinite(f) && fabsf(f) > 1e-6f && fabsf(f) < 1e6f;
+}
+
+/* Score how many 32-byte blocks have plausible float values after XOR with key k. */
+static int ams1_score_key(const uint8_t *ct, size_t off, size_t n, uint8_t k)
+{
+    int s = 0;
+    size_t i;
+    for (i = (4 - (off & 3)) & 3; i + 4 <= n; i += 4) {
+        uint32_t u = (uint32_t)(ct[i] ^ k)
+                   | ((uint32_t)(ct[i + 1] ^ k) << 8)
+                   | ((uint32_t)(ct[i + 2] ^ k) << 16)
+                   | ((uint32_t)(ct[i + 3] ^ k) << 24);
+        s += ams1_plausible(u);
+    }
+    return s;
+}
+
+/* Read 4 little-endian bytes. */
+static uint32_t rd32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+/* Find the key byte (0..255) that gives the highest plausibility score; return margin difference. */
+static uint8_t ams1_best_key(const uint8_t *ct, size_t off, size_t n, int *margin)
+{
+    int b = -1, b2 = -1, k;
+    uint8_t bk = 0;
+    for (k = 0; k < 256; k++) {
+        int s = ams1_score_key(ct, off, n, (uint8_t)k);
+        if (s > b) { b2 = b; b = s; bk = (uint8_t)k; }
+        else if (s > b2) { b2 = s; }
+    }
+    *margin = b - b2;
+    return bk;
+}
+
+/* An encrypted file decrypted in its own buffer (gmt_parse_full_owned): its first bytes are tried on a copy, up to the
+   version string, and the whole file is decrypted only when they are a GMT; the plain bytes then start CRYPT_PREFIX in.
+   0 when it is not one (the buffer is left as it was). */
 static int decrypt_in_place(uint8_t *data, size_t size) {
     /* The head (n % 64 bytes, at most 63) and the whole 64-byte blocks up to the end of the version string. */
     uint8_t probe[64 + ((VERSION_AT + 16 + 63) / 64 + 1) * 64];
@@ -65,10 +112,72 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         if (copy > sizeof(probe)) return 0;
         memcpy(probe, data + CRYPT_START, copy);
         crypt_apply_to(probe, n, crypt_key(data + 8), want);
-        if (!version_ok(probe + (VERSION_AT - (CRYPT_START - CRYPT_PREFIX)))) {
+    }
+    /* Keep the existing rFactor 1 path intact when version_ok succeeds. */
+    if (version_ok(probe + (VERSION_AT - (CRYPT_START - CRYPT_PREFIX)))) {
+        crypt_apply(data + CRYPT_START, n, crypt_key(data + 8));
+        return 1;
+    }
+    /* AMS1 / Automobilista 1 .gmt format detection (only when rFactor 1 decryption fails). */
+    if (size > 0x220) {
+        uint32_t magic = rd32(data);
+        uint32_t tail  = rd32(data + 0x10);
+        uint32_t flag  = rd32(data + 0x14);
+        if (magic == 0x960524e9u && flag == 0x04000020u && (size_t)tail + 0x20 < size) {
+            size_t enc_len = (size - (size_t)tail) - 0x1E;
+            uint8_t *backup = (uint8_t *)malloc(enc_len);
+            if (!backup) return 0;
+            memcpy(backup, data + 0x1E, enc_len);
+            size_t j;
+            size_t vj = ((0x1E4 - 0x1E) / 128) * 128;
+            uint8_t prev_k = 0, vk = 0;
+            for (j = 0; j < enc_len; j += 128) {
+                size_t blen = (enc_len - j < 128) ? (enc_len - j) : 128;
+                int margin;
+                uint8_t k = ams1_best_key(data + 0x1E + j, 0x1E + j, blen, &margin);
+                if (j > 0 && margin < 4) k = prev_k;
+                prev_k = k;
+                if (j == vj) vk = k;
+                size_t t;
+                for (t = 0; t < blen; t++) {
+                    data[0x1E + j + t] ^= k;
+                }
+            }
+            if (version_ok(data + 0x1E4)) {
+                free(backup);
+                return 1;
+            }
+            if (vj < enc_len) {
+                size_t cur = vk;
+                uint8_t k2;
+                size_t kj = vj;
+                size_t blen_j = (enc_len - vj < 128) ? (enc_len - vj) : 128;
+                size_t t;
+                for (k2 = 0; k2 < 256; k2++) {
+                    for (t = 0; t < blen_j; t++) {
+                        data[0x1E + vj + t] ^= (uint8_t)(cur ^ k2);
+                    }
+                    if (version_ok(data + 0x1E4)) {
+                        free(backup);
+                        return 1;
+                    }
+                    /* restore */
+                    for (t = 0; t < blen_j; t++) {
+                        data[0x1E + vj + t] ^= (uint8_t)(cur ^ k2);
+                    }
+                    cur = k2;
+                }
+                for (t = 0; t < blen_j; t++) {
+                    data[0x1E + vj + t] ^= (uint8_t)(cur ^ vk);
+                }
+            }
+            /* On final failure: memcpy the backup back to data + 0x1E, free it, return 0. */
+            memcpy(data + 0x1E, backup, enc_len);
+            free(backup);
             return 0;
         }
     }
+    /* Fall back to original rFactor 1 path: re-apply decryption and return result. */
     crypt_apply(data + CRYPT_START, n, crypt_key(data + 8));
     return 1;
 }
@@ -90,10 +199,6 @@ static uint8_t *decrypt_copy(const uint8_t *data, size_t size) {
         return 0;
     }
     return plain;
-}
-
-static uint32_t rd32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 static float rdf(const uint8_t *p) {
