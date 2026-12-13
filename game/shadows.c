@@ -246,8 +246,12 @@ void shadows_scene_end(void) {
 }
 
 static int plr_level(void) {
+#ifdef __ANDROID__
+    return 0; /* the Android renderer has no shadow maps; the casters' draws showed on screen as black shapes */
+#else
     int v = (int)settings_value("Shadows", 1.0f);
     return v < 0 ? 0 : v > 4 ? 4 : v;
+#endif
 }
 
 void shadows_scene_begin(void) {
