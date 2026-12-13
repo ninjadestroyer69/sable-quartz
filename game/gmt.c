@@ -300,17 +300,26 @@ static int read_materials(const uint8_t *data, size_t size, GmtMesh *mesh) {
     size_t cursor;
     uint32_t count;
     uint32_t index;
+    char _log[160];
     if (size < 8) {
+        snprintf(_log, sizeof(_log), "gmt: read_materials fail size<8 size=%zu", size);
+        glview_log(_log);
         return 0;
     }
     cursor = (size_t)rd32(data) + 4;
     if (cursor + 4 > size) {
+        snprintf(_log, sizeof(_log), "gmt: read_materials fail cursor+4>size cursor=%zu size=%zu", cursor, size);
+        glview_log(_log);
         return 0;
     }
     count = rd32(data + cursor);
     cursor += 4;
     /* As many as the file has (a material takes 144 bytes at least: a count past that is not a library). */
-    if (count > (size - cursor) / 144u) return 0;
+    if (count > (size - cursor) / 144u) {
+        snprintf(_log, sizeof(_log), "gmt: read_materials fail count=%u cursor=%zu size=%zu", (unsigned)count, cursor, size);
+        glview_log(_log);
+        return 0;
+    }
     if (count == 0) return 1;
     mesh->materials = calloc(count, sizeof(GmtMaterial));
     for (index = 0; index < count; index++) {
@@ -319,6 +328,8 @@ static int read_materials(const uint8_t *data, size_t size, GmtMesh *mesh) {
         uint32_t s;
         int level;
         if (cursor + 64 + 4 + 64 + 12 > size) {
+            snprintf(_log, sizeof(_log), "gmt: read_materials fail mat_hdr cursor=%zu size=%zu idx=%u count=%u", cursor, size, (unsigned)index, (unsigned)count);
+            glview_log(_log);
             return 0;
         }
         if (mat) {
@@ -341,6 +352,8 @@ static int read_materials(const uint8_t *data, size_t size, GmtMesh *mesh) {
         cursor += 64 + 4 + 64 + 12;
         for (level = 0; level < 3; level++) {
             if (cursor + 8 + 64 + 8 * 24 > size) {
+                snprintf(_log, sizeof(_log), "gmt: read_materials fail level cursor=%zu size=%zu idx=%u level=%d", cursor, size, (unsigned)index, level);
+                glview_log(_log);
                 return 0;
             }
             if (mat) {
@@ -352,11 +365,15 @@ static int read_materials(const uint8_t *data, size_t size, GmtMesh *mesh) {
         }
         cursor += 0x20;
         if (cursor + 4 > size) {
+            snprintf(_log, sizeof(_log), "gmt: read_materials fail stages_count cursor=%zu size=%zu idx=%u", cursor, size, (unsigned)index);
+            glview_log(_log);
             return 0;
         }
         stages = rd32(data + cursor);
         cursor += 4;
         if (stages > 64) {
+            snprintf(_log, sizeof(_log), "gmt: read_materials fail stages>64 stages=%u cursor=%zu idx=%u", (unsigned)stages, cursor, (unsigned)index);
+            glview_log(_log);
             return 0;
         }
         for (s = 0; s < stages; s++) {
@@ -365,6 +382,8 @@ static int read_materials(const uint8_t *data, size_t size, GmtMesh *mesh) {
             uint32_t frames;
             size_t start = cursor;
             if (cursor + STAGE_SIZE_MIN > size) {
+                snprintf(_log, sizeof(_log), "gmt: read_materials fail stage_min cursor=%zu size=%zu idx=%u stage=%u", cursor, size, (unsigned)index, (unsigned)s);
+                glview_log(_log);
                 return 0;
             }
             stage_flags = rd32(data + cursor + 64);
@@ -381,6 +400,8 @@ static int read_materials(const uint8_t *data, size_t size, GmtMesh *mesh) {
             if (frames > 1) {
                 uint32_t n = rd32(data + cursor);
                 if (n > 4096) {
+                    snprintf(_log, sizeof(_log), "gmt: read_materials fail anim_n=%u cursor=%zu idx=%u stage=%u", (unsigned)n, cursor, (unsigned)index, (unsigned)s);
+                    glview_log(_log);
                     return 0;
                 }
                 if (st && n > 0 && cursor + 4 + (size_t)n * 4 <= size) {
@@ -692,6 +713,7 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     uint32_t i, vc = pi->vc;
     size_t pos = pi->pos, uv = pi->uv;
     int uv_set = 0;
+    char _log[160];
     memset(prim, 0, sizeof(*prim));
     prim->material = (int)rd32(rec + 56);
     prim->tag = pi->tag;
@@ -712,6 +734,8 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     }
     if (!prim->indices || prim->icount < 3) {
         /* No room (the file's triangles were counted). */
+        snprintf(_log, sizeof(_log), "gmt: prim_read fail indices vc=%u ic=%u want=%d got=%d", (unsigned)vc, (unsigned)pi->ic, pi->want, prim->icount);
+        glview_log(_log);
         mesh_release(prim->indices);
         prim->indices = 0;
         mesh->lost++;
@@ -720,6 +744,8 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     prim->vcount = (int)vc;
     prim->verts = geo_alloc((size_t)vc * 8 * sizeof(float));
     if (!prim->verts) {
+        snprintf(_log, sizeof(_log), "gmt: prim_read fail verts_alloc vc=%u", (unsigned)vc);
+        glview_log(_log);
         prim_drop(prim);
         mesh->lost++;
         return 0;
@@ -751,6 +777,8 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     }
     if (full && !read_extra(data, size, rec, pi->tag, pos, uv, m, prim)) {
         if (!g_gmt_need) {
+            snprintf(_log, sizeof(_log), "gmt: prim_read fail read_extra vc=%u ic=%u tag=0x%x", (unsigned)vc, (unsigned)pi->ic, (unsigned)pi->tag);
+            glview_log(_log);
             prim_drop(prim);
             mesh->lost++;
             return 0;
@@ -875,7 +903,10 @@ static int parse_plain_owned(const uint8_t *data, size_t size, GmtMesh *mesh, in
     float m[16];
     int *at;
     int ok;
+    char _log[200];
     if (size < 0x2e4) {
+        snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail size<0x2e4 size=%zu", size);
+        glview_log(_log);
         return 0;
     }
     read_materials(data, size, mesh);
@@ -910,18 +941,32 @@ static int parse_plain_owned(const uint8_t *data, size_t size, GmtMesh *mesh, in
     prim_count = rd32(data + 0x174);
     table = (size_t)rd32(data + 0x178) + 4;
     /* The file's primitives, as many as it has (the records that fit in the file). */
-    if (table >= size) return 0;
+    if (table >= size) {
+        snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail table>=size table=%zu size=%zu prim_count=%u", table, size, (unsigned)prim_count);
+        glview_log(_log);
+        return 0;
+    }
     if (prim_count > (size - table) / REC_SIZE) prim_count = (uint32_t)((size - table) / REC_SIZE);
-    if (prim_count == 0) return 0;
+    if (prim_count == 0) {
+        snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail prim_count==0 table=%zu size=%zu", table, size);
+        glview_log(_log);
+        return 0;
+    }
     mesh->prims = calloc(prim_count, sizeof(GmtPrim));
     at = malloc((size_t)prim_count * sizeof(int));
     if (!mesh->prims || !at) {
+        snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail alloc prim_count=%u", (unsigned)prim_count);
+        glview_log(_log);
         free(at);
         return 0;
     }
     {
         int r = parse_reversed(data, size, mesh, full, m, prim_count, table, at, sc);
         if (r >= 0) {
+            if (r == 0) {
+                snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail parse_reversed==0 prim_count=%u table=%zu size=%zu", (unsigned)prim_count, table, size);
+                glview_log(_log);
+            }
             free(at);
             return r;
         }
@@ -946,6 +991,10 @@ static int parse_plain_owned(const uint8_t *data, size_t size, GmtMesh *mesh, in
     if (g_gmt_need && mesh->prim_count > 0) read_tris(data, size, mesh, at, prim_count);
     free(at);
     ok = mesh->prim_count > 0;
+    if (!ok) {
+        snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail prim_count==0 after read table=%zu size=%zu prims=%u", table, size, (unsigned)prim_count);
+        glview_log(_log);
+    }
     return ok;
 }
 
