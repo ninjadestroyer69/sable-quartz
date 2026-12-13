@@ -174,8 +174,8 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                 return 1;
             }
             if (vj < enc_len) {
-                size_t cur = vk;
-                uint8_t k2;
+                uint8_t cur = vk;
+                int k2;
                 size_t kj = vj;
                 size_t blen_j = (enc_len - vj < 128) ? (enc_len - vj) : 128;
                 size_t t;
@@ -187,14 +187,7 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         free(backup);
                         return 1;
                     }
-                    /* restore */
-                    for (t = 0; t < blen_j; t++) {
-                        data[0x1E + vj + t] ^= (uint8_t)(cur ^ k2);
-                    }
-                    cur = k2;
-                }
-                for (t = 0; t < blen_j; t++) {
-                    data[0x1E + vj + t] ^= (uint8_t)(cur ^ vk);
+                    cur = (uint8_t)k2;
                 }
             }
             /* On final failure: memcpy the backup back to data + 0x1E, free it, return 0. */
@@ -203,9 +196,8 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             return 0;
         }
     }
-    /* Fall back to original rFactor 1 path: re-apply decryption and return result. */
-    crypt_apply(data + CRYPT_START, n, crypt_key(data + 8));
-    return 1;
+    /* Fall back to original rFactor 1 path: decryption failed. */
+    return 0;
 }
 
 /* Plain GMT bytes of an encrypted file (caller frees), or 0 when it is not one. */
