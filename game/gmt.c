@@ -430,20 +430,25 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                                         have_prev_val = 1;
                                     }
                                 } else if (regions[ri].kind == 3) {
-                                    /* uv: 4-byte aligned float */
-                                    size_t off = rstart;
-                                    while (((off - ro) & 3u) != 0 && off < rend) off++;
-                                    for (; off + 4 <= rend; off += 4) {
-                                        uint8_t fb[4];
-                                        float fv;
-                                        fb[0] = (uint8_t)(data[off] ^ (uint8_t)ck);
-                                        fb[1] = (uint8_t)(data[off + 1] ^ (uint8_t)ck);
-                                        fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
-                                        fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
-                                        fv = rdf(fb);
-                                        if (!isfinite(fv) || fabsf(fv) > 16.0f) score -= 10;
-                                        else if (fabsf(fv) <= 4.0f) score += 4;
-                                        else score += 1;
+                                    /* uv: 32-byte records starting at region_start + 32*n */
+                                    size_t off;
+                                    for (off = ro; off + 32 <= ro + rl; off += 32) {
+                                        if (off >= rstart && off + 32 <= rend) {
+                                            uint8_t ub[32];
+                                            int b;
+                                            uint32_t w2;
+                                            uint32_t w3;
+                                            for (b = 0; b < 32; b++) ub[b] = (uint8_t)(data[off + b] ^ (uint8_t)ck);
+                                            w2 = rd32(ub + 8);
+                                            w3 = rd32(ub + 12);
+                                            if (w2 == 0x00000000u && w3 == 0x3F800000u) score += 20;
+                                            for (b = 0; b < 8; b++) {
+                                                float fv = rdf(ub + b * 4);
+                                                if (!isfinite(fv) || fabsf(fv) > 16.0f) score -= 10;
+                                                else if (fabsf(fv) <= 4.0f) score += 4;
+                                                else score += 1;
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1115,8 +1120,16 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
             dst[5] = 0;
         }
         if (uv) {
-            dst[6] = rdf(data + uv + (size_t)i * 32 + (size_t)uv_set * 8);
-            dst[7] = rdf(data + uv + (size_t)i * 32 + (size_t)uv_set * 8 + 4);
+            size_t uv_off = (size_t)uv_set * 8;
+            if (g_gmt_ams1 && uv_set == 1) {
+                uint32_t w2 = rd32(data + uv + (size_t)i * 32 + 8);
+                uint32_t w3 = rd32(data + uv + (size_t)i * 32 + 12);
+                if (w2 == 0x00000000u && w3 == 0x3F800000u) {
+                    uv_off = 0;
+                }
+            }
+            dst[6] = rdf(data + uv + (size_t)i * 32 + uv_off);
+            dst[7] = rdf(data + uv + (size_t)i * 32 + uv_off + 4);
         } else {
             dst[6] = dst[7] = 0;
         }
