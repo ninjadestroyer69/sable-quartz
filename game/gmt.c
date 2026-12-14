@@ -430,7 +430,7 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                                         have_prev_val = 1;
                                     }
                                 } else if (regions[ri].kind == 3) {
-                                    /* uv: 32-byte records starting at region_start + 32*n */
+                                    /* uv: 32-byte records for signature + 4-byte aligned words for scoring */
                                     size_t off;
                                     for (off = ro; off + 32 <= ro + rl; off += 32) {
                                         if (off >= rstart && off + 32 <= rend) {
@@ -442,12 +442,26 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                                             w2 = rd32(ub + 8);
                                             w3 = rd32(ub + 12);
                                             if (w2 == 0x00000000u && w3 == 0x3F800000u) score += 20;
-                                            for (b = 0; b < 8; b++) {
-                                                float fv = rdf(ub + b * 4);
-                                                if (!isfinite(fv) || fabsf(fv) > 16.0f) score -= 10;
-                                                else if (fabsf(fv) <= 4.0f) score += 4;
-                                                else score += 1;
-                                            }
+                                        }
+                                    }
+                                    off = rstart;
+                                    while (((off - ro) & 3u) != 0 && off < rend) off++;
+                                    for (; off + 4 <= rend; off += 4) {
+                                        uint8_t fb[4];
+                                        uint32_t u;
+                                        float fv;
+                                        fb[0] = (uint8_t)(data[off] ^ (uint8_t)ck);
+                                        fb[1] = (uint8_t)(data[off + 1] ^ (uint8_t)ck);
+                                        fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
+                                        fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
+                                        u = rd32(fb);
+                                        fv = rdf(fb);
+                                        if (u == 0x00000000u || (u >= 0x3A000000u && u <= 0x3F800000u)) {
+                                            score += 8;
+                                        } else if (isfinite(fv) && fabsf(fv) <= 2.0f) {
+                                            score += 3;
+                                        } else if (!isfinite(fv) || fabsf(fv) > 8.0f) {
+                                            score -= 15;
                                         }
                                     }
                                 }
