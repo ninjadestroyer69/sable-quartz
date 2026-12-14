@@ -2351,6 +2351,21 @@ static unsigned livery_tex(const LiverySet *ls, int slot) {
             int cap = (int)port_value(PORT_OPPONENT_LIVERY_SIZE);
             int was = glview_mem_category(GLM_OPP_LIVERY), side = cap > 0 ? cap >> (g_auto_opp > 2 ? 2 : g_auto_opp) : 0;
             size_t size = src.size;
+            {
+                char _l4[5];
+                unsigned _lsz = (unsigned)src.size;
+                char _ll[512];
+                _l4[0] = '?'; _l4[1] = '?'; _l4[2] = '?'; _l4[3] = '?'; _l4[4] = 0;
+                if (src.data && src.size >= 88 && memcmp(src.data, "DDS ", 4) == 0) {
+                    _l4[0] = (char)src.data[84];
+                    _l4[1] = (char)src.data[85];
+                    _l4[2] = (char)src.data[86];
+                    _l4[3] = (char)src.data[87];
+                }
+                snprintf(_ll, sizeof(_ll), "spin: ai livery slot=%d file=%s dir=%s team_mas=%d fourcc=%.4s bytes=%u",
+                         slot, file[0] ? file : "?", files[i].dir ? files[i].dir : "?", files[i].team ? 1 : 0, _l4, _lsz);
+                glview_log(_ll);
+            }
             GlTex got = make_tex(file, &src, &g_m->generic_use[slot], 0, side, 1, k_generic[slot][1][0] == 0, &bytes);
             glview_mem_category(was);
             peak_watch(file, size);
@@ -2392,7 +2407,23 @@ static unsigned hd_livery_tex(int slot) {
         if (livery_pull(&files[i], file, sizeof(file), &g_m->generic_use[slot], &src, 0, 0)) {
             unsigned bytes;
             int was = glview_mem_category(GLM_OPP_LIVERY);
-            GlTex got = make_tex(file, &src, &g_m->generic_use[slot], 0, 0, 0, 0, &bytes);
+            GlTex got;
+            {
+                char _l4[5];
+                unsigned _lsz = (unsigned)src.size;
+                char _ll[512];
+                _l4[0] = '?'; _l4[1] = '?'; _l4[2] = '?'; _l4[3] = '?'; _l4[4] = 0;
+                if (src.data && src.size >= 88 && memcmp(src.data, "DDS ", 4) == 0) {
+                    _l4[0] = (char)src.data[84];
+                    _l4[1] = (char)src.data[85];
+                    _l4[2] = (char)src.data[86];
+                    _l4[3] = (char)src.data[87];
+                }
+                snprintf(_ll, sizeof(_ll), "spin: hd livery slot=%d file=%s dir=%s team_mas=%d fourcc=%.4s bytes=%u",
+                         slot, file[0] ? file : "?", files[i].dir ? files[i].dir : "?", files[i].team ? 1 : 0, _l4, _lsz);
+                glview_log(_ll);
+            }
+            got = make_tex(file, &src, &g_m->generic_use[slot], 0, 0, 0, 0, &bytes);
             glview_mem_category(was);
             if (got.tex) {
                 g_hd_tex[slot] = got.tex;
@@ -5764,6 +5795,11 @@ static void player_livery(const char *veh_text) {
     g_player_set.has_imposed = 1;
     g_player_set.vslot1 = 1;
     str_copy(g_player_set.imposed, sizeof(g_player_set.imposed), g_skin);
+    {
+        char _ll[256];
+        snprintf(_ll, sizeof(_ll), "spin: player livery file=%s dir=%s", g_skin[0] ? g_skin : "?", g_player_set.dir[0] ? g_player_set.dir : "?");
+        glview_log(_ll);
+    }
     if (helmet && helmet[0] && g_root[0]) {
         rfm_config_value(g_root, "HelmetsDir", "GameData\\Helmets\\", rel, sizeof(rel));
         n = strlen(rel);
