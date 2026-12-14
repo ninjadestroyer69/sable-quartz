@@ -124,6 +124,7 @@ static int ams1_dom_score(const uint8_t *blk, size_t len, uint8_t k) {
     return score;
 }
 
+static int g_gmt_ams1 = 0;
 /* An encrypted file decrypted in its own buffer (gmt_parse_full_owned): its first bytes are tried on a copy, up to the
    version string, and the whole file is decrypted only when they are a GMT; the plain bytes then start CRYPT_PREFIX in.
    0 when it is not one (the buffer is left as it was). */
@@ -154,6 +155,7 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         uint32_t flag  = rd32(data + 0x14);
         if (magic == 0x960524e9u && flag == 0x04000020u && (size_t)tail + 0x20 < size) {
             typedef struct { uint32_t kind; size_t off; size_t len; uint32_t vc; } Ams1Region;
+            g_gmt_ams1 = 1;
             size_t start;
             size_t p;
             size_t pass_a_end;
@@ -368,16 +370,12 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                             int ck;
                             int score;
                             int ri;
-                            int prev_idx;
-                            int have_prev_idx;
                             if (cand_count == 2) {
                                 ck = (cand == 0) ? (int)((uint8_t)dom) : (int)((uint8_t)(dom ^ 0xFFu));
                             } else {
                                 ck = cand;
                             }
                             score = 0;
-                            prev_idx = 0;
-                            have_prev_idx = 0;
                             for (ri = 0; ri < region_n; ri++) {
                                 size_t ro = regions[ri].off;
                                 size_t rl = regions[ri].len;
@@ -410,17 +408,26 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                                 } else if (regions[ri].kind == 2) {
                                     /* index: 2-byte aligned uint16 */
                                     size_t off = rstart;
+                                    int prev_val;
+                                    int have_prev_val;
                                     if (((off - ro) & 1u) != 0) off++;
+                                    prev_val = 0;
+                                    have_prev_val = 0;
                                     for (; off + 2 <= rend; off += 2) {
                                         uint16_t val = (uint16_t)((uint16_t)(data[off] ^ (uint8_t)ck) | ((uint16_t)(data[off + 1] ^ (uint8_t)ck) << 8));
-                                        if ((uint32_t)val < regions[ri].vc) score += 1;
-                                        if (have_prev_idx) {
-                                            int d = (int)val - prev_idx;
-                                            if (d < 0) d = -d;
-                                            if (d <= 64) score += 1;
+                                        if ((uint32_t)val < regions[ri].vc) {
+                                            score += 1;
+                                            if (have_prev_val && (uint32_t)prev_val < regions[ri].vc) {
+                                                int d = (int)val - prev_val;
+                                                if (d < 0) d = -d;
+                                                if (d < 256) score += 4;
+                                                else if (d < 1024) score += 2;
+                                            }
+                                        } else {
+                                            score -= 20;
                                         }
-                                        prev_idx = (int)val;
-                                        have_prev_idx = 1;
+                                        prev_val = (int)val;
+                                        have_prev_val = 1;
                                     }
                                 } else if (regions[ri].kind == 3) {
                                     /* uv: 4-byte aligned float */
@@ -1164,6 +1171,41 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
         glview_log(_dlog);
     }
 
+    /* AMS1 high-poly: drop residual long-edge spike triangles. */
+    if (g_gmt_ams1 && pi->vc > 1000 && prim->indices && prim->icount >= 3) {
+        int out = 0;
+        int j;
+        float maxe2 = 0.45f * 0.45f;
+        for (j = 0; j + 2 < prim->icount; j += 3) {
+            uint16_t i0 = prim->indices[j];
+            uint16_t i1 = prim->indices[j + 1];
+            uint16_t i2 = prim->indices[j + 2];
+            const float *p0;
+            const float *p1;
+            const float *p2;
+            float dx;
+            float dy;
+            float dz;
+            float e0;
+            float e1;
+            float e2;
+            float le;
+            if ((uint32_t)i0 >= vc || (uint32_t)i1 >= vc || (uint32_t)i2 >= vc) continue;
+            p0 = prim->verts + (size_t)i0 * 8;
+            p1 = prim->verts + (size_t)i1 * 8;
+            p2 = prim->verts + (size_t)i2 * 8;
+            dx = p0[0] - p1[0]; dy = p0[1] - p1[1]; dz = p0[2] - p1[2]; e0 = dx*dx + dy*dy + dz*dz;
+            dx = p1[0] - p2[0]; dy = p1[1] - p2[1]; dz = p1[2] - p2[2]; e1 = dx*dx + dy*dy + dz*dz;
+            dx = p2[0] - p0[0]; dy = p2[1] - p0[1]; dz = p2[2] - p0[2]; e2 = dx*dx + dy*dy + dz*dz;
+            le = e0; if (e1 > le) le = e1; if (e2 > le) le = e2;
+            if (le > maxe2) continue;
+            prim->indices[out++] = i0;
+            prim->indices[out++] = i1;
+            prim->indices[out++] = i2;
+        }
+        prim->icount = out;
+    }
+
     mesh->total_verts += (int)vc;
     mesh->bad_verts += bad_count;
     if (bad_count > 0 && prim->indices) {
@@ -1457,16 +1499,19 @@ static int parse_any(const uint8_t *data, size_t size, GmtMesh *mesh, int full) 
 
 int gmt_parse(const uint8_t *data, size_t size, GmtMesh *mesh) {
     if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
+    g_gmt_ams1 = 0;
     return parse_any(data, size, mesh, 0);
 }
 
 int gmt_parse_full(const uint8_t *data, size_t size, GmtMesh *mesh) {
     if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
+    g_gmt_ams1 = 0;
     return parse_any(data, size, mesh, 1);
 }
 
 int gmt_parse_full_owned(uint8_t *data, size_t size, GmtMesh *mesh) {
     if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
+    g_gmt_ams1 = 0;
     memset(mesh, 0, sizeof(*mesh));
     if (!data) {
         return 0;
@@ -1479,6 +1524,7 @@ int gmt_parse_full_owned(uint8_t *data, size_t size, GmtMesh *mesh) {
 
 int gmt_parse_full_heap(uint8_t **data, size_t size, GmtMesh *mesh) {
     if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
+    g_gmt_ams1 = 0;
     ShrinkCtx sc;
     float kib = port_value(PORT_MESH_FILE_SHRINK);
     memset(mesh, 0, sizeof(*mesh));
