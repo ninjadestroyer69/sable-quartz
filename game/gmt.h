@@ -110,6 +110,8 @@ typedef struct GmtMesh {
        order (spec_sol_hat 2.1). 0 when the file has none that fits its primitives (the primitives' order then). */
     GmtTri *tris;
     int tri_count;
+    int bad_verts;
+    int total_verts;
 } GmtMesh;
 
 int gmt_parse(const uint8_t *data, size_t size, GmtMesh *mesh);

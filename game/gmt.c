@@ -58,9 +58,9 @@ static void crypt_apply(uint8_t *p, size_t n, uint64_t key) {
 static int ams1_plausible(uint32_t u)
 {
     float f;
+    if (u == 0 || u < 0x10000u) return 1;
     memcpy(&f, &u, 4);
-    if (u < 0x10000u) return 1;
-    return isfinite(f) && fabsf(f) > 1e-6f && fabsf(f) < 1e6f;
+    return isfinite(f) && fabsf(f) >= 1e-4f && fabsf(f) <= 64.0f;
 }
 
 /* Score how many 32-byte blocks have plausible float values after XOR with key k. */
@@ -127,14 +127,10 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         if (magic == 0x960524e9u && flag == 0x04000020u && (size_t)tail + 0x20 < size) {
             size_t start;
             size_t p;
-            uint8_t prev_k;
-            int have_prev;
             int blocks;
             int weak_blocks;
             start = 0x14 + ((size - 20) % 128);
             if (start >= size) return 0;
-            prev_k = 0;
-            have_prev = 0;
             blocks = 0;
             weak_blocks = 0;
             for (p = start; p < size; p += 128) {
@@ -170,11 +166,8 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         int margin;
                         weak_blocks++;
                         k = ams1_best_key(data + p, p, blen, &margin);
-                        if (margin < 2 && have_prev) k = prev_k;
                     }
                 }
-                prev_k = k;
-                have_prev = 1;
                 {
                     size_t t;
                     for (t = 0; t < blen; t++) {
@@ -710,6 +703,8 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     size_t pos = pi->pos, uv = pi->uv;
     int uv_set = 0;
     char _log[160];
+    unsigned char *bad = 0;
+    int bad_count = 0;
     memset(prim, 0, sizeof(*prim));
     prim->material = (int)rd32(rec + 56);
     prim->tag = pi->tag;
@@ -739,9 +734,11 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     }
     prim->vcount = (int)vc;
     prim->verts = geo_alloc((size_t)vc * 8 * sizeof(float));
-    if (!prim->verts) {
+    bad = (unsigned char *)calloc(vc ? vc : 1, 1);
+    if (!prim->verts || !bad) {
         snprintf(_log, sizeof(_log), "gmt: prim_read fail verts_alloc vc=%u", (unsigned)vc);
         glview_log(_log);
+        free(bad);
         prim_drop(prim);
         mesh->lost++;
         return 0;
@@ -770,6 +767,36 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
         } else {
             dst[6] = dst[7] = 0;
         }
+        if (!isfinite(dst[0]) || !isfinite(dst[1]) || !isfinite(dst[2]) ||
+            fabsf(dst[0]) > 100.0f || fabsf(dst[1]) > 100.0f || fabsf(dst[2]) > 100.0f) {
+            bad[i] = 1;
+            bad_count++;
+        }
+    }
+    mesh->total_verts += (int)vc;
+    mesh->bad_verts += bad_count;
+    if (bad_count > 0 && prim->indices) {
+        int out = 0;
+        int j;
+        for (j = 0; j + 2 < prim->icount; j += 3) {
+            uint16_t a = prim->indices[j];
+            uint16_t b = prim->indices[j + 1];
+            uint16_t c = prim->indices[j + 2];
+            if (a >= vc || b >= vc || c >= vc) continue;
+            if (bad[a] || bad[b] || bad[c]) continue;
+            prim->indices[out++] = a;
+            prim->indices[out++] = b;
+            prim->indices[out++] = c;
+        }
+        prim->icount = out;
+    }
+    free(bad);
+    if (prim->icount < 3) {
+        snprintf(_log, sizeof(_log), "gmt: prim_read fail all_indices_bad vc=%u bad=%d", (unsigned)vc, bad_count);
+        glview_log(_log);
+        prim_drop(prim);
+        mesh->lost++;
+        return 0;
     }
     if (full && !read_extra(data, size, rec, pi->tag, pos, uv, m, prim)) {
         if (!g_gmt_need) {
@@ -987,6 +1014,11 @@ static int parse_plain_owned(const uint8_t *data, size_t size, GmtMesh *mesh, in
     if (g_gmt_need && mesh->prim_count > 0) read_tris(data, size, mesh, at, prim_count);
     free(at);
     ok = mesh->prim_count > 0;
+    {
+        char _vlog[96];
+        snprintf(_vlog, sizeof(_vlog), "gmt: verts total=%d bad=%d prims=%d", mesh->total_verts, mesh->bad_verts, mesh->prim_count);
+        glview_log(_vlog);
+    }
     if (!ok) {
         snprintf(_log, sizeof(_log), "gmt: parse_plain_owned fail prim_count==0 after read table=%zu size=%zu prims=%u", table, size, (unsigned)prim_count);
         glview_log(_log);
