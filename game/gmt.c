@@ -129,45 +129,50 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             size_t p;
             int blocks;
             int weak_blocks;
+            uint8_t prev_k;
+            int have_prev;
             start = 0x14 + ((size - 20) % 128);
             if (start >= size) return 0;
             blocks = 0;
             weak_blocks = 0;
+            prev_k = 0;
+            have_prev = 0;
             for (p = start; p < size; p += 128) {
                 size_t blen = (size - p < 128) ? (size - p) : 128;
                 uint8_t k;
+                int freq[256];
+                int i;
+                int dom;
+                int cnt;
                 blocks++;
-                if (p <= 0x1E4 && 0x1E4 < p + blen) {
-                    k = (uint8_t)(data[0x1E4] ^ 0xC8);
-                } else {
-                    int freq[256];
-                    int i;
-                    int dom;
-                    int cnt;
-                    memset(freq, 0, sizeof(freq));
-                    for (i = 0; i < (int)blen; i++) {
-                        freq[data[p + i]]++;
-                    }
-                    dom = 0;
-                    cnt = 0;
-                    for (i = 0; i < 256; i++) {
-                        if (freq[i] > cnt) {
-                            cnt = freq[i];
-                            dom = i;
-                        }
-                    }
-                    if (cnt >= 16) {
-                        uint8_t a = (uint8_t)dom;
-                        uint8_t b = (uint8_t)(dom ^ 0xFF);
-                        int sa = ams1_score_key(data + p, p, blen, a);
-                        int sb = ams1_score_key(data + p, p, blen, b);
-                        k = (sb > sa) ? b : a;
-                    } else {
-                        int margin;
-                        weak_blocks++;
-                        k = ams1_best_key(data + p, p, blen, &margin);
+                memset(freq, 0, sizeof(freq));
+                for (i = 0; i < (int)blen; i++) {
+                    freq[data[p + i]]++;
+                }
+                dom = 0;
+                cnt = 0;
+                for (i = 0; i < 256; i++) {
+                    if (freq[i] > cnt) {
+                        cnt = freq[i];
+                        dom = i;
                     }
                 }
+                if (p <= 0x1E4 && 0x1E4 < p + blen) {
+                    k = (uint8_t)(data[0x1E4] ^ 0xC8);
+                } else if (have_prev && (dom == (int)prev_k || dom == (int)((uint8_t)(prev_k ^ 0xFF)))) {
+                    k = prev_k;
+                } else if (cnt >= 16) {
+                    k = (uint8_t)dom;
+                } else if (have_prev) {
+                    k = prev_k;
+                    weak_blocks++;
+                } else {
+                    int margin;
+                    weak_blocks++;
+                    k = ams1_best_key(data + p, p, blen, &margin);
+                }
+                prev_k = k;
+                have_prev = 1;
                 {
                     size_t t;
                     for (t = 0; t < blen; t++) {
@@ -768,7 +773,7 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
             dst[6] = dst[7] = 0;
         }
         if (!isfinite(dst[0]) || !isfinite(dst[1]) || !isfinite(dst[2]) ||
-            fabsf(dst[0]) > 20.0f || fabsf(dst[1]) > 20.0f || fabsf(dst[2]) > 20.0f) {
+            fabsf(dst[0]) > 4.5f || fabsf(dst[1]) > 4.5f || fabsf(dst[2]) > 4.5f) {
             dst[0] = 0.0f; dst[1] = 0.0f; dst[2] = 0.0f;
             bad[i] = 1;
             bad_count++;
@@ -777,18 +782,19 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     mesh->total_verts += (int)vc;
     mesh->bad_verts += bad_count;
     if (bad_count > 0 && prim->indices) {
+        int out = 0;
         int j;
         for (j = 0; j + 2 < prim->icount; j += 3) {
             uint16_t a = prim->indices[j];
             uint16_t b = prim->indices[j + 1];
             uint16_t c = prim->indices[j + 2];
-            if (a >= vc || b >= vc || c >= vc ||
-                bad[a] || bad[b] || bad[c]) {
-                prim->indices[j] = 0;
-                prim->indices[j + 1] = 0;
-                prim->indices[j + 2] = 0;
-            }
+            if (a >= vc || b >= vc || c >= vc) continue;
+            if (bad[a] || bad[b] || bad[c]) continue;
+            prim->indices[out++] = a;
+            prim->indices[out++] = b;
+            prim->indices[out++] = c;
         }
+        prim->icount = out;
     }
     free(bad);
     if (prim->icount < 3) {
