@@ -788,6 +788,7 @@ static void *mesh_alloc(size_t bytes) {
 /* Vertices and indices: the triangles. For game geometry (gmt_need_geometry) they are asked before anything drawn
    (mem_must). */
 static int g_gmt_need;
+static int g_gmt_diag_v2 = 0;
 
 void gmt_need_geometry(int on) {
     g_gmt_need = on;
@@ -978,6 +979,59 @@ static int prim_check(const uint8_t *data, size_t size, const uint8_t *rec, Prim
     return pi->want >= 1;
 }
 
+static void tri_long(const uint16_t *idx, uint32_t count, int mode, uint32_t vc, const float *verts, int *longn, int *total)
+{
+    uint32_t i;
+    *longn = 0;
+    *total = 0;
+    if (!idx || !verts) return;
+    if (mode == 0) {
+        for (i = 0; i + 2 < count; i += 3) {
+            uint32_t a = idx[i];
+            uint32_t b = idx[i + 1];
+            uint32_t c = idx[i + 2];
+            const float *pa;
+            const float *pb;
+            const float *pc;
+            float dx, dy, dz, e0, e1, e2, longest;
+            if (a >= vc || b >= vc || c >= vc) continue;
+            if (a == b || b == c || a == c) continue;
+            pa = verts + (size_t)a * 8;
+            pb = verts + (size_t)b * 8;
+            pc = verts + (size_t)c * 8;
+            dx = pa[0]-pb[0]; dy = pa[1]-pb[1]; dz = pa[2]-pb[2]; e0 = dx*dx+dy*dy+dz*dz;
+            dx = pb[0]-pc[0]; dy = pb[1]-pc[1]; dz = pb[2]-pc[2]; e1 = dx*dx+dy*dy+dz*dz;
+            dx = pc[0]-pa[0]; dy = pc[1]-pa[1]; dz = pc[2]-pa[2]; e2 = dx*dx+dy*dy+dz*dz;
+            longest = e0; if (e1 > longest) longest = e1; if (e2 > longest) longest = e2;
+            (*total)++;
+            if (longest > 1.0f) (*longn)++;
+        }
+    } else {
+        for (i = 0; i + 2 < count; i++) {
+            uint32_t a = idx[i];
+            uint32_t b = idx[i + 1];
+            uint32_t c = idx[i + 2];
+            const float *pa;
+            const float *pb;
+            const float *pc;
+            float dx, dy, dz, e0, e1, e2, longest;
+            uint32_t tmp;
+            if (i & 1u) { tmp = a; a = b; b = tmp; }
+            if (a >= vc || b >= vc || c >= vc) continue;
+            if (a == b || b == c || a == c) continue;
+            pa = verts + (size_t)a * 8;
+            pb = verts + (size_t)b * 8;
+            pc = verts + (size_t)c * 8;
+            dx = pa[0]-pb[0]; dy = pa[1]-pb[1]; dz = pa[2]-pb[2]; e0 = dx*dx+dy*dy+dz*dz;
+            dx = pb[0]-pc[0]; dy = pb[1]-pc[1]; dz = pb[2]-pc[2]; e1 = dx*dx+dy*dy+dz*dz;
+            dx = pc[0]-pa[0]; dy = pc[1]-pa[1]; dz = pc[2]-pa[2]; e2 = dx*dx+dy*dy+dz*dz;
+            longest = e0; if (e1 > longest) longest = e1; if (e2 > longest) longest = e2;
+            (*total)++;
+            if (longest > 1.0f) (*longn)++;
+        }
+    }
+}
+
 /* The primitive's arrays, asked and filled (m: the object matrix): 1 kept, 0 left out for want of room (counted). */
 static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const PrimInfo *pi, const float m[16], GmtMesh *mesh,
                      GmtPrim *prim, int full) {
@@ -987,6 +1041,14 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     char _log[160];
     unsigned char *bad = 0;
     int bad_count = 0;
+    uint16_t *raw_idx = 0;
+    int cur_mode = 0;
+    int alt_mode = 0;
+    int long_cur = 0;
+    int total_cur = 0;
+    int long_alt = 0;
+    int total_alt = 0;
+    int switched = 0;
     memset(prim, 0, sizeof(*prim));
     prim->material = (int)rd32(rec + 56);
     prim->tag = pi->tag;
@@ -1056,6 +1118,52 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
             bad_count++;
         }
     }
+
+    /* C/D: diagnose list-vs-strip on raw indices and auto-switch when clearly wrong. */
+    raw_idx = (uint16_t *)malloc((size_t)pi->ic * sizeof(uint16_t));
+    if (raw_idx) {
+        uint32_t ii;
+        for (ii = 0; ii < pi->ic; ii++) {
+            const uint8_t *ip = data + pi->io + (size_t)ii * 2;
+            raw_idx[ii] = (uint16_t)((uint16_t)ip[0] | ((uint16_t)ip[1] << 8));
+        }
+        cur_mode = (pi->tag & 0x20000000u) ? 0 : 1;
+        alt_mode = 1 - cur_mode;
+        tri_long(raw_idx, pi->ic, cur_mode, vc, prim->verts, &long_cur, &total_cur);
+        tri_long(raw_idx, pi->ic, alt_mode, vc, prim->verts, &long_alt, &total_alt);
+        switched = 0;
+        if (total_cur >= 30 && total_alt >= 30 && long_cur * 20 > total_cur && long_alt * 2 < long_cur) {
+            uint16_t *new_idx = 0;
+            int new_ic = 0;
+            if (alt_mode == 0) {
+                new_idx = copy_list(data + pi->io, pi->ic, vc, &new_ic);
+            } else {
+                new_idx = strip_to_list(data + pi->io, pi->ic, vc, &new_ic);
+            }
+            if (new_idx && new_ic >= 3) {
+                mesh_release(prim->indices);
+                prim->indices = new_idx;
+                prim->icount = new_ic;
+                switched = 1;
+            } else {
+                if (new_idx) mesh_release(new_idx);
+            }
+        }
+        free(raw_idx);
+    } else {
+        cur_mode = (pi->tag & 0x20000000u) ? 0 : 1;
+        alt_mode = 1 - cur_mode;
+        long_cur = 0; total_cur = 0; long_alt = 0; total_alt = 0; switched = 0;
+    }
+    {
+        char _dlog[200];
+        snprintf(_dlog, sizeof(_dlog),
+                 "gmt: prim diag tag=0x%x vc=%u ic=%u cur=%d long_cur=%d/%d alt=%d long_alt=%d/%d switched=%d",
+                 (unsigned)pi->tag, (unsigned)vc, (unsigned)pi->ic,
+                 cur_mode, long_cur, total_cur, alt_mode, long_alt, total_alt, switched);
+        glview_log(_dlog);
+    }
+
     mesh->total_verts += (int)vc;
     mesh->bad_verts += bad_count;
     if (bad_count > 0 && prim->indices) {
@@ -1348,14 +1456,17 @@ static int parse_any(const uint8_t *data, size_t size, GmtMesh *mesh, int full) 
 }
 
 int gmt_parse(const uint8_t *data, size_t size, GmtMesh *mesh) {
+    if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
     return parse_any(data, size, mesh, 0);
 }
 
 int gmt_parse_full(const uint8_t *data, size_t size, GmtMesh *mesh) {
+    if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
     return parse_any(data, size, mesh, 1);
 }
 
 int gmt_parse_full_owned(uint8_t *data, size_t size, GmtMesh *mesh) {
+    if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
     memset(mesh, 0, sizeof(*mesh));
     if (!data) {
         return 0;
@@ -1367,6 +1478,7 @@ int gmt_parse_full_owned(uint8_t *data, size_t size, GmtMesh *mesh) {
 }
 
 int gmt_parse_full_heap(uint8_t **data, size_t size, GmtMesh *mesh) {
+    if (!g_gmt_diag_v2) { glview_log("gmt: diag v2 active"); g_gmt_diag_v2 = 1; }
     ShrinkCtx sc;
     float kib = port_value(PORT_MESH_FILE_SHRINK);
     memset(mesh, 0, sizeof(*mesh));
