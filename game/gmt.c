@@ -768,7 +768,8 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
             dst[6] = dst[7] = 0;
         }
         if (!isfinite(dst[0]) || !isfinite(dst[1]) || !isfinite(dst[2]) ||
-            fabsf(dst[0]) > 100.0f || fabsf(dst[1]) > 100.0f || fabsf(dst[2]) > 100.0f) {
+            fabsf(dst[0]) > 20.0f || fabsf(dst[1]) > 20.0f || fabsf(dst[2]) > 20.0f) {
+            dst[0] = 0.0f; dst[1] = 0.0f; dst[2] = 0.0f;
             bad[i] = 1;
             bad_count++;
         }
@@ -776,19 +777,18 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     mesh->total_verts += (int)vc;
     mesh->bad_verts += bad_count;
     if (bad_count > 0 && prim->indices) {
-        int out = 0;
         int j;
         for (j = 0; j + 2 < prim->icount; j += 3) {
             uint16_t a = prim->indices[j];
             uint16_t b = prim->indices[j + 1];
             uint16_t c = prim->indices[j + 2];
-            if (a >= vc || b >= vc || c >= vc) continue;
-            if (bad[a] || bad[b] || bad[c]) continue;
-            prim->indices[out++] = a;
-            prim->indices[out++] = b;
-            prim->indices[out++] = c;
+            if (a >= vc || b >= vc || c >= vc ||
+                bad[a] || bad[b] || bad[c]) {
+                prim->indices[j] = 0;
+                prim->indices[j + 1] = 0;
+                prim->indices[j + 2] = 0;
+            }
         }
-        prim->icount = out;
     }
     free(bad);
     if (prim->icount < 3) {

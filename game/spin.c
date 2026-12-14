@@ -5129,6 +5129,8 @@ static int tyre_pivot(float *px, float *pz) {
             }
             for (v = 0; v < g_parts[p].vcount; v++) {
                 const float *s = g_parts[p].verts + (size_t)v * 8;
+                if (!isfinite(s[0]) || !isfinite(s[2])) continue;
+                if (fabsf(s[0]) > 100.0f || fabsf(s[2]) > 100.0f) continue;
                 if (s[0] < minx) minx = s[0];
                 if (s[2] < minz) minz = s[2];
                 if (s[0] > maxx) maxx = s[0];
@@ -5161,6 +5163,8 @@ static void measure(void) {
         }
         for (v = 0; v < g_parts[i].vcount; v++) {
             const float *s = g_parts[i].verts + (size_t)v * 8;
+            if (!isfinite(s[0]) || !isfinite(s[1]) || !isfinite(s[2])) continue;
+            if (fabsf(s[0]) > 100.0f || fabsf(s[1]) > 100.0f || fabsf(s[2]) > 100.0f) continue;
             if (s[0] < minx) minx = s[0];
             if (s[1] < miny) miny = s[1];
             if (s[2] < minz) minz = s[2];
@@ -5169,15 +5173,32 @@ static void measure(void) {
             if (s[2] > maxz) maxz = s[2];
         }
     }
-    g_cx = (minx + maxx) * 0.5f;
-    g_cy = (miny + maxy) * 0.5f;
-    g_cz = (minz + maxz) * 0.5f;
-    dx = maxx - minx;
-    dy = maxy - miny;
-    dz = maxz - minz;
-    g_radius = sqrtf(dx * dx + dy * dy + dz * dz) * 0.5f;
-    if (g_radius < 0.5f) {
-        g_radius = 0.5f;
+    if (minx > maxx || miny > maxy || minz > maxz ||
+        !isfinite(minx) || !isfinite(miny) || !isfinite(minz) ||
+        !isfinite(maxx) || !isfinite(maxy) || !isfinite(maxz)) {
+        g_cx = 0.0f;
+        g_cy = 0.0f;
+        g_cz = 0.0f;
+        g_radius = 5.0f;
+        g_floor_lift = 0.0f;
+        g_front_z = -2.0f;
+    } else {
+        g_cx = (minx + maxx) * 0.5f;
+        g_cy = (miny + maxy) * 0.5f;
+        g_cz = (minz + maxz) * 0.5f;
+        dx = maxx - minx;
+        dy = maxy - miny;
+        dz = maxz - minz;
+        g_radius = sqrtf(dx * dx + dy * dy + dz * dz) * 0.5f;
+        if (g_radius < 0.5f) g_radius = 0.5f;
+        if (!isfinite(g_radius) || g_radius <= 0.01f || g_radius > 20.0f) {
+            g_cx = 0.0f;
+            g_cy = 0.0f;
+            g_cz = 0.0f;
+            g_radius = 5.0f;
+            g_floor_lift = 0.0f;
+            g_front_z = -2.0f;
+        }
     }
     g_floor_lift = -miny;
     g_front_z = minz < 1e8f ? minz : -2.0f;
@@ -5196,10 +5217,12 @@ static void measure(void) {
             if (k == 10) continue;
             for (v = 0; v < g_parts[i].vcount; v++) {
                 const float *s = g_parts[i].verts + (size_t)v * 8;
+                if (!isfinite(s[0]) || !isfinite(s[1]) || !isfinite(s[2])) continue;
+                if (fabsf(s[0]) > 100.0f || fabsf(s[1]) > 100.0f || fabsf(s[2]) > 100.0f) continue;
                 if (s[2] < z) z = s[2];
             }
         }
-        if (z < 1e8f) g_front_z = z;
+        if (isfinite(z) && z < 1e8f) g_front_z = z;
     }
     /* The showroom turns the car about the mean x/z of its tyre instances, or about its origin with fewer than two. */
     if (g_variant == VARIANT_SPINNER) {
@@ -16495,6 +16518,13 @@ static int room_draw(float x, float y, float w, float h, const SpinCarView *cv) 
     dist = cv && cv->dist > 0.0f ? cv->dist : g_room_dist;
     elev = cv && cv->has_elev ? cv->elev : g_turn.elev;
     look = cv ? cv->height : 0.5f;
+    if (!isfinite(dist) || dist <= 0.1f || dist > 50.0f) dist = 5.0f;
+    if (!isfinite(elev)) elev = 0.0f;
+    if (!isfinite(look)) look = 0.5f;
+    if (!isfinite(g_floor_lift)) g_floor_lift = 0.0f;
+    if (!isfinite(g_cx)) g_cx = 0.0f;
+    if (!isfinite(g_cy)) g_cy = 0.0f;
+    if (!isfinite(g_cz)) g_cz = 0.0f;
     g_car_only = cv != 0;
     /* The car's shadow map first (a pass of its own, then back to the picture). */
     shadow = room_shadow_map(dist * dist);
