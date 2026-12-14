@@ -368,12 +368,16 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                             int ck;
                             int score;
                             int ri;
+                            int prev_idx;
+                            int have_prev_idx;
                             if (cand_count == 2) {
                                 ck = (cand == 0) ? (int)((uint8_t)dom) : (int)((uint8_t)(dom ^ 0xFFu));
                             } else {
                                 ck = cand;
                             }
                             score = 0;
+                            prev_idx = 0;
+                            have_prev_idx = 0;
                             for (ri = 0; ri < region_n; ri++) {
                                 size_t ro = regions[ri].off;
                                 size_t rl = regions[ri].len;
@@ -410,6 +414,13 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                                     for (; off + 2 <= rend; off += 2) {
                                         uint16_t val = (uint16_t)((uint16_t)(data[off] ^ (uint8_t)ck) | ((uint16_t)(data[off + 1] ^ (uint8_t)ck) << 8));
                                         if ((uint32_t)val < regions[ri].vc) score += 1;
+                                        if (have_prev_idx) {
+                                            int d = (int)val - prev_idx;
+                                            if (d < 0) d = -d;
+                                            if (d <= 64) score += 1;
+                                        }
+                                        prev_idx = (int)val;
+                                        have_prev_idx = 1;
                                     }
                                 } else if (regions[ri].kind == 3) {
                                     /* uv: 4-byte aligned float */
