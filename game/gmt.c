@@ -96,6 +96,28 @@ static uint8_t ams1_best_key(const uint8_t *ct, size_t off, size_t n, int *margi
     return bk;
 }
 
+static int ams1_dom_score(const uint8_t *blk, size_t len, uint8_t k) {
+    int score = 0;
+    size_t i;
+    for (i = 0; i + 4 <= len; i += 4) {
+        uint32_t u = rd32(blk + i) ^ ((uint32_t)k * 0x01010101u);
+        if (u == 0u || u == 0xFFFFFFFFu) {
+            score += 2; /* valid zero padding or -1 sentinel */
+        } else if ((u & 0x7F800000u) == 0x7F800000u) {
+            score -= 10; /* invalid NaN/Inf float */
+        } else if ((u & 0x7FFFFFFFu) >= 0x34000000u && (u & 0x7FFFFFFFu) <= 0x41200000u) {
+            score += 3; /* valid normalized/small float */
+        }
+    }
+    for (i = 0; i < len; i++) {
+        uint8_t c = (uint8_t)(blk[i] ^ k);
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.') {
+            score += 1;
+        }
+    }
+    return score;
+}
+
 /* An encrypted file decrypted in its own buffer (gmt_parse_full_owned): its first bytes are tried on a copy, up to the
    version string, and the whole file is decrypted only when they are a GMT; the plain bytes then start CRYPT_PREFIX in.
    0 when it is not one (the buffer is left as it was). */
@@ -131,10 +153,8 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             int weak_blocks;
             uint8_t prev_k;
             int have_prev;
-            uint32_t mat_off;
             start = 0x14 + ((size - 20) % 128);
             if (start >= size) return 0;
-            mat_off = rd32(data + 0x10);
             blocks = 0;
             weak_blocks = 0;
             prev_k = 0;
@@ -159,27 +179,14 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         dom = i;
                     }
                 }
-                if (mat_off > 0x2E0 && (size_t)mat_off < size && p >= (size_t)mat_off) {
-                    /* Material library: dominant plaintext byte is 0x00. */
-                    if (cnt >= 16) {
-                        k = (uint8_t)dom;
-                    } else if (have_prev) {
-                        k = prev_k;
-                        weak_blocks++;
-                    } else {
-                        int margin;
-                        weak_blocks++;
-                        k = ams1_best_key(data + p, p, blen, &margin);
-                    }
-                } else if (p <= 0x1E4 && 0x1E4 < p + blen) {
+                if (p <= 0x1E4 && 0x1E4 < p + blen) {
                     k = (uint8_t)(data[0x1E4] ^ 0xC8);
-                } else if (have_prev && (dom == (int)prev_k || dom == (int)((uint8_t)(prev_k ^ 0xFF)))) {
-                    k = prev_k;
                 } else if (cnt >= 16) {
-                    k = (uint8_t)dom;
+                    uint8_t a = (uint8_t)dom;
+                    uint8_t b = (uint8_t)(dom ^ 0xFFu);
+                    k = (ams1_dom_score(data + p, blen, b) > ams1_dom_score(data + p, blen, a)) ? b : a;
                 } else if (have_prev) {
                     k = prev_k;
-                    weak_blocks++;
                 } else {
                     int margin;
                     weak_blocks++;
