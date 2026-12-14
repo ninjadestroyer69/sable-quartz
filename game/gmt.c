@@ -353,109 +353,208 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                     }
 
                     if (has_region) {
-                        int best_score;
-                        int best_k;
-                        int cand;
-                        int cand_count;
                         struct_blocks++;
-                        best_score = -2147483647;
-                        best_k = (int)dom_k;
-                        /* candidates: {dom,dom^FF} when cnt>=16 and no index region overlaps; otherwise all 256 */
-                        if (cnt >= 16 && !has_index_region) {
-                            cand_count = 2;
-                        } else {
-                            cand_count = 256;
-                        }
-                        for (cand = 0; cand < cand_count; cand++) {
-                            int ck;
-                            int score;
-                            int ri;
-                            if (cand_count == 2) {
-                                ck = (cand == 0) ? (int)((uint8_t)dom) : (int)((uint8_t)(dom ^ 0xFFu));
-                            } else {
-                                ck = cand;
-                            }
-                            score = 0;
-                            for (ri = 0; ri < region_n; ri++) {
-                                size_t ro = regions[ri].off;
-                                size_t rl = regions[ri].len;
-                                size_t rstart;
-                                size_t rend;
-                                if (!(p < ro + rl && ro < p + blen)) continue;
-                                rstart = (p > ro) ? p : ro;
-                                rend = (p + blen < ro + rl) ? (p + blen) : (ro + rl);
-                                if (regions[ri].kind == 1) {
-                                    /* vertex records: 32-byte records starting at region_start + 32*n */
-                                    size_t off;
-                                    for (off = ro; off + 32 <= ro + rl; off += 32) {
-                                        if (off >= rstart && off + 32 <= rend) {
-                                            uint8_t vb[32];
-                                            int b;
-                                            float x, y, z, nxv, nyv, nzv;
-                                            float nn;
-                                            int finite6;
-                                            for (b = 0; b < 32; b++) vb[b] = (uint8_t)(data[off + b] ^ (uint8_t)ck);
-                                            x = rdf(vb + 0); y = rdf(vb + 4); z = rdf(vb + 8);
-                                            nxv = rdf(vb + 12); nyv = rdf(vb + 16); nzv = rdf(vb + 20);
-                                            finite6 = isfinite(x) && isfinite(y) && isfinite(z) && isfinite(nxv) && isfinite(nyv) && isfinite(nzv);
-                                            if (finite6) {
-                                                nn = nxv * nxv + nyv * nyv + nzv * nzv;
-                                                if (fabsf(nn - 1.0f) < 0.03f) score += 6;
-                                                if (fabsf(x) < 4.5f && fabsf(y) < 4.5f && fabsf(z) < 4.5f) score += 2;
+                        if (p <= 0x1E4 && 0x1E4 < p + blen) {
+                            k = dom_k;
+                        } else if (has_index_region && cnt >= 16) {
+                            /* Index block: dom is exact key (cnt>=16), do not search/flip. */
+                            k = (uint8_t)dom;
+                            if (k != dom_k) struct_diff++;
+                        } else if (has_index_region && cnt < 16) {
+                            /* Index block with low dominance: search all 256 keys by index score. */
+                            int best_score;
+                            int best_k;
+                            int cand;
+                            best_score = -2147483647;
+                            best_k = (int)dom_k;
+                            for (cand = 0; cand < 256; cand++) {
+                                int ck = cand;
+                                int score = 0;
+                                int ri;
+                                for (ri = 0; ri < region_n; ri++) {
+                                    size_t ro = regions[ri].off;
+                                    size_t rl = regions[ri].len;
+                                    size_t rstart;
+                                    size_t rend;
+                                    if (!(p < ro + rl && ro < p + blen)) continue;
+                                    rstart = (p > ro) ? p : ro;
+                                    rend = (p + blen < ro + rl) ? (p + blen) : (ro + rl);
+                                    if (regions[ri].kind == 1) {
+                                        /* vertex records: 32-byte records starting at region_start + 32*n */
+                                        size_t off;
+                                        for (off = ro; off + 32 <= ro + rl; off += 32) {
+                                            if (off >= rstart && off + 32 <= rend) {
+                                                uint8_t vb[32];
+                                                int b;
+                                                float x, y, z, nxv, nyv, nzv;
+                                                float nn;
+                                                int finite6;
+                                                for (b = 0; b < 32; b++) vb[b] = (uint8_t)(data[off + b] ^ (uint8_t)ck);
+                                                x = rdf(vb + 0); y = rdf(vb + 4); z = rdf(vb + 8);
+                                                nxv = rdf(vb + 12); nyv = rdf(vb + 16); nzv = rdf(vb + 20);
+                                                finite6 = isfinite(x) && isfinite(y) && isfinite(z) && isfinite(nxv) && isfinite(nyv) && isfinite(nzv);
+                                                if (finite6) {
+                                                    nn = nxv * nxv + nyv * nyv + nzv * nzv;
+                                                    if (fabsf(nn - 1.0f) < 0.03f) score += 6;
+                                                    if (fabsf(x) < 4.5f && fabsf(y) < 4.5f && fabsf(z) < 4.5f) score += 2;
+                                                }
                                             }
                                         }
-                                    }
-                                } else if (regions[ri].kind == 2) {
-                                    /* index: 2-byte aligned uint16 */
-                                    size_t off = rstart;
-                                    int prev_val;
-                                    int have_prev_val;
-                                    if (((off - ro) & 1u) != 0) off++;
-                                    prev_val = 0;
-                                    have_prev_val = 0;
-                                    for (; off + 2 <= rend; off += 2) {
-                                        uint16_t val = (uint16_t)((uint16_t)(data[off] ^ (uint8_t)ck) | ((uint16_t)(data[off + 1] ^ (uint8_t)ck) << 8));
-                                        if ((uint32_t)val < regions[ri].vc) {
-                                            score += 1;
-                                            if (have_prev_val && (uint32_t)prev_val < regions[ri].vc) {
-                                                int d = (int)val - prev_val;
-                                                if (d < 0) d = -d;
-                                                if (d < 256) score += 4;
-                                                else if (d < 1024) score += 2;
+                                    } else if (regions[ri].kind == 2) {
+                                        /* index: 2-byte aligned uint16 */
+                                        size_t off = rstart;
+                                        int prev_val;
+                                        int have_prev_val;
+                                        if (((off - ro) & 1u) != 0) off++;
+                                        prev_val = 0;
+                                        have_prev_val = 0;
+                                        for (; off + 2 <= rend; off += 2) {
+                                            uint16_t val = (uint16_t)((uint16_t)(data[off] ^ (uint8_t)ck) | ((uint16_t)(data[off + 1] ^ (uint8_t)ck) << 8));
+                                            if ((uint32_t)val < regions[ri].vc) {
+                                                score += 1;
+                                                if (have_prev_val && (uint32_t)prev_val < regions[ri].vc) {
+                                                    int d = (int)val - prev_val;
+                                                    if (d < 0) d = -d;
+                                                    if (d < 256) score += 4;
+                                                    else if (d < 1024) score += 2;
+                                                }
+                                            } else {
+                                                score -= 20;
                                             }
-                                        } else {
-                                            score -= 20;
+                                            prev_val = (int)val;
+                                            have_prev_val = 1;
                                         }
-                                        prev_val = (int)val;
-                                        have_prev_val = 1;
-                                    }
-                                } else if (regions[ri].kind == 3) {
-                                    /* uv: 4-byte aligned float */
-                                    size_t off = rstart;
-                                    while (((off - ro) & 3u) != 0 && off < rend) off++;
-                                    for (; off + 4 <= rend; off += 4) {
-                                        uint8_t fb[4];
-                                        float fv;
-                                        fb[0] = (uint8_t)(data[off] ^ (uint8_t)ck);
-                                        fb[1] = (uint8_t)(data[off + 1] ^ (uint8_t)ck);
-                                        fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
-                                        fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
-                                        fv = rdf(fb);
-                                        if (isfinite(fv) && fabsf(fv) < 100.0f) score += 1;
+                                    } else if (regions[ri].kind == 3) {
+                                        /* uv: 4-byte aligned float */
+                                        size_t off = rstart;
+                                        while (((off - ro) & 3u) != 0 && off < rend) off++;
+                                        for (; off + 4 <= rend; off += 4) {
+                                            uint8_t fb[4];
+                                            float fv;
+                                            fb[0] = (uint8_t)(data[off] ^ (uint8_t)ck);
+                                            fb[1] = (uint8_t)(data[off + 1] ^ (uint8_t)ck);
+                                            fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
+                                            fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
+                                            fv = rdf(fb);
+                                            if (isfinite(fv) && fabsf(fv) < 100.0f) score += 1;
+                                        }
                                     }
                                 }
+                                if (score > best_score) {
+                                    best_score = score;
+                                    best_k = ck;
+                                }
                             }
-                            if (score > best_score) {
-                                best_score = score;
-                                best_k = ck;
+                            if (best_score > 0) {
+                                k = (uint8_t)best_k;
+                            } else {
+                                k = dom_k;
                             }
-                        }
-                        if (best_score > 0) {
-                            k = (uint8_t)best_k;
+                            if (k != dom_k) struct_diff++;
                         } else {
-                            k = dom_k;
+                            /* Non-index region overlap (vertex/uv): structure score. */
+                            int best_score;
+                            int best_k;
+                            int cand;
+                            int cand_count;
+                            best_score = -2147483647;
+                            best_k = (int)dom_k;
+                            if (cnt >= 16) {
+                                cand_count = 2;
+                            } else {
+                                cand_count = 256;
+                            }
+                            for (cand = 0; cand < cand_count; cand++) {
+                                int ck;
+                                int score;
+                                int ri;
+                                if (cand_count == 2) {
+                                    ck = (cand == 0) ? (int)((uint8_t)dom) : (int)((uint8_t)(dom ^ 0xFFu));
+                                } else {
+                                    ck = cand;
+                                }
+                                score = 0;
+                                for (ri = 0; ri < region_n; ri++) {
+                                    size_t ro = regions[ri].off;
+                                    size_t rl = regions[ri].len;
+                                    size_t rstart;
+                                    size_t rend;
+                                    if (!(p < ro + rl && ro < p + blen)) continue;
+                                    rstart = (p > ro) ? p : ro;
+                                    rend = (p + blen < ro + rl) ? (p + blen) : (ro + rl);
+                                    if (regions[ri].kind == 1) {
+                                        /* vertex records: 32-byte records starting at region_start + 32*n */
+                                        size_t off;
+                                        for (off = ro; off + 32 <= ro + rl; off += 32) {
+                                            if (off >= rstart && off + 32 <= rend) {
+                                                uint8_t vb[32];
+                                                int b;
+                                                float x, y, z, nxv, nyv, nzv;
+                                                float nn;
+                                                int finite6;
+                                                for (b = 0; b < 32; b++) vb[b] = (uint8_t)(data[off + b] ^ (uint8_t)ck);
+                                                x = rdf(vb + 0); y = rdf(vb + 4); z = rdf(vb + 8);
+                                                nxv = rdf(vb + 12); nyv = rdf(vb + 16); nzv = rdf(vb + 20);
+                                                finite6 = isfinite(x) && isfinite(y) && isfinite(z) && isfinite(nxv) && isfinite(nyv) && isfinite(nzv);
+                                                if (finite6) {
+                                                    nn = nxv * nxv + nyv * nyv + nzv * nzv;
+                                                    if (fabsf(nn - 1.0f) < 0.03f) score += 6;
+                                                    if (fabsf(x) < 4.5f && fabsf(y) < 4.5f && fabsf(z) < 4.5f) score += 2;
+                                                }
+                                            }
+                                        }
+                                    } else if (regions[ri].kind == 2) {
+                                        /* index: 2-byte aligned uint16 */
+                                        size_t off = rstart;
+                                        int prev_val;
+                                        int have_prev_val;
+                                        if (((off - ro) & 1u) != 0) off++;
+                                        prev_val = 0;
+                                        have_prev_val = 0;
+                                        for (; off + 2 <= rend; off += 2) {
+                                            uint16_t val = (uint16_t)((uint16_t)(data[off] ^ (uint8_t)ck) | ((uint16_t)(data[off + 1] ^ (uint8_t)ck) << 8));
+                                            if ((uint32_t)val < regions[ri].vc) {
+                                                score += 1;
+                                                if (have_prev_val && (uint32_t)prev_val < regions[ri].vc) {
+                                                    int d = (int)val - prev_val;
+                                                    if (d < 0) d = -d;
+                                                    if (d < 256) score += 4;
+                                                    else if (d < 1024) score += 2;
+                                                }
+                                            } else {
+                                                score -= 20;
+                                            }
+                                            prev_val = (int)val;
+                                            have_prev_val = 1;
+                                        }
+                                    } else if (regions[ri].kind == 3) {
+                                        /* uv: 4-byte aligned float */
+                                        size_t off = rstart;
+                                        while (((off - ro) & 3u) != 0 && off < rend) off++;
+                                        for (; off + 4 <= rend; off += 4) {
+                                            uint8_t fb[4];
+                                            float fv;
+                                            fb[0] = (uint8_t)(data[off] ^ (uint8_t)ck);
+                                            fb[1] = (uint8_t)(data[off + 1] ^ (uint8_t)ck);
+                                            fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
+                                            fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
+                                            fv = rdf(fb);
+                                            if (isfinite(fv) && fabsf(fv) < 100.0f) score += 1;
+                                        }
+                                    }
+                                }
+                                if (score > best_score) {
+                                    best_score = score;
+                                    best_k = ck;
+                                }
+                            }
+                            if (best_score > 0) {
+                                k = (uint8_t)best_k;
+                            } else {
+                                k = dom_k;
+                            }
+                            if (k != dom_k) struct_diff++;
                         }
-                        if (k != dom_k) struct_diff++;
                     }
 
                     prev_k = k;
@@ -1171,40 +1270,6 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
         glview_log(_dlog);
     }
 
-    /* AMS1 high-poly: drop residual long-edge spike triangles. */
-    if (g_gmt_ams1 && pi->vc > 1000 && prim->indices && prim->icount >= 3) {
-        int out = 0;
-        int j;
-        float maxe2 = 0.45f * 0.45f;
-        for (j = 0; j + 2 < prim->icount; j += 3) {
-            uint16_t i0 = prim->indices[j];
-            uint16_t i1 = prim->indices[j + 1];
-            uint16_t i2 = prim->indices[j + 2];
-            const float *p0;
-            const float *p1;
-            const float *p2;
-            float dx;
-            float dy;
-            float dz;
-            float e0;
-            float e1;
-            float e2;
-            float le;
-            if ((uint32_t)i0 >= vc || (uint32_t)i1 >= vc || (uint32_t)i2 >= vc) continue;
-            p0 = prim->verts + (size_t)i0 * 8;
-            p1 = prim->verts + (size_t)i1 * 8;
-            p2 = prim->verts + (size_t)i2 * 8;
-            dx = p0[0] - p1[0]; dy = p0[1] - p1[1]; dz = p0[2] - p1[2]; e0 = dx*dx + dy*dy + dz*dz;
-            dx = p1[0] - p2[0]; dy = p1[1] - p2[1]; dz = p1[2] - p2[2]; e1 = dx*dx + dy*dy + dz*dz;
-            dx = p2[0] - p0[0]; dy = p2[1] - p0[1]; dz = p2[2] - p0[2]; e2 = dx*dx + dy*dy + dz*dz;
-            le = e0; if (e1 > le) le = e1; if (e2 > le) le = e2;
-            if (le > maxe2) continue;
-            prim->indices[out++] = i0;
-            prim->indices[out++] = i1;
-            prim->indices[out++] = i2;
-        }
-        prim->icount = out;
-    }
 
     mesh->total_verts += (int)vc;
     mesh->bad_verts += bad_count;
