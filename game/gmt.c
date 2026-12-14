@@ -107,8 +107,10 @@ static int ams1_dom_score(const uint8_t *blk, size_t len, uint8_t k) {
     size_t i;
     for (i = 0; i + 4 <= len; i += 4) {
         uint32_t u = rd32(blk + i) ^ ((uint32_t)k * 0x01010101u);
-        if (u == 0u || u == 0xFFFFFFFFu) {
-            score += 2; /* valid zero padding or -1 sentinel */
+        if ((u & 0xFFFFFF00u) == 0u) {
+            score += 6; /* zero padding / small non-negative ints (counts, stages, anim_n) */
+        } else if (u == 0xFFFFFFFFu) {
+            score += 1; /* -1 sentinel */
         } else if ((u & 0x7F800000u) == 0x7F800000u) {
             score -= 10; /* invalid NaN/Inf float */
         } else if ((u & 0x7FFFFFFFu) >= 0x34000000u && (u & 0x7FFFFFFFu) <= 0x41200000u) {
@@ -118,7 +120,7 @@ static int ams1_dom_score(const uint8_t *blk, size_t len, uint8_t k) {
     for (i = 0; i < len; i++) {
         uint8_t c = (uint8_t)(blk[i] ^ k);
         if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.') {
-            score += 1;
+            score += 3;
         }
     }
     return score;
@@ -171,8 +173,10 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
             int fallback_all;
             Ams1Region regions[1024];
             int region_n;
+            uint32_t mat_off;
             start = 0x14 + ((size - 20) % 128);
             if (start >= size) return 0;
+            mat_off = rd32(data + 0x10);
             blocks = 0;
             weak_blocks = 0;
             struct_blocks = 0;
@@ -209,6 +213,10 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                 }
                 if (p <= 0x1E4 && 0x1E4 < p + blen) {
                     k = (uint8_t)(data[0x1E4] ^ 0xC8);
+                } else if (mat_off > 0x2E0u && (size_t)mat_off + 8 <= size &&
+                           p <= (size_t)mat_off + 5 && (size_t)mat_off + 5 < p + blen &&
+                           data[(size_t)mat_off + 5] == data[(size_t)mat_off + 6]) {
+                    k = data[(size_t)mat_off + 5];
                 } else if (cnt >= 16) {
                     uint8_t a = (uint8_t)dom;
                     uint8_t b = (uint8_t)(dom ^ 0xFFu);
@@ -328,18 +336,32 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         }
                     }
                     /* dominance-rule key */
-                    if (p <= 0x1E4 && 0x1E4 < p + blen) {
-                        dom_k = (uint8_t)(data[0x1E4] ^ 0xC8);
-                    } else if (cnt >= 16) {
-                        uint8_t a = (uint8_t)dom;
-                        uint8_t b = (uint8_t)(dom ^ 0xFFu);
-                        dom_k = (ams1_dom_score(data + p, blen, b) > ams1_dom_score(data + p, blen, a)) ? b : a;
-                    } else {
-                        int margin;
-                        weak_blocks++;
-                        dom_k = ams1_best_key(data + p, p, blen, &margin);
+                    {
+                        int mat_off_block = 0;
+                        if (p <= 0x1E4 && 0x1E4 < p + blen) {
+                            dom_k = (uint8_t)(data[0x1E4] ^ 0xC8);
+                        } else if (mat_off > 0x2E0u && (size_t)mat_off + 8 <= size &&
+                                   p <= (size_t)mat_off + 5 && (size_t)mat_off + 5 < p + blen &&
+                                   data[(size_t)mat_off + 5] == data[(size_t)mat_off + 6]) {
+                            dom_k = data[(size_t)mat_off + 5];
+                            mat_off_block = 1;
+                        } else if (cnt >= 16) {
+                            uint8_t a = (uint8_t)dom;
+                            uint8_t b = (uint8_t)(dom ^ 0xFFu);
+                            dom_k = (ams1_dom_score(data + p, blen, b) > ams1_dom_score(data + p, blen, a)) ? b : a;
+                        } else {
+                            int margin;
+                            weak_blocks++;
+                            dom_k = ams1_best_key(data + p, p, blen, &margin);
+                        }
+                        k = dom_k;
+                        if (mat_off_block) {
+                            has_region = 0;
+                            has_index_region = 0;
+                            /* skip structure override below */
+                            goto ams1_apply_key;
+                        }
                     }
-                    k = dom_k;
 
                     has_region = 0;
                     has_index_region = 0;
@@ -479,6 +501,7 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         if (k != dom_k) struct_diff++;
                     }
 
+ams1_apply_key:
                     prev_k = k;
                     have_prev = 1;
                     {
