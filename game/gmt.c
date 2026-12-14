@@ -441,7 +441,9 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                                         fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
                                         fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
                                         fv = rdf(fb);
-                                        if (isfinite(fv) && fabsf(fv) < 100.0f) score += 1;
+                                        if (!isfinite(fv) || fabsf(fv) > 16.0f) score -= 10;
+                                        else if (fabsf(fv) <= 4.0f) score += 4;
+                                        else score += 1;
                                     }
                                 }
                             }
@@ -1175,7 +1177,7 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     if (g_gmt_ams1 && pi->vc > 1000 && prim->indices && prim->icount >= 3) {
         int out = 0;
         int j;
-        float maxe2 = 0.45f * 0.45f;
+        float maxe2 = 1.65f * 1.65f;
         for (j = 0; j + 2 < prim->icount; j += 3) {
             uint16_t i0 = prim->indices[j];
             uint16_t i1 = prim->indices[j + 1];
