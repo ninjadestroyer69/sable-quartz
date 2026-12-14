@@ -96,6 +96,12 @@ static uint8_t ams1_best_key(const uint8_t *ct, size_t off, size_t n, int *margi
     return bk;
 }
 
+static float rdf(const uint8_t *p) {
+    uint32_t u = rd32(p);
+    float f;
+    memcpy(&f, &u, sizeof(f));
+    return f;
+}
 static int ams1_dom_score(const uint8_t *blk, size_t len, uint8_t k) {
     int score = 0;
     size_t i;
@@ -147,19 +153,39 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         uint32_t tail  = rd32(data + 0x10);
         uint32_t flag  = rd32(data + 0x14);
         if (magic == 0x960524e9u && flag == 0x04000020u && (size_t)tail + 0x20 < size) {
+            typedef struct { uint32_t kind; size_t off; size_t len; uint32_t vc; } Ams1Region;
             size_t start;
             size_t p;
+            size_t pass_a_end;
             int blocks;
             int weak_blocks;
+            int struct_blocks;
+            int struct_diff;
             uint8_t prev_k;
             int have_prev;
+            uint32_t prim_count;
+            uint32_t table;
+            int header_known;
+            int fallback_all;
+            Ams1Region regions[1024];
+            int region_n;
             start = 0x14 + ((size - 20) % 128);
             if (start >= size) return 0;
             blocks = 0;
             weak_blocks = 0;
+            struct_blocks = 0;
+            struct_diff = 0;
             prev_k = 0;
             have_prev = 0;
-            for (p = start; p < size; p += 128) {
+            prim_count = 0;
+            table = 0;
+            header_known = 0;
+            fallback_all = 0;
+            region_n = 0;
+            pass_a_end = size; /* extended once header known */
+
+            /* Pass A: decrypt until primitive table+records are covered. */
+            for (p = start; p < size && p < pass_a_end; p += 128) {
                 size_t blen = (size - p < 128) ? (size - p) : 128;
                 uint8_t k;
                 int freq[256];
@@ -185,8 +211,6 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                     uint8_t a = (uint8_t)dom;
                     uint8_t b = (uint8_t)(dom ^ 0xFFu);
                     k = (ams1_dom_score(data + p, blen, b) > ams1_dom_score(data + p, blen, a)) ? b : a;
-                } else if (have_prev) {
-                    k = prev_k;
                 } else {
                     int margin;
                     weak_blocks++;
@@ -200,17 +224,244 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
                         data[p + t] ^= k;
                     }
                 }
+                /* Once block covering 0x190 is decrypted, read header. */
+                if (!header_known && p <= 0x190 && 0x190 < p + blen) {
+                    prim_count = rd32(data + 0x184);
+                    table = rd32(data + 0x188) + 4;
+                    header_known = 1;
+                    if (prim_count == 0 || prim_count > 4096 || table >= size) {
+                        /* fallback: decrypt whole file with Pass A dominance rule */
+                        fallback_all = 1;
+                        pass_a_end = size;
+                    } else {
+                        size_t need = (size_t)16 + (size_t)table + (size_t)prim_count * (size_t)REC_SIZE;
+                        pass_a_end = need;
+                        if (pass_a_end > size) pass_a_end = size;
+                    }
+                }
             }
+
+            /* If header never became known (small file), treat as fallback. */
+            if (!header_known) {
+                fallback_all = 1;
+            }
+
+            if (!fallback_all && header_known) {
+                uint32_t krec;
+                /* Build regions from primitive records. */
+                for (krec = 0; krec < prim_count && region_n < 1024; krec++) {
+                    size_t rec_off = (size_t)16 + (size_t)table + (size_t)krec * (size_t)REC_SIZE;
+                    const uint8_t *rec;
+                    uint32_t tagv;
+                    uint32_t vc;
+                    uint32_t ic;
+                    uint32_t posv;
+                    uint32_t iov;
+                    uint32_t uvv;
+                    size_t pos;
+                    size_t io;
+                    size_t uv;
+                    if (rec_off + (size_t)REC_SIZE > size) break;
+                    rec = data + rec_off;
+                    tagv = rd32(rec);
+                    posv = rd32(rec + 4);
+                    uvv = rd32(rec + 12);
+                    vc = rd32(rec + 24);
+                    ic = rd32(rec + 32);
+                    iov = rd32(rec + 36);
+                    if ((tagv & 0x4001u) != 0x4001u || vc == 0 || vc > 65535 || ic < 3) continue;
+                    pos = (size_t)posv + 4;
+                    io = (size_t)iov + 4;
+                    /* vertices */
+                    if (region_n < 1024 && (size_t)16 + pos + (size_t)vc * 32 <= size) {
+                        regions[region_n].kind = 1; /* vertex */
+                        regions[region_n].off = (size_t)16 + pos;
+                        regions[region_n].len = (size_t)vc * 32;
+                        regions[region_n].vc = vc;
+                        region_n++;
+                    }
+                    /* indices */
+                    if (region_n < 1024 && (size_t)16 + io + (size_t)ic * 2 <= size) {
+                        regions[region_n].kind = 2; /* index */
+                        regions[region_n].off = (size_t)16 + io;
+                        regions[region_n].len = (size_t)ic * 2;
+                        regions[region_n].vc = vc;
+                        region_n++;
+                    }
+                    /* uvs */
+                    if (uvv != 0 && region_n < 1024) {
+                        uv = (size_t)uvv + 4;
+                        if ((size_t)16 + uv + (size_t)vc * 32 <= size) {
+                            regions[region_n].kind = 3; /* uv */
+                            regions[region_n].off = (size_t)16 + uv;
+                            regions[region_n].len = (size_t)vc * 32;
+                            regions[region_n].vc = vc;
+                            region_n++;
+                        }
+                    }
+                }
+
+                /* Pass B: remaining blocks (p continues from Pass A). */
+                for (; p < size; p += 128) {
+                    size_t blen = (size - p < 128) ? (size - p) : 128;
+                    uint8_t k;
+                    int freq[256];
+                    int i;
+                    int dom;
+                    int cnt;
+                    uint8_t dom_k;
+                    int has_region;
+                    int has_index_region;
+                    blocks++;
+                    memset(freq, 0, sizeof(freq));
+                    for (i = 0; i < (int)blen; i++) {
+                        freq[data[p + i]]++;
+                    }
+                    dom = 0;
+                    cnt = 0;
+                    for (i = 0; i < 256; i++) {
+                        if (freq[i] > cnt) {
+                            cnt = freq[i];
+                            dom = i;
+                        }
+                    }
+                    /* dominance-rule key */
+                    if (p <= 0x1E4 && 0x1E4 < p + blen) {
+                        dom_k = (uint8_t)(data[0x1E4] ^ 0xC8);
+                    } else if (cnt >= 16) {
+                        uint8_t a = (uint8_t)dom;
+                        uint8_t b = (uint8_t)(dom ^ 0xFFu);
+                        dom_k = (ams1_dom_score(data + p, blen, b) > ams1_dom_score(data + p, blen, a)) ? b : a;
+                    } else {
+                        int margin;
+                        weak_blocks++;
+                        dom_k = ams1_best_key(data + p, p, blen, &margin);
+                    }
+                    k = dom_k;
+
+                    has_region = 0;
+                    has_index_region = 0;
+                    for (i = 0; i < region_n; i++) {
+                        size_t ro = regions[i].off;
+                        size_t rl = regions[i].len;
+                        if (p < ro + rl && ro < p + blen) {
+                            has_region = 1;
+                            if (regions[i].kind == 2) has_index_region = 1;
+                        }
+                    }
+
+                    if (has_region) {
+                        int best_score;
+                        int best_k;
+                        int cand;
+                        int cand_count;
+                        struct_blocks++;
+                        best_score = -2147483647;
+                        best_k = (int)dom_k;
+                        /* candidates: {dom,dom^FF} when cnt>=16 and no index region overlaps; otherwise all 256 */
+                        if (cnt >= 16 && !has_index_region) {
+                            cand_count = 2;
+                        } else {
+                            cand_count = 256;
+                        }
+                        for (cand = 0; cand < cand_count; cand++) {
+                            int ck;
+                            int score;
+                            int ri;
+                            if (cand_count == 2) {
+                                ck = (cand == 0) ? (int)((uint8_t)dom) : (int)((uint8_t)(dom ^ 0xFFu));
+                            } else {
+                                ck = cand;
+                            }
+                            score = 0;
+                            for (ri = 0; ri < region_n; ri++) {
+                                size_t ro = regions[ri].off;
+                                size_t rl = regions[ri].len;
+                                size_t rstart;
+                                size_t rend;
+                                if (!(p < ro + rl && ro < p + blen)) continue;
+                                rstart = (p > ro) ? p : ro;
+                                rend = (p + blen < ro + rl) ? (p + blen) : (ro + rl);
+                                if (regions[ri].kind == 1) {
+                                    /* vertex records: 32-byte records starting at region_start + 32*n */
+                                    size_t off;
+                                    for (off = ro; off + 32 <= ro + rl; off += 32) {
+                                        if (off >= rstart && off + 32 <= rend) {
+                                            uint8_t vb[32];
+                                            int b;
+                                            float x, y, z, nxv, nyv, nzv;
+                                            float nn;
+                                            int finite6;
+                                            for (b = 0; b < 32; b++) vb[b] = (uint8_t)(data[off + b] ^ (uint8_t)ck);
+                                            x = rdf(vb + 0); y = rdf(vb + 4); z = rdf(vb + 8);
+                                            nxv = rdf(vb + 12); nyv = rdf(vb + 16); nzv = rdf(vb + 20);
+                                            finite6 = isfinite(x) && isfinite(y) && isfinite(z) && isfinite(nxv) && isfinite(nyv) && isfinite(nzv);
+                                            if (finite6) {
+                                                nn = nxv * nxv + nyv * nyv + nzv * nzv;
+                                                if (fabsf(nn - 1.0f) < 0.03f) score += 6;
+                                                if (fabsf(x) < 4.5f && fabsf(y) < 4.5f && fabsf(z) < 4.5f) score += 2;
+                                            }
+                                        }
+                                    }
+                                } else if (regions[ri].kind == 2) {
+                                    /* index: 2-byte aligned uint16 */
+                                    size_t off = rstart;
+                                    if (((off - ro) & 1u) != 0) off++;
+                                    for (; off + 2 <= rend; off += 2) {
+                                        uint16_t val = (uint16_t)((uint16_t)(data[off] ^ (uint8_t)ck) | ((uint16_t)(data[off + 1] ^ (uint8_t)ck) << 8));
+                                        if ((uint32_t)val < regions[ri].vc) score += 1;
+                                    }
+                                } else if (regions[ri].kind == 3) {
+                                    /* uv: 4-byte aligned float */
+                                    size_t off = rstart;
+                                    while (((off - ro) & 3u) != 0 && off < rend) off++;
+                                    for (; off + 4 <= rend; off += 4) {
+                                        uint8_t fb[4];
+                                        float fv;
+                                        fb[0] = (uint8_t)(data[off] ^ (uint8_t)ck);
+                                        fb[1] = (uint8_t)(data[off + 1] ^ (uint8_t)ck);
+                                        fb[2] = (uint8_t)(data[off + 2] ^ (uint8_t)ck);
+                                        fb[3] = (uint8_t)(data[off + 3] ^ (uint8_t)ck);
+                                        fv = rdf(fb);
+                                        if (isfinite(fv) && fabsf(fv) < 100.0f) score += 1;
+                                    }
+                                }
+                            }
+                            if (score > best_score) {
+                                best_score = score;
+                                best_k = ck;
+                            }
+                        }
+                        if (best_score > 0) {
+                            k = (uint8_t)best_k;
+                        } else {
+                            k = dom_k;
+                        }
+                        if (k != dom_k) struct_diff++;
+                    }
+
+                    prev_k = k;
+                    have_prev = 1;
+                    {
+                        size_t t;
+                        for (t = 0; t < blen; t++) {
+                            data[p + t] ^= k;
+                        }
+                    }
+                }
+            }
+            /* Fallback cases (unknown/invalid header) were already fully decrypted by Pass A. */
+
             {
-                char _ams1log[200];
+                char _ams1log[220];
                 uint32_t pc = rd32(data + 0x184);
                 uint32_t to = rd32(data + 0x188);
-                uint32_t mat_off = rd32(data);
+                uint32_t mat_offv = rd32(data);
                 uint32_t mat_count = 0;
-                if ((size_t)mat_off + 4 + 4 <= size) mat_count = rd32(data + (size_t)mat_off + 4);
+                if ((size_t)mat_offv + 4 + 4 <= size) mat_count = rd32(data + (size_t)mat_offv + 4);
                 snprintf(_ams1log, sizeof(_ams1log),
-                         "ams1-gmt: size=%zu tail=%u start=0x%zx blocks=%d weak=%d mats=%u pc=%u to=%u",
-                         size, (unsigned)tail, start, blocks, weak_blocks, (unsigned)mat_count, (unsigned)pc, (unsigned)to);
+                         "ams1-gmt: size=%zu tail=%u start=0x%zx blocks=%d weak=%d struct=%d diff=%d mats=%u pc=%u to=%u",
+                         size, (unsigned)tail, start, blocks, weak_blocks, struct_blocks, struct_diff, (unsigned)mat_count, (unsigned)pc, (unsigned)to);
                 glview_log(_ams1log);
             }
             if (rd32(data + 0x184) < 1 || rd32(data + 0x184) > 4096 || rd32(data + 0x188) >= size) {
@@ -242,12 +493,6 @@ static uint8_t *decrypt_copy(const uint8_t *data, size_t size) {
     return plain;
 }
 
-static float rdf(const uint8_t *p) {
-    uint32_t u = rd32(p);
-    float f;
-    memcpy(&f, &u, sizeof(f));
-    return f;
-}
 
 static void read_cstr(const uint8_t *data, size_t size, size_t off, size_t cap_in_file, char *out, size_t cap) {
     size_t n = 0;
