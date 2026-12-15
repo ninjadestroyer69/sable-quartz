@@ -17819,17 +17819,45 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     tex = own;
                 }
             }
-            if (ghost && g_ghost_on && g_ghost_set && part->generic >= 0 && !part->light && !part->dash &&
-                livery_on_base(g_ghost_set, part->generic)) {
-                int slot = part->generic;
-                if (!g_ghost_set->got[slot]) {
-                    g_ghost_set->tex[slot] = livery_tex(g_ghost_set, slot);
-                    g_ghost_set->got[slot] = 1;
+            {
+                int tex_set = 0;
+                if (ghost && g_ghost_on && g_ghost_set && part->generic >= 0 && !part->light && !part->dash &&
+                    livery_on_base(g_ghost_set, part->generic)) {
+                    int slot = part->generic;
+                    if (!g_ghost_set->got[slot]) {
+                        g_ghost_set->tex[slot] = livery_tex(g_ghost_set, slot);
+                        g_ghost_set->got[slot] = 1;
+                    }
+                    if (g_ghost_set->tex[slot]) { tex = g_ghost_set->tex[slot]; tex_set = 1; }
+                    if (g_watched) {
+                        unsigned hd = hd_livery_tex(slot);
+                        if (hd) { tex = hd; tex_set = 1; }
+                    }
                 }
-                if (g_ghost_set->tex[slot]) tex = g_ghost_set->tex[slot];
-                if (g_watched) {
-                    unsigned hd = hd_livery_tex(slot);
-                    if (hd) tex = hd;
+                if (ghost) {
+                    static const void *bp_car[200];
+                    static int bp_part[200];
+                    static int bp_n = 0;
+                    static int bp_total = 0;
+                    int bp_seen = 0;
+                    int bp_k;
+                    const void *bp_key = (const void *)g_ghost_set;
+                    for (bp_k = 0; bp_k < bp_n; bp_k++) {
+                        if (bp_car[bp_k] == bp_key && bp_part[bp_k] == i) { bp_seen = 1; break; }
+                    }
+                    if (!bp_seen && bp_total < 200) {
+                        const char *pname = "?";
+                        if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
+                            pname = g_inst[part->instance].name;
+                        {
+                            char _ll[256];
+                            snprintf(_ll, sizeof(_ll), "spin: part bind name=%s generic=%d light=%d dash=%d ghost_on=%d ghost_set=%d tex_set=%d",
+                                     pname, part->generic, part->light, part->dash, g_ghost_on, g_ghost_set ? 1 : 0, tex_set);
+                            glview_log(_ll);
+                        }
+                        if (bp_n < 200) { bp_car[bp_n] = bp_key; bp_part[bp_n] = i; bp_n++; }
+                        bp_total++;
+                    }
                 }
             }
             if (part->disc > 0) {
