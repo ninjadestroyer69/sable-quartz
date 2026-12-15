@@ -4998,7 +4998,14 @@ static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float l
         part->dp = 0;
         part->instance = inst;
         part->steer_mesh = inst >= 0 && inst < g_inst_count && g_inst[inst].steering &&
+                           lod_in == 0.0f &&
                            (has_word(mesh->name, "wheel") || has_word(mesh->name, "steer"));
+        if (part->steer_mesh) {
+            char sl[160];
+            snprintf(sl, sizeof(sl), "steer: mesh %s instance %s lodIn %.1f lodOut %.1f steered",
+                     mesh->name, g_inst[inst].name, (double)lod_in, (double)lod_out);
+            glview_log(sl);
+        }
         part->light = LIGHT_NONE;
         part->disc = 0;
         part->dash = 0;
