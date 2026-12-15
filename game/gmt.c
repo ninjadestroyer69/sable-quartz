@@ -559,6 +559,13 @@ static int prim_read(const uint8_t *data, size_t size, const uint8_t *rec, const
     memset(prim, 0, sizeof(*prim));
     prim->material = (int)rd32(rec + 56);
     prim->tag = pi->tag;
+    if (mesh->material_count > 0) {
+        if (prim->material < 0 || prim->material >= mesh->material_count) {
+            prim->material = 0;
+        }
+    } else {
+        prim->material = 0;
+    }
     if (prim->material >= 0 && prim->material < mesh->material_count) {
         uv_set = mesh->materials[prim->material].uv_set;
     }
@@ -736,6 +743,28 @@ static int parse_plain_owned(const uint8_t *data, size_t size, GmtMesh *mesh, in
         return 0;
     }
     read_materials(data, size, mesh);
+    if (!mesh->materials || mesh->material_count <= 0) {
+        free(mesh->materials);
+        mesh->materials = calloc(1, sizeof(GmtMaterial));
+        if (mesh->materials) {
+            mesh->material_count = 1;
+            str_copy(mesh->materials[0].name, sizeof(mesh->materials[0].name), "DEFAULT");
+            mesh->materials[0].diffuse[0] = 0.8f;
+            mesh->materials[0].diffuse[1] = 0.8f;
+            mesh->materials[0].diffuse[2] = 0.8f;
+            mesh->materials[0].diffuse[3] = 1.0f;
+            mesh->materials[0].ambient[0] = 0.4f;
+            mesh->materials[0].ambient[1] = 0.4f;
+            mesh->materials[0].ambient[2] = 0.4f;
+            mesh->materials[0].ambient[3] = 1.0f;
+            mesh->materials[0].src_blend = 1;
+            mesh->materials[0].dst_blend = 0;
+            mesh->materials[0].power = 16.0f;
+            mesh->materials[0].frame = -1;
+            mesh->materials[0].frames = 1;
+            mesh->materials[0].base = -1;
+        }
+    }
     read_matrix(data, size, m);
     mesh->origin[0] = m[12];
     mesh->origin[1] = m[13];
