@@ -2467,6 +2467,8 @@ static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
     int i, count;
     int have_fallback = 0;
     LiverySet fallback;
+    if (!dir) dir = "";
+    if (!livery) livery = "";
     /* A set per car: its <material>_nnn.dds candidates carry its vehicle slot. */
     snprintf(sig, sizeof(sig), "%.300s|%.88s|%d", dir, livery, vslot1);
     for (i = 0; i < g_sets_n; i++) {
@@ -14173,6 +14175,32 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                    and the cars loaded before keep their definition of a name. */
                 if (matreg_mesh(&mesh, &g_m->matreg)) g_matreg_taken++;
                 tex_kind_mesh(&mesh, 1);
+                /* Far/mirror LODs: never let body/wing/chassis meshes rotate/steer with wheels. */
+                if (!aux && r->lod_in > 0.0f && corner >= 1 && corner <= 8) {
+                    int is_wheel = is_spinning_wheel_mesh(r->file);
+                    if (!is_wheel) {
+                        corner = 0;
+                    } else if (corner >= 1 && corner <= 4 && mesh.prims) {
+                        float bmn[3];
+                        float bmx[3];
+                        int bi, bv, bk;
+                        bmn[0] = bmn[1] = bmn[2] = 1e9f;
+                        bmx[0] = bmx[1] = bmx[2] = -1e9f;
+                        for (bi = 0; bi < mesh.prim_count; bi++) {
+                            if (!mesh.prims[bi].verts) continue;
+                            for (bv = 0; bv < mesh.prims[bi].vcount; bv++) {
+                                for (bk = 0; bk < 3; bk++) {
+                                    float sv = mesh.prims[bi].verts[(size_t)bv * 8 + bk];
+                                    if (sv < bmn[bk]) bmn[bk] = sv;
+                                    if (sv > bmx[bk]) bmx[bk] = sv;
+                                }
+                            }
+                        }
+                        if (bmx[0] - bmn[0] > 1.1f || bmx[1] - bmn[1] > 1.1f || bmx[2] - bmn[2] > 1.1f) {
+                            corner = 0;
+                        }
+                    }
+                }
                 adopt_mesh(&mesh, r->inst, light, r->lod_in, r->lod_out);
                 wf_name_mesh(r->file);
                 wf_glass_mark(r->file, first);
@@ -14205,31 +14233,6 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                     g_inst[r->inst].aux_corner = aux;
                     mark_corner(first, aux, 0, 0);
                 } else {
-                    /* Far/mirror LODs: never let body/wing/chassis meshes rotate/steer with wheels. */
-                    if (r->lod_in > 0.0f && corner >= 1 && corner <= 8) {
-                        int is_wheel = is_spinning_wheel_mesh(r->file);
-                        if (!is_wheel) {
-                            corner = 0;
-                        } else if (corner >= 1 && corner <= 4) {
-                            float bmn[3];
-                            float bmx[3];
-                            int bi, bv, bk;
-                            bmn[0] = bmn[1] = bmn[2] = 1e9f;
-                            bmx[0] = bmx[1] = bmx[2] = -1e9f;
-                            for (bi = 0; bi < mesh.prim_count; bi++) {
-                                for (bv = 0; bv < mesh.prims[bi].vcount; bv++) {
-                                    for (bk = 0; bk < 3; bk++) {
-                                        float sv = mesh.prims[bi].verts[(size_t)bv * 8 + bk];
-                                        if (sv < bmn[bk]) bmn[bk] = sv;
-                                        if (sv > bmx[bk]) bmx[bk] = sv;
-                                    }
-                                }
-                            }
-                            if (bmx[0] - bmn[0] > 1.1f || bmx[1] - bmn[1] > 1.1f || bmx[2] - bmn[2] > 1.1f) {
-                                corner = 0;
-                            }
-                        }
-                    }
                     /* Only actual wheel/tyre/rim/disc/rotor/glow/nut meshes spin; calipers/brakes steer but don't spin. */
                     if (corner >= 1 && corner <= 4 && by_token == 0 && !is_spinning_wheel_mesh(r->file)) {
                         /* Demote front/rear non-spinning tyre-corner meshes to non-spinning spindle corner (steers, no spin). */
