@@ -3,6 +3,9 @@ name: Android APK (MFactor)
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - ams1-gmt
     paths:
       - '.github/workflows/android-apk.yml'
       - 'platforms/android-app/**'
