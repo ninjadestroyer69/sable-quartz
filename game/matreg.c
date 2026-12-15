@@ -101,6 +101,18 @@ static int add(const GmtMaterial *m) {
     return i;
 }
 
+static int is_generic_livery_mat(const char *name) {
+    static const char *const k[] = {
+        "wccarbody", "wcspinner", "wcwindow", "wcrims", "wcdriver", "wcarms", "wcwing", "wchelmet",
+        "wcpitbody", "wcpithelmet", "wclollipop", "wcrefueler",
+        "wcextra0", "wcextra1", "wcextra2", "wcextra3", "wcextra4", "wcextra5", "wcextra6", "wcextra7", "wcextra8", "wcextra9", 0};
+    int i;
+    for (i = 0; k[i]; i++) {
+        if (strcasecmp(name, k[i]) == 0) return 1;
+    }
+    return 0;
+}
+
 int matreg_mesh(GmtMesh *mesh, MatRegHold *hold) {
     int k, taken = 0;
     if (!mesh) return 0;
@@ -119,6 +131,12 @@ int matreg_mesh(GmtMesh *mesh, MatRegHold *hold) {
             /* Known already: the first definition replaces this one (sub_5D92A0 drops the one just read). */
             const Entry *e = &g_e[i];
             int stages = e->stage_count < 0 ? 0 : e->stage_count > GMT_MAX_STAGES ? GMT_MAX_STAGES : e->stage_count;
+            /* Generic livery materials keep this car's own uv_set/stage definition when the GMT defines it,
+               so a car doesn't inherit another car's mapping (multi-texture liveries). */
+            if (is_generic_livery_mat(m->name) && m->uv_set != 0) {
+                hold_add(hold, i);
+                continue;
+            }
             if (memcmp(m, e->def, def_bytes(stages)) != 0 || m->stage_count != e->stage_count || m->base != e->base ||
                 m->level != e->level) {
                 char own[sizeof(m->texture)];

@@ -2366,7 +2366,7 @@ static unsigned livery_tex(const LiverySet *ls, int slot) {
                          slot, file[0] ? file : "?", files[i].dir ? files[i].dir : "?", files[i].team ? 1 : 0, _l4, _lsz);
                 glview_log(_ll);
             }
-            GlTex got = make_tex(file, &src, &g_m->generic_use[slot], 0, side, 1, k_generic[slot][1][0] == 0, &bytes);
+            GlTex got = make_tex(file, &src, &g_m->generic_use[slot], 0, side, 0, k_generic[slot][1][0] == 0, &bytes);
             glview_mem_category(was);
             peak_watch(file, size);
             if (got.tex) return keep_tex_sized(key, got.tex, bytes);
@@ -2436,6 +2436,27 @@ static unsigned hd_livery_tex(int slot) {
     return 0;
 }
 
+static void livery_stem_copy(const char *s, char *out, size_t cap) {
+    size_t n;
+    const char *dot;
+    if (!s) s = "";
+    str_copy(out, cap, s);
+    n = strlen(out);
+    /* strip a known image extension (case-insensitive) */
+    dot = strrchr(out, '.');
+    if (dot && (strcasecmp(dot, ".dds") == 0 || strcasecmp(dot, ".tga") == 0 || strcasecmp(dot, ".bmp") == 0)) {
+        ((char *)dot)[0] = 0;
+        (void)n;
+    }
+}
+
+static int livery_stem_eq(const char *a, const char *b) {
+    char sa[128], sb[128];
+    livery_stem_copy(a, sa, sizeof(sa));
+    livery_stem_copy(b, sb, sizeof(sb));
+    return strcasecmp(sa, sb) == 0;
+}
+
 /* The set of an opponent drawn with its own paint: its DefaultLivery and the livery lines of the VEH in that folder
    that names it (TrackLivery for the current event, PitCrewLivery, ExtraN). Made once per folder, livery and event. */
 static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
@@ -2444,6 +2465,8 @@ static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
     LiverySet *ls;
     char *names = 0;
     int i, count;
+    int have_fallback = 0;
+    LiverySet fallback;
     /* A set per car: its <material>_nnn.dds candidates carry its vehicle slot. */
     snprintf(sig, sizeof(sig), "%.300s|%.88s|%d", dir, livery, vslot1);
     for (i = 0; i < g_sets_n; i++) {
@@ -2454,6 +2477,7 @@ static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
     ls = &g_sets[g_set_next];
     g_set_next = (g_set_next + 1) % g_sets_n;
     memset(ls, 0, sizeof(*ls));
+    memset(&fallback, 0, sizeof(fallback));
     str_copy(ls->sig, sizeof(ls->sig), sig);
     str_copy(ls->event, sizeof(ls->event), event);
     str_copy(ls->dir, sizeof(ls->dir), dir);
@@ -2471,16 +2495,39 @@ static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
             memset(&probe, 0, sizeof(probe));
             veh_livery_lines((char *)text, &probe, event);
             free(text);
-            if (strcasecmp(probe.def, livery) == 0) {
+            if (!have_fallback) {
+                fallback = probe;
+                have_fallback = 1;
+            }
+            if (livery_stem_eq(probe.def, livery)) {
                 str_copy(ls->track, sizeof(ls->track), probe.track);
                 str_copy(ls->pit, sizeof(ls->pit), probe.pit);
                 memcpy(ls->extra, probe.extra, sizeof(ls->extra));
                 memcpy(ls->extra_stage, probe.extra_stage, sizeof(ls->extra_stage));
+                {
+                    char _ll[512];
+                    snprintf(_ll, sizeof(_ll), "spin: ghost_set dir=%s livery=%s matched_veh=%s extra0=%s extra1=%s",
+                             dir ? dir : "?", livery ? livery : "?", name,
+                             ls->extra[0][0] ? ls->extra[0] : "", ls->extra[1][0] ? ls->extra[1] : "");
+                    glview_log(_ll);
+                }
+                have_fallback = 0; /* matched: no fallback needed */
                 break;
             }
         }
     }
     free(names);
+    if (have_fallback) {
+        /* No exact stem match: team cars share Extra0..Extra9 slot layout; copy from first .veh in folder. */
+        memcpy(ls->extra, fallback.extra, sizeof(ls->extra));
+        memcpy(ls->extra_stage, fallback.extra_stage, sizeof(ls->extra_stage));
+        {
+            char _ll[512];
+            snprintf(_ll, sizeof(_ll), "spin: ghost_set dir=%s livery=%s matched_veh=%s extra0=%s extra1=%s (fallback first .veh)",
+                     dir ? dir : "?", livery ? livery : "?", "(none)", ls->extra[0][0] ? ls->extra[0] : "", ls->extra[1][0] ? ls->extra[1] : "");
+            glview_log(_ll);
+        }
+    }
     str_copy(ls->def, sizeof(ls->def), livery);
     ls->vslot1 = vslot1;
     return ls;
@@ -14158,6 +14205,31 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                     g_inst[r->inst].aux_corner = aux;
                     mark_corner(first, aux, 0, 0);
                 } else {
+                    /* Far/mirror LODs: never let body/wing/chassis meshes rotate/steer with wheels. */
+                    if (r->lod_in > 0.0f && corner >= 1 && corner <= 8) {
+                        int is_wheel = is_spinning_wheel_mesh(r->file);
+                        if (!is_wheel) {
+                            corner = 0;
+                        } else if (corner >= 1 && corner <= 4) {
+                            float bmn[3];
+                            float bmx[3];
+                            int bi, bv, bk;
+                            bmn[0] = bmn[1] = bmn[2] = 1e9f;
+                            bmx[0] = bmx[1] = bmx[2] = -1e9f;
+                            for (bi = 0; bi < mesh.prim_count; bi++) {
+                                for (bv = 0; bv < mesh.prims[bi].vcount; bv++) {
+                                    for (bk = 0; bk < 3; bk++) {
+                                        float sv = mesh.prims[bi].verts[(size_t)bv * 8 + bk];
+                                        if (sv < bmn[bk]) bmn[bk] = sv;
+                                        if (sv > bmx[bk]) bmx[bk] = sv;
+                                    }
+                                }
+                            }
+                            if (bmx[0] - bmn[0] > 1.1f || bmx[1] - bmn[1] > 1.1f || bmx[2] - bmn[2] > 1.1f) {
+                                corner = 0;
+                            }
+                        }
+                    }
                     /* Only actual wheel/tyre/rim/disc/rotor/glow/nut meshes spin; calipers/brakes steer but don't spin. */
                     if (corner >= 1 && corner <= 4 && by_token == 0 && !is_spinning_wheel_mesh(r->file)) {
                         /* Demote front/rear non-spinning tyre-corner meshes to non-spinning spindle corner (steers, no spin). */
@@ -17834,10 +17906,11 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 int carry = wheels && part->corner <= 4;
                 if (self_ok && (!carry || !wheels->carry_hide[cc])) {
                     /* Only the wheel's own meshes (near its centre) take the wheel's move: a wing the model
-                       groups under the WHEEL instance stays fixed on the car. 0.7 m. */
+                       groups under the WHEEL instance stays fixed on the car. 0.7 m (LOD0), 0.4 m for far LODs. */
                     const float *wc = g_m->wheel_centre[cc];
                     float dx = part->mesh_c[0] - wc[0], dy = part->mesh_c[1] - wc[1], dz = part->mesh_c[2] - wc[2];
-                    if (dx * dx + dy * dy + dz * dz > 0.49f) {
+                    float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
+                    if (dx * dx + dy * dy + dz * dz > limit2) {
                         g_cur_mv = car_mv;
                         part_out_r(part, tex, alpha, &dc, bright, pass);
                     } else {
