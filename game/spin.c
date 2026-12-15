@@ -109,6 +109,7 @@ typedef struct SpinPart {
     int scene;
     int overlay; /* a showroom part of the instance purchased / locked / not_purchased (SHOWROOM_*), 0 otherwise */
     int corner; /* 1..4 tyre (LF RF LR RR), 5..8 spindle, 0 body */
+    uint8_t is_wheel_mesh; /* GMT/file is an actual wheel/rim/tyre mesh (is_spinning_wheel_mesh) */
     int lay;    /* its move to where the game draws it (gen_poses: the model's lay[lay - 1]), 0 none */
     int instance;
     int steer_mesh; /* WHEEL instance mesh which is actually the steering wheel, not bodywork grouped under it */
@@ -2437,16 +2438,25 @@ static unsigned hd_livery_tex(int slot) {
 }
 
 static void livery_stem_copy(const char *s, char *out, size_t cap) {
-    size_t n;
+    size_t n, end;
     const char *dot;
     if (!s) s = "";
-    str_copy(out, cap, s);
-    n = strlen(out);
+    /* strip leading whitespace and quote chars */
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n' || *s == '"') s++;
+    n = strlen(s);
+    if (cap == 0) return;
+    if (n >= cap) n = cap - 1;
+    memcpy(out, s, n);
+    out[n] = 0;
+    /* strip trailing whitespace and quote chars */
+    end = strlen(out);
+    while (end > 0 && (out[end - 1] == ' ' || out[end - 1] == '\t' || out[end - 1] == '\r' || out[end - 1] == '\n' || out[end - 1] == '"')) {
+        out[--end] = 0;
+    }
     /* strip a known image extension (case-insensitive) */
     dot = strrchr(out, '.');
     if (dot && (strcasecmp(dot, ".dds") == 0 || strcasecmp(dot, ".tga") == 0 || strcasecmp(dot, ".bmp") == 0)) {
         ((char *)dot)[0] = 0;
-        (void)n;
     }
 }
 
@@ -4958,7 +4968,8 @@ static void lit_report(const char *who) {
     memset(g_lit_names, 0, sizeof(g_lit_names));
 }
 
-static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float lod_out) {
+static int is_spinning_wheel_mesh(const char *file);
+static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float lod_out, const char *file) {
     /* One entry per material of the mesh (as many as its file has, gmt.h). */
     size_t nm = (size_t)(mesh->material_count > 0 ? mesh->material_count : 1);
     signed char *livery_for = malloc(nm * sizeof(*livery_for));
@@ -5042,6 +5053,7 @@ static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float l
         part->scene = 0;
         part->overlay = 0;
         part->corner = 0;
+        part->is_wheel_mesh = (uint8_t)(is_spinning_wheel_mesh(file) ? 1 : 0);
         part->alpha_test = 0;
         part->dent = DENT_NONE;
         part->dp = 0;
@@ -5821,7 +5833,7 @@ static void load_showroom(void) {
         }
         if (gmt_parse(owned, owned_size, &mesh)) {
             matreg_mesh(&mesh, &g_m->matreg);
-            adopt_mesh(&mesh, -1, LIGHT_NONE, 0.0f, 1.0e6f);
+            adopt_mesh(&mesh, -1, LIGHT_NONE, 0.0f, 1.0e6f, meshes[i].file);
         }
         gmt_free(&mesh);
         free(owned);
@@ -14201,7 +14213,7 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                         }
                     }
                 }
-                adopt_mesh(&mesh, r->inst, light, r->lod_in, r->lod_out);
+                adopt_mesh(&mesh, r->inst, light, r->lod_in, r->lod_out, r->file);
                 wf_name_mesh(r->file);
                 wf_glass_mark(r->file, first);
                 wf_split(r, first);
@@ -17909,19 +17921,27 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 int carry = wheels && part->corner <= 4;
                 if (self_ok && (!carry || !wheels->carry_hide[cc])) {
                     /* Only the wheel's own meshes (near its centre) take the wheel's move: a wing the model
-                       groups under the WHEEL instance stays fixed on the car. 0.7 m (LOD0), 0.4 m for far LODs. */
-                    const float *wc = g_m->wheel_centre[cc];
-                    float dx = part->mesh_c[0] - wc[0], dy = part->mesh_c[1] - wc[1], dz = part->mesh_c[2] - wc[2];
-                    float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
-                    if (dx * dx + dy * dy + dz * dz > limit2) {
+                       groups under the WHEEL instance stays fixed on the car. 0.7 m (LOD0), 0.4 m for far LODs.
+                       Far/mirror LODs: never spin non-wheel meshes. */
+                    if (part->lod_in > 0.0f && !part->is_wheel_mesh) {
                         g_cur_mv = car_mv;
                         part_out_r(part, tex, alpha, &dc, bright, pass);
                     } else {
-                        memcpy(part_mv, car_mv, sizeof(part_mv));
-                        wheel_transform(part_mv, wheels, part->corner);
-                        g_cur_mv = part_mv;
-                        part_out_r(part, tex, alpha, &dc, bright, pass);
-                        g_cur_mv = car_mv;
+                        const float *wc = g_m->wheel_centre[cc];
+                        float dx = part->mesh_c[0] - wc[0];
+                        float dy = part->mesh_c[1] - wc[1];
+                        float dz = part->mesh_c[2] - wc[2];
+                        float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
+                        if (dx * dx + dy * dy + dz * dz > limit2) {
+                            g_cur_mv = car_mv;
+                            part_out_r(part, tex, alpha, &dc, bright, pass);
+                        } else {
+                            memcpy(part_mv, car_mv, sizeof(part_mv));
+                            wheel_transform(part_mv, wheels, part->corner);
+                            g_cur_mv = part_mv;
+                            part_out_r(part, tex, alpha, &dc, bright, pass);
+                            g_cur_mv = car_mv;
+                        }
                     }
                 }
                 for (k2 = 0; carry && k2 < wheels->carry_n[cc] && k2 < 2; k2++) {
