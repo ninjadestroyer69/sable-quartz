@@ -2026,7 +2026,7 @@ static int veh_value(const char *line, const char *key, char *out, size_t cap) {
             len++;
         }
     }
-    while (len > 0 && (out[len - 1] == ' ' || out[len - 1] == '\t')) len--;
+    while (len > 0 && (out[len - 1] == ' ' || out[len - 1] == '\t' || out[len - 1] == '"')) len--;
     out[len] = 0;
     return 1;
 }
@@ -2424,7 +2424,7 @@ static unsigned livery_tex(const LiverySet *ls, int slot) {
                          slot, file[0] ? file : "?", files[i].dir ? files[i].dir : "?", files[i].team ? 1 : 0, _l4, _lsz);
                 glview_log(_ll);
             }
-            got = make_tex(file, &src, &g_m->generic_use[slot], 0, side, 0, k_generic[slot][1][0] == 0, &bytes);
+            got = make_tex(file, &src, &g_m->generic_use[slot], 1, 0, 0, k_generic[slot][1][0] == 0, &bytes);
             glview_mem_category(was);
             peak_watch(file, size);
             if (got.tex) return keep_tex_sized(key, got.tex, bytes);
@@ -18050,9 +18050,10 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 int carry = wheels && part->corner <= 4;
                 if (self_ok && (!carry || !wheels->carry_hide[cc])) {
                     /* Only the wheel's own meshes (near its centre) take the wheel's move: a wing the model
-                       groups under the WHEEL instance stays fixed on the car. 0.7 m (LOD0), 0.4 m for far LODs.
-                       Far/mirror LODs: never spin non-wheel meshes. */
-                    if (part->lod_in > 0.0f && !part->is_wheel_mesh) {
+                       groups under the WHEEL instance stays fixed on the car. A real F1 tyre/wheel/brake disc
+                       has mesh_r <= 0.50f; anything else (or not a wheel mesh) must never rotate with the wheel,
+                       at any LOD including mirrors. */
+                    if (!part->is_wheel_mesh || part->mesh_r > 0.50f) {
                         g_cur_mv = car_mv;
                         part_out_r(part, tex, alpha, &dc, bright, pass);
                     } else {
