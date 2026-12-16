@@ -1676,8 +1676,16 @@ static GlTex make_tex(const char *file, TexSrc *src, const TexUse *use, int skip
     uint8_t *data = src->data;
     size_t size = src->size;
     int mips = stage_mips(use);
+    char fourcc[5];
     /* The texels the cache gave are a picture's (BMP / TGA), already at the port's cap. */
     int format = src->w > 0 ? DDS_NONE : image_dds_format(data, size);
+    fourcc[0] = '?'; fourcc[1] = '?'; fourcc[2] = '?'; fourcc[3] = '?'; fourcc[4] = 0;
+    if (format != DDS_NONE && data && size >= 88 && memcmp(data, "DDS ", 4) == 0) {
+        fourcc[0] = (char)data[84];
+        fourcc[1] = (char)data[85];
+        fourcc[2] = (char)data[86];
+        fourcc[3] = (char)data[87];
+    }
     src->data = 0;
     *bytes = 0;
     glview_upload_name(file); /* named in log.txt if no GPU heap can hold it */
@@ -1745,6 +1753,12 @@ static GlTex make_tex(const char *file, TexSrc *src, const TexUse *use, int skip
     free(data);
     if (tex.tex) {
         *bytes = gl_bytes(&tex, format, mips);
+    }
+    {
+        char _ll[256];
+        snprintf(_ll, sizeof(_ll), "spin: tex file=%s fourcc=%.4s w=%d h=%d side=%d tiled=%d",
+                 file ? file : "?", fourcc, tex.w, tex.h, max_side, tiled);
+        glview_log(_ll);
     }
     glview_upload_name(0);
     return tex;
@@ -2020,9 +2034,11 @@ static int veh_value(const char *line, const char *key, char *out, size_t cap) {
 /* EventName of the event about to run (the GDB the menu has selected), "" when none. */
 static const char *current_event(void) {
     static char path[PATH_CAP], event[72];
+    static int logged = 0;
     const char *gdb = apps_track_path();
     if (!gdb || !gdb[0]) {
         path[0] = event[0] = 0;
+        logged = 0;
         return event;
     }
     if (!str_eq(path, gdb)) {
@@ -2030,6 +2046,7 @@ static const char *current_event(void) {
         size_t size = 0;
         str_copy(path, sizeof(path), gdb);
         event[0] = 0;
+        logged = 0;
         if (read_file(gdb, &text, &size)) {
             const char *cursor = (char *)text;
             while (*cursor && !event[0]) {
@@ -2039,6 +2056,12 @@ static const char *current_event(void) {
             }
             free(text);
         }
+    }
+    if (!logged && path[0]) {
+        char _ll[256];
+        snprintf(_ll, sizeof(_ll), "spin: session track=%s event=%s", base_name_of(path), event[0] ? event : "");
+        glview_log(_ll);
+        logged = 1;
     }
     return event;
 }
@@ -2157,6 +2180,28 @@ static int livery_files(const LiverySet *ls, int slot, LiveryFile out[3]) {
         out[n].team = ls->dir;
         snprintf(out[n].stem, sizeof(out[n].stem), "%s_%03d", k_generic[slot][0], ls->vslot1 - 1);
         str_copy(out[n].ext, sizeof(out[n].ext), ".dds");
+    }
+    {
+        static const void *lf_set[512];
+        static int lf_slot[512];
+        static int lf_idx[512];
+        static int lf_n = 0;
+        int li;
+        for (li = 0; li < n; li++) {
+            int seen = 0;
+            int lk;
+            for (lk = 0; lk < lf_n; lk++) {
+                if (lf_set[lk] == (const void *)ls && lf_slot[lk] == slot && lf_idx[lk] == li) { seen = 1; break; }
+            }
+            if (!seen) {
+                char _ll[384];
+                snprintf(_ll, sizeof(_ll), "spin: set file slot=%d stem=%s ext=%s dir=%s",
+                         slot, out[li].stem[0] ? out[li].stem : "", out[li].ext[0] ? out[li].ext : "",
+                         out[li].dir ? out[li].dir : "");
+                glview_log(_ll);
+                if (lf_n < 512) { lf_set[lf_n] = (const void *)ls; lf_slot[lf_n] = slot; lf_idx[lf_n] = li; lf_n++; }
+            }
+        }
     }
     return n;
 }
@@ -2554,6 +2599,15 @@ static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
     }
     str_copy(ls->def, sizeof(ls->def), livery);
     ls->vslot1 = vslot1;
+    {
+        char _ll[512];
+        snprintf(_ll, sizeof(_ll), "spin: set final sig=%s dir=%s event=%s def=%s track=%s pit=%s extra0=%s extra1=%s extra2=%s extra3=%s",
+                 ls->sig[0] ? ls->sig : "", ls->dir[0] ? ls->dir : "", ls->event[0] ? ls->event : "",
+                 ls->def[0] ? ls->def : "", ls->track[0] ? ls->track : "", ls->pit[0] ? ls->pit : "",
+                 ls->extra[0][0] ? ls->extra[0] : "", ls->extra[1][0] ? ls->extra[1] : "",
+                 ls->extra[2][0] ? ls->extra[2] : "", ls->extra[3][0] ? ls->extra[3] : "");
+        glview_log(_ll);
+    }
     return ls;
 }
 
@@ -17833,6 +17887,7 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
             }
             {
                 int tex_set = 0;
+                const char *tex_from = "base";
                 if (ghost && g_ghost_on && g_ghost_set && part->generic >= 0 && !part->light && !part->dash &&
                     livery_on_base(g_ghost_set, part->generic)) {
                     int slot = part->generic;
@@ -17840,34 +17895,68 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                         g_ghost_set->tex[slot] = livery_tex(g_ghost_set, slot);
                         g_ghost_set->got[slot] = 1;
                     }
-                    if (g_ghost_set->tex[slot]) { tex = g_ghost_set->tex[slot]; tex_set = 1; }
+                    if (g_ghost_set->tex[slot]) { tex = g_ghost_set->tex[slot]; tex_set = 1; tex_from = "set"; }
                     if (g_watched) {
                         unsigned hd = hd_livery_tex(slot);
-                        if (hd) { tex = hd; tex_set = 1; }
+                        if (hd) { tex = hd; tex_set = 1; tex_from = "hd"; }
                     }
                 }
                 if (ghost) {
-                    static const void *bp_car[200];
-                    static int bp_part[200];
-                    static int bp_n = 0;
+                    static const void *bp_set[3000];
+                    static int bp_inst[3000];
+                    static int bp_generic[3000];
+                    static int bp_set_count[256];
+                    static const void *bp_set_ids[256];
+                    static int bp_sets = 0;
                     static int bp_total = 0;
                     int bp_seen = 0;
                     int bp_k;
                     const void *bp_key = (const void *)g_ghost_set;
-                    for (bp_k = 0; bp_k < bp_n; bp_k++) {
-                        if (bp_car[bp_k] == bp_key && bp_part[bp_k] == i) { bp_seen = 1; break; }
+                    int bp_si = -1;
+                    for (bp_k = 0; bp_k < bp_sets; bp_k++) {
+                        if (bp_set_ids[bp_k] == bp_key) { bp_si = bp_k; break; }
                     }
-                    if (!bp_seen && bp_total < 200) {
+                    if (bp_si < 0 && bp_sets < 256) { bp_si = bp_sets; bp_set_ids[bp_sets] = bp_key; bp_set_count[bp_sets] = 0; bp_sets++; }
+                    for (bp_k = 0; bp_k < bp_total; bp_k++) {
+                        if (bp_set[bp_k] == bp_key && bp_inst[bp_k] == part->instance && bp_generic[bp_k] == part->generic) { bp_seen = 1; break; }
+                    }
+                    if (!bp_seen && bp_total < 3000 && (bp_si < 0 || bp_set_count[bp_si] < 80)) {
                         const char *pname = "?";
+                        const char *sig = (g_ghost_set && g_ghost_set->sig[0]) ? g_ghost_set->sig : "";
+                        char _ll[384];
+                        char _ul[256];
                         if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
                             pname = g_inst[part->instance].name;
-                        {
-                            char _ll[256];
-                            snprintf(_ll, sizeof(_ll), "spin: part bind name=%s generic=%d light=%d dash=%d ghost_on=%d ghost_set=%d tex_set=%d",
-                                     pname, part->generic, part->light, part->dash, g_ghost_on, g_ghost_set ? 1 : 0, tex_set);
-                            glview_log(_ll);
+                        snprintf(_ll, sizeof(_ll), "spin: part sig=%s inst=%d name=%s generic=%d light=%d dash=%d lod=%.2f mesh_r=%.3f tex_set=%d tex=%u tex_from=%s",
+                                 sig, part->instance, pname, part->generic, part->light, part->dash, (double)part->lod_in, (double)part->mesh_r, tex_set, (unsigned)tex, tex_from);
+                        glview_log(_ll);
+                        if (part->uv4 && part->vcount > 0) {
+                            float umin = part->uv4[0];
+                            float umax = part->uv4[0];
+                            float vmin = part->uv4[1];
+                            float vmax = part->uv4[1];
+                            int uv_outside = 0;
+                            int vi;
+                            for (vi = 0; vi < part->vcount; vi++) {
+                                float uu = part->uv4[(size_t)vi * 8 + 0];
+                                float vv = part->uv4[(size_t)vi * 8 + 1];
+                                if (uu < umin) umin = uu;
+                                if (uu > umax) umax = uu;
+                                if (vv < vmin) vmin = vv;
+                                if (vv > vmax) vmax = vv;
+                                if (uu < 0.0f || uu > 1.0f || vv < 0.0f || vv > 1.0f) uv_outside = 1;
+                            }
+                            snprintf(_ul, sizeof(_ul), "spin: uv sig=%s inst=%d name=%s nv=%d u=%.3f..%.3f v=%.3f..%.3f outside=%d",
+                                     sig, part->instance, pname, part->vcount, (double)umin, (double)umax, (double)vmin, (double)vmax, uv_outside);
+                        } else {
+                            snprintf(_ul, sizeof(_ul), "spin: uv sig=%s inst=%d name=%s nv=0 u=0.000..0.000 v=0.000..0.000 outside=-1",
+                                     sig, part->instance, pname);
                         }
-                        if (bp_n < 200) { bp_car[bp_n] = bp_key; bp_part[bp_n] = i; bp_n++; }
+                        glview_log(_ul);
+                        if (bp_si >= 0) bp_set_count[bp_si]++;
+                        bp_set[bp_total] = bp_key;
+                        bp_inst[bp_total] = part->instance;
+                        bp_generic[bp_total] = part->generic;
                         bp_total++;
                     }
                 }
