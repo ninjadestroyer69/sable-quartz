@@ -2339,19 +2339,31 @@ static unsigned livery_tex(const LiverySet *ls, int slot) {
     n = livery_files(ls, slot, files);
     for (i = 0; i < n; i++) {
         char key[72];
+        char k2[72];
         char file[112];
         TexSrc src;
         unsigned tex, bytes;
+        int cap;
+        int side;
+        /* 256 px, halved for each level the GPU budget added to the opponent models of this field (port; the port's
+           choice PORT_OPPONENT_LIVERY_SIZE, port.h: 0, the file's size). */
+        cap = (int)port_value(PORT_OPPONENT_LIVERY_SIZE);
+        side = cap > 0 ? cap >> (g_auto_opp > 2 ? 2 : g_auto_opp) : 0;
         livery_key(&files[i], key, sizeof(key));
+        snprintf(k2, sizeof(k2), "%s|%s|%d", key, files[i].ext, side);
+        str_copy(key, sizeof(key), k2);
         if ((tex = cached_tex(key)) != 0) {
+            char _ll[160];
+            snprintf(_ll, sizeof(_ll), "spin: livery cache hit slot=%d key=%s", slot, key);
+            glview_log(_ll);
             return tex;
         }
         if (livery_pull(&files[i], file, sizeof(file), &g_m->generic_use[slot], &src, 0, 0)) {
-            /* 256 px, halved for each level the GPU budget added to the opponent models of this field (port; the port's
-               choice PORT_OPPONENT_LIVERY_SIZE, port.h: 0, the file's size). */
-            int cap = (int)port_value(PORT_OPPONENT_LIVERY_SIZE);
-            int was = glview_mem_category(GLM_OPP_LIVERY), side = cap > 0 ? cap >> (g_auto_opp > 2 ? 2 : g_auto_opp) : 0;
-            size_t size = src.size;
+            int was;
+            size_t size;
+            GlTex got;
+            was = glview_mem_category(GLM_OPP_LIVERY);
+            size = src.size;
             {
                 char _l4[5];
                 unsigned _lsz = (unsigned)src.size;
@@ -2367,7 +2379,7 @@ static unsigned livery_tex(const LiverySet *ls, int slot) {
                          slot, file[0] ? file : "?", files[i].dir ? files[i].dir : "?", files[i].team ? 1 : 0, _l4, _lsz);
                 glview_log(_ll);
             }
-            GlTex got = make_tex(file, &src, &g_m->generic_use[slot], 0, side, 0, k_generic[slot][1][0] == 0, &bytes);
+            got = make_tex(file, &src, &g_m->generic_use[slot], 0, side, 0, k_generic[slot][1][0] == 0, &bytes);
             glview_mem_category(was);
             peak_watch(file, size);
             if (got.tex) return keep_tex_sized(key, got.tex, bytes);
