@@ -2179,7 +2179,7 @@ static int add_livery_file(LiveryFile *out, int n, const char *dir, const char *
     out[n].dir = dir;
     out[n].team = 0;
     if (name[0]) {
-        snprintf(out[n].stem, sizeof(out[n].stem), "%s%s%s%s", folder, misc ? "Misc\\" : "", name, suffix);
+        snprintf(out[n].stem, sizeof(out[n].stem), "%s%s%s%s", folder, misc ? "Misc/" : "", name, suffix);
     } else {
         out[n].stem[0] = 0;
     }
@@ -2592,6 +2592,7 @@ static int livery_stem_eq(const char *a, const char *b) {
    that names it (TrackLivery for the current event, PitCrewLivery, ExtraN). Made once per folder, livery and event. */
 static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
     char sig[400];
+    char def_clean[256];
     const char *event = current_event();
     LiverySet *ls;
     char *names = 0;
@@ -2661,7 +2662,9 @@ static LiverySet *ghost_set(const char *dir, const char *livery, int vslot1) {
             glview_log(_ll);
         }
     }
-    str_copy(ls->def, sizeof(ls->def), livery);
+    str_copy(def_clean, sizeof(def_clean), livery ? livery : "");
+    livery_name_norm(def_clean, sizeof(def_clean));
+    str_copy(ls->def, sizeof(ls->def), def_clean);
     ls->vslot1 = vslot1;
     {
         char _ll[512];
