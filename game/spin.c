@@ -2066,6 +2066,42 @@ static const char *current_event(void) {
     return event;
 }
 
+/* Normalise a livery name/value: strip quotes, trim whitespace, backslash->slash,
+   remove a trailing .dds/.tga/.bmp (case-insensitive). */
+static void livery_name_norm(char *s, size_t cap) {
+    char tmp[256];
+    size_t i = 0, j = 0, len;
+    if (!s || cap == 0) return;
+    while (s[i] && j + 1 < sizeof(tmp)) {
+        char c = s[i++];
+        if (c == '"') continue;
+        if (c == '\\') c = '/';
+        tmp[j++] = c;
+    }
+    tmp[j] = 0;
+    i = 0;
+    len = j;
+    while (tmp[i] == ' ' || tmp[i] == '\t' || tmp[i] == '\r' || tmp[i] == '\n') i++;
+    while (len > i && (tmp[len - 1] == ' ' || tmp[len - 1] == '\t' || tmp[len - 1] == '\r' || tmp[len - 1] == '\n')) len--;
+    if (i > 0) { memmove(tmp, tmp + i, len - i); len -= i; }
+    tmp[len] = 0;
+    if (len > 4 && tmp[len - 4] == '.') {
+        char e1 = (char)tolower((unsigned char)tmp[len - 3]);
+        char e2 = (char)tolower((unsigned char)tmp[len - 2]);
+        char e3 = (char)tolower((unsigned char)tmp[len - 1]);
+        if ((e1 == 'd' && e2 == 'd' && e3 == 's') ||
+            (e1 == 't' && e2 == 'g' && e3 == 'a') ||
+            (e1 == 'b' && e2 == 'm' && e3 == 'p')) {
+            tmp[len - 4] = 0;
+            len -= 4;
+        }
+    }
+    while (len > 0 && (tmp[len - 1] == ' ' || tmp[len - 1] == '\t' || tmp[len - 1] == '\r' || tmp[len - 1] == '\n')) {
+        tmp[--len] = 0;
+    }
+    str_copy(s, cap, tmp);
+}
+
 /* The livery lines of a VEH: DefaultLivery, PitCrewLivery, the TrackLivery whose track is the event (the first),
    ExtraN and ExtraNTexStage. */
 static void veh_livery_lines(const char *text, LiverySet *ls, const char *event) {
@@ -2077,8 +2113,10 @@ static void veh_livery_lines(const char *text, LiverySet *ls, const char *event)
         cursor = next_line(cursor, line, sizeof(line));
         if (comment_line(line)) continue;
         if (!ls->def[0] && veh_value(line, "DefaultLivery", value, sizeof(value))) {
+            livery_name_norm(value, sizeof(value));
             str_copy(ls->def, sizeof(ls->def), value);
         } else if (!ls->pit[0] && veh_value(line, "PitCrewLivery", value, sizeof(value))) {
+            livery_name_norm(value, sizeof(value));
             str_copy(ls->pit, sizeof(ls->pit), value);
         } else if (veh_value(line, "TrackLivery", value, sizeof(value))) {
             char *comma = strchr(value, ',');
@@ -2087,7 +2125,10 @@ static void veh_livery_lines(const char *text, LiverySet *ls, const char *event)
                 *comma = 0;
                 track = str_trim(value);
                 prefix = str_trim(comma + 1);
-                if (strcasecmp(track, event) == 0) str_copy(ls->track, sizeof(ls->track), prefix);
+                if (strcasecmp(track, event) == 0) {
+                    str_copy(ls->track, sizeof(ls->track), prefix);
+                    livery_name_norm(ls->track, sizeof(ls->track));
+                }
             }
         } else {
             for (k = 0; k < 10; k++) {
@@ -2099,6 +2140,7 @@ static void veh_livery_lines(const char *text, LiverySet *ls, const char *event)
                 }
                 snprintf(key, sizeof(key), "Extra%d", k);
                 if (veh_value(line, key, value, sizeof(value))) {
+                    livery_name_norm(value, sizeof(value));
                     str_copy(ls->extra[k], sizeof(ls->extra[k]), value);
                     break;
                 }
@@ -2119,19 +2161,20 @@ typedef struct LiveryFile {
    extension from the name's first dot (.dds without one) (spec_modeles_voiture 6.4.3). An empty name is never a
    candidate, except under Misc\: the game keeps that place though it loads nothing (stem left empty). */
 static int add_livery_file(LiveryFile *out, int n, const char *dir, const char *prefix, int misc, const char *suffix) {
-    char folder[128], name[128];
+    char folder[128], name[128], clean[256];
     const char *base;
-    char *first, *last;
+    char *last;
     if (n >= 3 || !prefix || (!prefix[0] && !misc)) {
         return n;
     }
-    base = base_name_of(prefix);
-    snprintf(folder, sizeof(folder), "%.*s", (int)(base - prefix), prefix);
+    str_copy(clean, sizeof(clean), prefix);
+    livery_name_norm(clean, sizeof(clean));
+    base = base_name_of(clean);
+    snprintf(folder, sizeof(folder), "%.*s", (int)(base - clean), clean);
     str_copy(name, sizeof(name), base);
+    /* livery lookups use normalised names and .dds only */
     str_copy(out[n].ext, sizeof(out[n].ext), ".dds");
-    first = strchr(name, '.');
     last = strrchr(name, '.');
-    if (first) str_copy(out[n].ext, sizeof(out[n].ext), first);
     if (last) *last = 0;
     out[n].dir = dir;
     out[n].team = 0;
@@ -5929,6 +5972,7 @@ static void player_livery(const char *veh_text) {
     g_player_set.has_imposed = 1;
     g_player_set.vslot1 = 1;
     str_copy(g_player_set.imposed, sizeof(g_player_set.imposed), g_skin);
+    livery_name_norm(g_player_set.imposed, sizeof(g_player_set.imposed));
     {
         char _ll[256];
         snprintf(_ll, sizeof(_ll), "spin: player livery file=%s dir=%s", g_skin[0] ? g_skin : "?", g_player_set.dir[0] ? g_player_set.dir : "?");
@@ -18606,6 +18650,7 @@ void spin_skin_refresh(void) {
     old = malloc((size_t)(g_texture_count > 0 ? g_texture_count : 1) * sizeof(*old));
     if (!old) return;
     str_copy(g_player_set.imposed, sizeof(g_player_set.imposed), g_skin);
+    livery_name_norm(g_player_set.imposed, sizeof(g_player_set.imposed));
     g_player_set.body[0] = 0;
     for (t = 0; t < g_texture_count; t++) {
         if (g_tex_name[t][0] == 'g' && g_tex_name[t][1] == ':') old[old_n++] = g_textures[t];
