@@ -585,6 +585,7 @@ typedef struct SpinModel {
     int car_count;
     char loaded[PATH_CAP];
     char graphics[PATH_CAP]; /* the GEN file loaded (its path): the key opponents share a model by */
+    char genstring[24]; /* VEH GenString used to expand GEN tokens (e.g. <34>): same GEN can yield different meshes */
     unsigned up_key;    /* with the GEN tokens its upgrade levels define (up_tokens_key): an opponent's levels */
     int wanted;         /* an opponent model the field being planted takes (spin_bodies_begin / spin_bodies_end) */
     int twin;           /* an opponent model of the player's own GEN (loaded at Opponent Detail): drawn by the AI,
@@ -14201,6 +14202,7 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
         return 0;
     }
     str_copy(g_m->graphics, sizeof(g_m->graphics), path);
+    str_copy(g_m->genstring, sizeof(g_m->genstring), g_genstring);
     if (!read_file(path, &text, &text_size)) {
         str_copy(g_status, sizeof(g_status), "spinner: gen unreadable");
         return 0;
@@ -14643,6 +14645,7 @@ static void slot_defaults(SpinModel *m) {
     m->steer_axis[1] = 0;
     m->steer_axis[2] = 1.0f;
     m->front_in_cockpit = 1;
+    m->genstring[0] = 0;
 }
 
 /* An opponent model given back: its meshes, buffers and its references in the texture registry (a texture another model
@@ -14904,6 +14907,7 @@ int spin_load_body(const char *veh_path) {
 static int load_body(const char *veh_path) {
     char graphics[96], upgrades[96] = "", up_path[PATH_CAP] = "";
     char gen[320];
+    char veh_gen[24];
     static SpinUpgradePick picks[32];
     const char *types[32];
     int levels[32], np, k;
@@ -14912,7 +14916,9 @@ static int load_body(const char *veh_path) {
     static GlviewScene saved_view;
     int i, slot = 0, ok;
     size_t heap0;
+    veh_gen[0] = 0;
     if (!read_graphics(veh_path, graphics, sizeof(graphics))) return 0;
+    if (!scn_body(veh_path)) read_veh_value(veh_path, "GenString", veh_gen, sizeof(veh_gen));
     str_copy(saved_dir, sizeof(saved_dir), g_veh_dir);
     str_copy(saved_root, sizeof(saved_root), g_root);
     /* The GEN file this VEH loads, found the game's way: two vehicles share a model only through the same file. */
@@ -14938,11 +14944,12 @@ static int load_body(const char *veh_path) {
     /* An opponent with the player's GEN is still loaded at Opponent Detail with <DASHLOW> (sub_58C300, spec_cameras
        5.2.3, spec_perf 3.5); its textures are the player's, shared by name through the registry, as in the game.
        "notwin" in vita3k.txt (emulator only, memory measures) gives it the player's model instead. */
-    if ((glview_compat_flags() & 4096u) && g_models[0]->graphics[0] && strcasecmp(g_models[0]->graphics, gen) == 0) return 0;
+    if ((glview_compat_flags() & 4096u) && g_models[0]->graphics[0] && strcasecmp(g_models[0]->graphics, gen) == 0 && strcmp(g_models[0]->genstring, veh_gen) == 0) return 0;
     /* A GEN already loaded: another car of the field, or this car at an earlier session of the weekend (the game loads
-       a car once and keeps it from session to session). */
+       a car once and keeps it from session to session). GenString matters: the same GEN can resolve different meshes
+       (e.g. <34>) per team. */
     for (i = 1; i <= BODY_MODELS; i++) {
-        if (g_models[i] && g_models[i]->part_count > 0 && strcasecmp(g_models[i]->graphics, gen) == 0 && g_models[i]->up_key == key) {
+        if (g_models[i] && g_models[i]->part_count > 0 && strcasecmp(g_models[i]->graphics, gen) == 0 && g_models[i]->up_key == key && strcmp(g_models[i]->genstring, veh_gen) == 0) {
             g_models[i]->wanted = 1;
             return i;
         }
@@ -14970,7 +14977,7 @@ static int load_body(const char *veh_path) {
     clear_model();
     slot_defaults(g_m);
     g_keep_cockpit = 1;
-    g_body_twin = g_models[0]->graphics[0] && strcasecmp(g_models[0]->graphics, gen) == 0;
+    g_body_twin = g_models[0]->graphics[0] && strcasecmp(g_models[0]->graphics, gen) == 0 && strcmp(g_models[0]->genstring, veh_gen) == 0;
     g_body_load = 1;
     ok = load_vehicle(veh_path, picks, np, VARIANT_RACE);
     g_body_load = 0;
@@ -15016,12 +15023,13 @@ static int load_body(const char *veh_path) {
     if (!ok || g_part_count <= 0) {
         clear_model();
         g_m->graphics[0] = 0;
+        g_m->genstring[0] = 0;
         g_m->loaded[0] = 0;
         ok = 0;
     } else {
         str_copy(g_m->loaded, sizeof(g_m->loaded), veh_path);
         g_m->wanted = 1;
-        g_m->twin = g_models[0]->graphics[0] && strcasecmp(g_models[0]->graphics, gen) == 0;
+        g_m->twin = g_models[0]->graphics[0] && strcasecmp(g_models[0]->graphics, gen) == 0 && strcmp(g_models[0]->genstring, veh_gen) == 0;
         /* Logged by the main loop: the memory the opponent models take, and what the GPU heaps have left. */
         snprintf(g_status, sizeof(g_status), "body %d: %d pieces %d textures, tex %u/%u KiB, gpu free %u KiB", slot,
                  g_part_count, g_texture_count, model_tex_bytes() / 1024u, g_tex_total / 1024u,
