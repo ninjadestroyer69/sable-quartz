@@ -2172,8 +2172,8 @@ static int add_livery_file(LiveryFile *out, int n, const char *dir, const char *
     base = base_name_of(clean);
     snprintf(folder, sizeof(folder), "%.*s", (int)(base - clean), clean);
     str_copy(name, sizeof(name), base);
-    /* livery lookups use normalised names and .dds only */
-    str_copy(out[n].ext, sizeof(out[n].ext), ".dds");
+    /* livery lookups use normalised names; try .dds then .tga then .bmp */
+    out[n].ext[0] = 0;
     last = strrchr(name, '.');
     if (last) *last = 0;
     out[n].dir = dir;
@@ -2284,10 +2284,17 @@ static void livery_key(const LiveryFile *lf, char *key, size_t cap) {
 /* The file of a livery candidate, read the texture way: <stem>.DDS, then <stem><ext>. rel (may be 0) gets the name
    that loaded, relative to the candidate's folder. */
 static int livery_read_rel(const LiveryFile *lf, char *file, size_t fcap, uint8_t **data, size_t *size, char *rel, size_t rcap) {
-    char files[2][224];
+    char files[3][224];
     int n, t;
     if (!lf->stem[0]) return 0;
-    n = texture_files(lf->stem, lf->ext, files);
+    if (lf->ext[0] == 0) {
+        n = 0;
+        snprintf(files[n++], sizeof(files[0]), "%s.DDS", lf->stem);
+        snprintf(files[n++], sizeof(files[0]), "%s.tga", lf->stem);
+        snprintf(files[n++], sizeof(files[0]), "%s.bmp", lf->stem);
+    } else {
+        n = texture_files(lf->stem, lf->ext, files);
+    }
     for (t = 0; t < n; t++) {
         char path[PATH_CAP];
         if (lf->dir && lf->dir[0] && resolve_from(lf->dir, files[t], path, sizeof(path)) && read_file(path, data, size)) {
@@ -2312,10 +2319,17 @@ static int livery_read(const LiveryFile *lf, char *file, size_t fcap, uint8_t **
 
 /* The same file as a model texture's source: at the port's cap, from the cache when it has it (pull_tex_path). */
 static int livery_pull(const LiveryFile *lf, char *file, size_t fcap, const TexUse *use, TexSrc *src, char *rel, size_t rcap) {
-    char files[2][224];
+    char files[3][224];
     int n, t;
     if (!lf->stem[0]) return 0;
-    n = texture_files(lf->stem, lf->ext, files);
+    if (lf->ext[0] == 0) {
+        n = 0;
+        snprintf(files[n++], sizeof(files[0]), "%s.DDS", lf->stem);
+        snprintf(files[n++], sizeof(files[0]), "%s.tga", lf->stem);
+        snprintf(files[n++], sizeof(files[0]), "%s.bmp", lf->stem);
+    } else {
+        n = texture_files(lf->stem, lf->ext, files);
+    }
     if (g_survey_fn) {
         /* The survey: the livery's file where the load takes it (the car's folder, else its team's TEAM.MAS), none read. */
         for (t = 0; t < n; t++) {
