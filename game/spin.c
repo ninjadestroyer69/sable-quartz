@@ -2385,10 +2385,17 @@ static void livery_first_file(const LiverySet *ls, int slot, char *out, size_t c
     int n = livery_files(ls, slot, files), i, t;
     out[0] = 0;
     for (i = 0; i < n; i++) {
-        char names[2][224];
+        char names[3][224];
         int k;
         if (!files[i].stem[0] || !files[i].dir || !files[i].dir[0]) continue;
-        k = texture_files(files[i].stem, files[i].ext, names);
+        if (files[i].ext[0] == 0) {
+            k = 0;
+            snprintf(names[k++], sizeof(names[0]), "%s.DDS", files[i].stem);
+            snprintf(names[k++], sizeof(names[0]), "%s.tga", files[i].stem);
+            snprintf(names[k++], sizeof(names[0]), "%s.bmp", files[i].stem);
+        } else {
+            k = texture_files(files[i].stem, files[i].ext, names);
+        }
         for (t = 0; t < k; t++) {
             char path[PATH_CAP];
             if (resolve_from(files[i].dir, names[t], path, sizeof(path))) {
@@ -4307,12 +4314,19 @@ static int estimate_textures(int first, uint64_t sum[4]) {
         slot_seen[s] = 1;
         c = livery_files(&g_player_set, s, lf);
         for (i = 0; i < c && !found; i++) {
-            char key[72], files[2][224];
+            char key[72], files[3][224];
             int t, m;
             livery_key(&lf[i], key, sizeof(key));
             if (known_tex(key)) break;
             if (!lf[i].stem[0] || !lf[i].dir || !lf[i].dir[0]) continue;
-            m = texture_files(lf[i].stem, lf[i].ext, files);
+            if (lf[i].ext[0] == 0) {
+                m = 0;
+                snprintf(files[m++], sizeof(files[0]), "%s.DDS", lf[i].stem);
+                snprintf(files[m++], sizeof(files[0]), "%s.tga", lf[i].stem);
+                snprintf(files[m++], sizeof(files[0]), "%s.bmp", lf[i].stem);
+            } else {
+                m = texture_files(lf[i].stem, lf[i].ext, files);
+            }
             for (t = 0; t < m && !found; t++) {
                 char path[PATH_CAP];
                 const TexUse *use = &g_m->generic_use[s];
