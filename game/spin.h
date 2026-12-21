@@ -489,6 +489,7 @@ void spin_set_ghost_driver(int present);
 struct LightsBeam;
 struct LightsProjector;
 void spin_set_draw_id(int id);
+void spin_set_draw_mirror(int on);
 void spin_receivers_begin(int on);
 /* The port's sun cascades being drawn (track.c track_sun_shadows, ~Dynamic Shadows): a car's opaque parts only (no
    blended part queued, no reflected copy, no receiver kept). */

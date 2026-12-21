@@ -17279,6 +17279,7 @@ typedef struct Receiver {
 static Receiver *g_recv;
 static int g_recv_n, g_recv_cap, g_recv_on;
 static int g_draw_id;
+static int g_draw_mirror_pass;
 /* The world sphere of the part being sent (spin_draw_car), -1 radius: none. */
 static float g_part_wc[3], g_part_wr = -1.0f;
 /* The car being drawn (spin_draw_car): each wheel's image band (spec_objets_etat 2.1: 0 under 16 rad/s, 1 under 64,
@@ -17287,6 +17288,10 @@ static int g_spin_band[4] = {-1, -1, -1, -1}, g_spin_tread[4];
 
 void spin_set_draw_id(int id) {
     g_draw_id = id;
+}
+
+void spin_set_draw_mirror(int on) {
+    g_draw_mirror_pass = on ? 1 : 0;
 }
 
 /* spec_circuits 11 (sub_5D1350, sub_5D0950): an animated part's state for the car being drawn, its copy made from the
@@ -18092,6 +18097,41 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 if (own) {
                     part->vbo = own;
                     pulled = 1;
+                }
+            }
+            /* TEMP diagnostic: far-LOD non-corner parts actually selected for rendering (main+mirror). */
+            if (part->corner == 0 && part->lod_in >= 25.0f) {
+                static int s_last_draw = -9999;
+                static int s_last_view = -1;
+                static int s_last_part = -1;
+                static int s_last_pulled = -1;
+                int pulled_vbo = pulled ? 1 : 0;
+                if (g_draw_id != s_last_draw || g_draw_mirror_pass != s_last_view || i != s_last_part || pulled_vbo != s_last_pulled) {
+                    const char *pname = "?";
+                    const char *xform = "car_mv";
+                    int wiper_sel = part_wiper(part);
+                    char _fl[512];
+                    float bx = eye_l[0] - part->lod_c[0], by = eye_l[1] - part->lod_c[1], bz = eye_l[2] - part->lod_c[2];
+                    float d2 = (bx * bx + by * by + bz * bz) * lod_bias;
+                    if (g_piece_only >= 0) xform = "piece_only/car_mv";
+                    else if (wiper_sel >= 0) xform = "wiper";
+                    else if (steering && part->steer_mesh) xform = "steer_rotate";
+                    else if (steering && !part->steer_mesh) xform = "car_mv(steering_fixed)";
+                    s_last_draw = g_draw_id;
+                    s_last_view = g_draw_mirror_pass;
+                    s_last_part = i;
+                    s_last_pulled = pulled_vbo;
+                    if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
+                        pname = g_inst[part->instance].name;
+                    snprintf(_fl, sizeof(_fl),
+                             "spin: farlod TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d lod=%.2f..%.2f dist2=%.4f mesh_c=%.3f,%.3f,%.3f mesh_r=%.3f susp=%d dent=%d soft=%d vcount=%d pulled_vbo=%d xform=%s",
+                             g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
+                             g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
+                             g_m->genstring, part->instance, pname, part->mat,
+                             (double)part->lod_in, (double)part->lod_out, (double)d2,
+                             (double)part->mesh_c[0], (double)part->mesh_c[1], (double)part->mesh_c[2], (double)part->mesh_r,
+                             (int)part->susp, (int)part->dent, (int)part->soft, part->vcount, pulled_vbo, xform);
+                    glview_log(_fl);
                 }
             }
             if (g_piece_only >= 0) {

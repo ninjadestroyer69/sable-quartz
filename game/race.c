@@ -13418,6 +13418,7 @@ static void draw_car_exec(void *ctx) {
    the rear view's switches of its display mode (the Self In ... Rearview keys). */
 static void draw_mirror_cars_exec(void *ctx) {
     (void)ctx;
+    spin_set_draw_mirror(1);
     if (g_dp.ncars > 0) {
         const DrawCar *c = &g_dp.car[0];
         char _ll[192];
@@ -13434,6 +13435,7 @@ static void draw_mirror_cars_exec(void *ctx) {
     spin_set_parts_gone(0);
     spin_set_display(-1, 0);
     spin_set_watched(0);
+    spin_set_draw_mirror(0);
 }
 
 /* ---- shadows (spec_ombres; shadows.c) ---- */
