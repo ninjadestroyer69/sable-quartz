@@ -48,6 +48,7 @@
 #define GRID_SLOTS 128
 
 #define MIRROR_FLIP_RIGHT 1
+#define MIRROR_LOD_MATCH 1
 
 enum { MESH_SKY = 1, MESH_HAT = 2, MESH_COLL = 4, MESH_HIDDEN = 8 };
 
@@ -11436,7 +11437,11 @@ void track_set_mirror_lens(float fov_x, float fov_y, float near_plane, float far
     g_lens_fov = fov_y;
     g_lens_near = near_plane > 0 ? near_plane : g_rear_near;
     g_lens_far = far_plane > 800.0f ? far_plane : 800.0f;
+#if MIRROR_LOD_MATCH
+    g_lod_mul = 1.0f;
+#else
     g_lod_mul = 4.0f; /* rear view LOD scale 0.5 */
+#endif
     g_mirror_next = 1;
 }
 
