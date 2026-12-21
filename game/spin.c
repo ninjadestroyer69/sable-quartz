@@ -18433,9 +18433,10 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
         {
             unsigned _vb = part->vbo;
 #define MIRROR_BASE_BODY_VBO 1
-#if MIRROR_BASE_BODY_VBO
-            /* Mirror workaround: avoid soft/dent deformed VBO for non-wheel body parts in mirror. */
-            if (g_draw_mirror_pass && part->corner == 0 && !part->steer_mesh && (part->soft || part->dent))
+#define FAR_BASE_BODY_VBO 1
+#if MIRROR_BASE_BODY_VBO || FAR_BASE_BODY_VBO
+            /* Workaround: avoid soft/dent deformed VBO for non-wheel body parts in mirror/far cases. */
+            if ((g_draw_mirror_pass || FAR_BASE_BODY_VBO) && part->corner == 0 && !part->steer_mesh && (part->soft || part->dent))
                 _vb = part->vbo;
             else
 #endif
