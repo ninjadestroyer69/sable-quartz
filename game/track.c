@@ -11442,11 +11442,10 @@ void track_set_mirror_lens(float fov_x, float fov_y, float near_plane, float far
     g_lens_fov = fov_y;
     g_lens_near = near_plane > 0 ? near_plane : g_rear_near;
     g_lens_far = far_plane > 800.0f ? far_plane : 800.0f;
-#if MIRROR_LOD_MATCH
-    g_lod_mul = 1.0f;
-#else
+#if !MIRROR_LOD_MATCH
     g_lod_mul = 4.0f; /* rear view LOD scale 0.5 */
 #endif
+    /* MIRROR_LOD_MATCH: keep main view's g_lod_mul so mirror LOD selection matches main. */
     g_mirror_next = 1;
 }
 
