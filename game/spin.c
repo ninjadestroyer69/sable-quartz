@@ -18176,16 +18176,39 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                        groups under the WHEEL instance stays fixed on the car. A real F1 tyre/wheel/brake disc
                        has mesh_r <= 0.50f; anything else (or not a wheel mesh) must never rotate with the wheel,
                        at any LOD including mirrors. */
-                    if (!part->is_wheel_mesh || part->mesh_r > 0.50f) {
-                        g_cur_mv = car_mv;
-                        part_out_r(part, tex, alpha, &dc, bright, pass);
-                    } else {
+                    {
                         const float *wc = g_m->wheel_centre[cc];
                         float dx = part->mesh_c[0] - wc[0];
                         float dy = part->mesh_c[1] - wc[1];
                         float dz = part->mesh_c[2] - wc[2];
+                        float d2 = dx * dx + dy * dy + dz * dz;
                         float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
-                        if (dx * dx + dy * dy + dz * dz > limit2) {
+                        int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.50f && d2 <= limit2) ? 1 : 0;
+                        /* TEMP diagnostic: any corner!=0 part (including misclassified is_wheel_mesh). */
+                        if (part->corner != 0) {
+                            static int s_last_draw = -9999;
+                            static int s_last_view = -1;
+                            static int s_last_part = -1;
+                            static int s_last_applied = -1;
+                            if (g_draw_id != s_last_draw || g_draw_mirror_pass != s_last_view || i != s_last_part || would_rotate != s_last_applied) {
+                                const char *pname = "?";
+                                char _wl[384];
+                                s_last_draw = g_draw_id;
+                                s_last_view = g_draw_mirror_pass;
+                                s_last_part = i;
+                                s_last_applied = would_rotate;
+                                if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
+                                    pname = g_inst[part->instance].name;
+                                snprintf(_wl, sizeof(_wl),
+                                         "spin: wheelpart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d mesh_r=%.3f lod=%.2f..%.2f dist2=%.4f limit2=%.4f applied=%d",
+                                         g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
+                                         g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
+                                         g_m->genstring, part->instance, pname, part->mat, part->corner, (int)part->is_wheel_mesh,
+                                         (double)part->mesh_r, (double)part->lod_in, (double)part->lod_out, (double)d2, (double)limit2, would_rotate);
+                                glview_log(_wl);
+                            }
+                        }
+                        if (!would_rotate) {
                             g_cur_mv = car_mv;
                             part_out_r(part, tex, alpha, &dc, bright, pass);
                         } else {
@@ -18316,10 +18339,51 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
         /* a wheel in the pit crew's hands (SpinWheels.carry) casts no shadow from its hub */
         if (wheels && part->corner >= 1 && part->corner <= 4 && wheels->carry_hide[part->corner - 1]) continue;
         if (part->corner) {
-            memcpy(part_mv, car_mv, sizeof(part_mv));
-            wheel_transform(part_mv, wheels, part->corner);
-            lay_mv(part_mv, part_mv, part);
-            gfx_basic_modelview(part_mv);
+            const float *wc = g_m->wheel_centre[(part->corner - 1) & 3];
+            float dx = part->mesh_c[0] - wc[0];
+            float dy = part->mesh_c[1] - wc[1];
+            float dz = part->mesh_c[2] - wc[2];
+            float d2 = dx * dx + dy * dy + dz * dz;
+            float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
+            int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.50f && d2 <= limit2) ? 1 : 0;
+            /* TEMP diagnostic: any corner!=0 part in shadow path (including misclassified). */
+            {
+                static int s_last_draw = -9999;
+                static int s_last_view = -1;
+                static int s_last_part = -1;
+                static int s_last_applied = -1;
+                if (g_draw_id != s_last_draw || g_draw_mirror_pass != s_last_view || i != s_last_part || would_rotate != s_last_applied) {
+                    const char *pname = "?";
+                    char _wl[384];
+                    s_last_draw = g_draw_id;
+                    s_last_view = g_draw_mirror_pass;
+                    s_last_part = i;
+                    s_last_applied = would_rotate;
+                    if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
+                        pname = g_inst[part->instance].name;
+                    snprintf(_wl, sizeof(_wl),
+                             "spin: wheelpart TEMP shadow view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d mesh_r=%.3f lod=%.2f..%.2f dist2=%.4f limit2=%.4f applied=%d",
+                             g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
+                             g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
+                             g_m->genstring, part->instance, pname, part->mat, part->corner, (int)part->is_wheel_mesh,
+                             (double)part->mesh_r, (double)part->lod_in, (double)part->lod_out, (double)d2, (double)limit2, would_rotate);
+                    glview_log(_wl);
+                }
+            }
+            if (would_rotate) {
+                memcpy(part_mv, car_mv, sizeof(part_mv));
+                wheel_transform(part_mv, wheels, part->corner);
+                lay_mv(part_mv, part_mv, part);
+                gfx_basic_modelview(part_mv);
+            } else {
+                /* keep corner part fixed on car (same as main draw guard) */
+                if (part->lay) {
+                    lay_mv(part_mv, car_mv, part);
+                    gfx_basic_modelview(part_mv);
+                } else {
+                    gfx_basic_modelview(car_mv);
+                }
+            }
         } else if (part->lay) {
             lay_mv(part_mv, car_mv, part);
             gfx_basic_modelview(part_mv);
