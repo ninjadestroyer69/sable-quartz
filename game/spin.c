@@ -18128,13 +18128,25 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                             unsigned _sv = (part->soft && soft_vbo(i)) ? soft_vbo(i) : 0;
                             unsigned _dv = (!part->soft && part->dent && dent_vbo(i)) ? dent_vbo(i) : 0;
                             const char *_vsrc = _sv ? "soft_vbo" : (_dv ? "dent_vbo" : "base_vbo");
+                        {
+                            int _gone = (part->instance >= 0) ? inst_gone(part->instance) : -1;
+                            int _hidden = part_hidden(part) ? 1 : 0;
+                            int _loose = (part->soft && soft_part_loose(part)) ? 1 : 0;
+                            float _px=0,_py=0,_pz=0; int _posed=0;
+                            if (part->instance >= 0 && part->instance < g_inst_count) { _posed=g_inst[part->instance].posed; _px=g_inst[part->instance].pivot[0]; _py=g_inst[part->instance].pivot[1]; _pz=g_inst[part->instance].pivot[2]; }
                         snprintf(_bl, sizeof(_bl),
-                                 "spin: bodypart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d steer_mesh=%d lod=%.2f..%.2f dist2=%.4f mesh_r=%.3f xform=%s susp=%d dent=%d soft=%d pulled=%d vsrc=%s vbo=%u partvbo=%u sv=%u dv=%u",
+                                 "spin: bodypart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d steer_mesh=%d lod=%.2f..%.2f dist2=%.4f mesh_r=%.3f xform=%s susp=%d dent=%d soft=%d pulled=%d vsrc=%s partvbo=%u sv=%u dv=%u lay=%d posed=%d pivot=%.3f,%.3f,%.3f mesh_c=%.3f,%.3f,%.3f lod_c=%.3f,%.3f,%.3f mv_t=%.3f,%.3f,%.3f hidden=%d gone=%d loose=%d",
                                  g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
                                  g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
                                  g_m->genstring, part->instance, pname2, part->mat, part->corner, (int)part->is_wheel_mesh, (int)part->steer_mesh,
                                  (double)part->lod_in, (double)part->lod_out, (double)d2b, (double)part->mesh_r, xform2,
-                                 (int)part->susp, (int)part->dent, (int)part->soft, pulled ? 1 : 0, _vsrc, (unsigned)part->vbo, (unsigned)part->vbo, _sv, _dv);
+                                 (int)part->susp, (int)part->dent, (int)part->soft, pulled ? 1 : 0, _vsrc, (unsigned)part->vbo, _sv, _dv,
+                                 (int)part->lay, _posed, (double)_px,(double)_py,(double)_pz,
+                                 (double)part->mesh_c[0],(double)part->mesh_c[1],(double)part->mesh_c[2],
+                                 (double)part->lod_c[0],(double)part->lod_c[1],(double)part->lod_c[2],
+                                 (double)car_mv[12],(double)car_mv[13],(double)car_mv[14],
+                                 _hidden, _gone, _loose);
+                        }
                         }
                         glview_log(_bl);
                     }
@@ -18194,13 +18206,21 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 /* Only the actual steering-wheel mesh turns about the pivot.  Wings, side skirts,
                    bodywork, or other meshes grouped under WHEEL stay fixed on the car. */
                 if (!part->steer_mesh) {
-                    g_cur_mv = car_mv;
-                    part_out_r(part, tex, alpha, &dc, bright, pass);
+                    if (part->lay) {
+                        lay_mv(part_mv, car_mv, part);
+                        g_cur_mv = part_mv;
+                        part_out_r(part, tex, alpha, &dc, bright, pass);
+                        g_cur_mv = car_mv;
+                    } else {
+                        g_cur_mv = car_mv;
+                        part_out_r(part, tex, alpha, &dc, bright, pass);
+                    }
                 } else {
                     memcpy(part_mv, car_mv, sizeof(part_mv));
                     gfx_mat_translate(part_mv, g_steer_pivot[0], g_steer_pivot[1], g_steer_pivot[2]);
                     gfx_mat_rotate(part_mv, steer_deg, g_steer_axis[0], g_steer_axis[1], g_steer_axis[2]);
                     gfx_mat_translate(part_mv, -g_steer_pivot[0], -g_steer_pivot[1], -g_steer_pivot[2]);
+                    lay_mv(part_mv, part_mv, part);
                     g_cur_mv = part_mv;
                     part_out_r(part, tex, alpha, &dc, bright, pass);
                     g_cur_mv = car_mv;
@@ -18255,6 +18275,7 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                         } else {
                             memcpy(part_mv, car_mv, sizeof(part_mv));
                             wheel_transform(part_mv, wheels, part->corner);
+                            lay_mv(part_mv, part_mv, part);
                             g_cur_mv = part_mv;
                             part_out_r(part, tex, alpha, &dc, bright, pass);
                             g_cur_mv = car_mv;
@@ -18268,6 +18289,11 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     part_out_r(part, tex, alpha, &dc, bright, pass);
                     g_cur_mv = car_mv;
                 }
+            } else if (part->lay) {
+                lay_mv(part_mv, car_mv, part);
+                g_cur_mv = part_mv;
+                part_out_r(part, tex, alpha, &dc, bright, pass);
+                g_cur_mv = car_mv;
             } else {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
             }

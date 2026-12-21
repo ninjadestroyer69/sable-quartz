@@ -73,6 +73,7 @@
 #include "porttext.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <math.h>
 #include <strings.h>
 
@@ -99,6 +100,31 @@ static void log_release(void);
 /* A file of the port's folder (plat_port_dir: ux0:data/rfvita on the Vita). */
 static void port_path(char *out, size_t cap, const char *name) {
     snprintf(out, cap, "%s/%s", plat_port_dir(), name);
+}
+
+/* Export diagnostic logs to public Download for easy retrieval (Android, no root/PC). */
+static void log_export_public_file(const char *name, const char *dst_name) {
+    char src[PATH_CAP];
+    char dst[PATH_CAP];
+    FILE *in, *out;
+    char buf[4096];
+    size_t n;
+    port_path(src, sizeof(src), name);
+    in = fopen(src, "rb");
+    if (!in) return;
+    snprintf(dst, sizeof(dst), "/storage/emulated/0/Download/%s", dst_name);
+    out = fopen(dst, "wb");
+    if (!out) { fclose(in); return; }
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, n, out);
+    fclose(out);
+    fclose(in);
+}
+
+static void log_export_public(void) {
+    log_export_public_file("log.txt", "MFactor-log.txt");
+    log_export_public_file("log_1.txt", "MFactor-log_1.txt");
+    log_export_public_file("log_2.txt", "MFactor-log_2.txt");
+    log_export_public_file("log_3.txt", "MFactor-log_3.txt");
 }
 
 static void log_line(const char *text) {
@@ -142,6 +168,7 @@ static void log_line(const char *text) {
         plat_write(fd, "\n", 1);
         plat_close(fd);
     }
+    log_export_public();
 }
 
 static void log_hold(void) {
@@ -164,6 +191,7 @@ static void log_release(void) {
         plat_close(fd);
     }
     g_log_kept_len = 0;
+    log_export_public();
 }
 
 static void log_pair(const char *fmt, int a, int b) {
