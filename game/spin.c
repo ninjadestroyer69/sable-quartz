@@ -18430,7 +18430,18 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
             gfx_basic_modelview(part_mv);
         }
         /* A part this car's dents moved casts as it is (spec_deformation). */
-        gfx_bind_vertices(part->soft && soft_vbo(i) ? soft_vbo(i) : part->dent && dent_vbo(i) ? dent_vbo(i) : part->vbo);
+        {
+            unsigned _vb = part->vbo;
+#define MIRROR_BASE_BODY_VBO 1
+#if MIRROR_BASE_BODY_VBO
+            /* Mirror workaround: avoid soft/dent deformed VBO for non-wheel body parts in mirror. */
+            if (g_draw_mirror_pass && part->corner == 0 && !part->steer_mesh && (part->soft || part->dent))
+                _vb = part->vbo;
+            else
+#endif
+                _vb = part->soft && soft_vbo(i) ? soft_vbo(i) : part->dent && dent_vbo(i) ? dent_vbo(i) : part->vbo;
+            gfx_bind_vertices(_vb);
+        }
         gfx_basic_pointers(rvert_stride(part_rmat(part)), 0, 3, -1, -1);
         gfx_bind_indices(part->ibo);
         gfx_draw_indexed(0, part->icount);
