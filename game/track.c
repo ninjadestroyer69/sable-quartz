@@ -892,7 +892,12 @@ void track_animate(float dt) {
 
 /* Factor on the squared distance of a LOD test: 1 / m^2, m the view's multiplier. */
 float track_lod_bias(void) {
+#if MIRROR_LOD_MATCH
+    /* Mirror uses the same LOD bias as the main view (gated). */
+    return g_lod_mul / (g_detail_f * g_detail_f);
+#else
     return g_in_mirror ? g_lod_mul : g_lod_mul / (g_detail_f * g_detail_f);
+#endif
 }
 
 float track_detail_factor(void) {
