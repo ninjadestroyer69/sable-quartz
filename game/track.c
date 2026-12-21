@@ -47,6 +47,8 @@
 #define HAT_CELL 8.0f
 #define GRID_SLOTS 128
 
+#define MIRROR_FLIP_RIGHT 1
+
 enum { MESH_SKY = 1, MESH_HAT = 2, MESH_COLL = 4, MESH_HIDDEN = 8 };
 
 /* Ground faces steeper than this (normal y) are walls. */
@@ -12879,6 +12881,12 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
     m[13] = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
     m[14] = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
     m[15] = 1;
+    if (MIRROR_FLIP_RIGHT && g_mirror_next) {
+        m[0] = -m[0];
+        m[4] = -m[4];
+        m[8] = -m[8];
+        m[12] = -((-r[0]) * eye[0] + (-r[1]) * eye[1] + (-r[2]) * eye[2]);
+    }
 
     {
         GlviewScene s = g_scene;
