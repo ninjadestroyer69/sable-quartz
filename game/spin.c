@@ -17839,13 +17839,6 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
             /* As a receiver of the beams (spin_project): the world sphere of the mesh, else the car's. */
             g_part_wr = g_radius + 0.5f;
             memcpy(g_part_wc, car_c, sizeof(g_part_wc));
-#define MIRROR_HIDE_DEBRIS2_TEST 1
-#if MIRROR_HIDE_DEBRIS2_TEST
-            if (g_draw_mirror_pass && part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0]) {
-                const char *_hn = g_inst[part->instance].name;
-                if (strstr(_hn, "DEBRIS0") || strstr(_hn, "DEBRIS1") || strstr(_hn, "DEBRIS2")) continue;
-            }
-#endif
             /* GEN LODIn/LODOut, per mesh, from the centre of its mesh or of the mesh it continues (spec_perf 3.2). */
             {
                 if (lod_on) {
