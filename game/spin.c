@@ -18124,13 +18124,18 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                         s_last_view2 = g_draw_mirror_pass;
                         s_last_part2 = i;
                         s_last_corner2 = part->corner;
+                        {
+                            unsigned _sv = (part->soft && soft_vbo(i)) ? soft_vbo(i) : 0;
+                            unsigned _dv = (!part->soft && part->dent && dent_vbo(i)) ? dent_vbo(i) : 0;
+                            const char *_vsrc = _sv ? "soft_vbo" : (_dv ? "dent_vbo" : "base_vbo");
                         snprintf(_bl, sizeof(_bl),
-                                 "spin: bodypart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d steer_mesh=%d lod=%.2f..%.2f dist2=%.4f mesh_r=%.3f xform=%s susp=%d dent=%d soft=%d pulled=%d",
+                                 "spin: bodypart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d steer_mesh=%d lod=%.2f..%.2f dist2=%.4f mesh_r=%.3f xform=%s susp=%d dent=%d soft=%d pulled=%d vsrc=%s vbo=%u partvbo=%u sv=%u dv=%u",
                                  g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
                                  g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
                                  g_m->genstring, part->instance, pname2, part->mat, part->corner, (int)part->is_wheel_mesh, (int)part->steer_mesh,
                                  (double)part->lod_in, (double)part->lod_out, (double)d2b, (double)part->mesh_r, xform2,
-                                 (int)part->susp, (int)part->dent, (int)part->soft, pulled ? 1 : 0);
+                                 (int)part->susp, (int)part->dent, (int)part->soft, pulled ? 1 : 0, _vsrc, (unsigned)part->vbo, (unsigned)part->vbo, _sv, _dv);
+                        }
                         glview_log(_bl);
                     }
                 }
