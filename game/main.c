@@ -121,6 +121,10 @@ static void log_export_public_file(const char *name, const char *dst_name) {
 }
 
 static void log_export_public(void) {
+    static uint64_t last_us;
+    uint64_t now = plat_time_us();
+    if (last_us && now - last_us < 5000000ull) return;
+    last_us = now;
     log_export_public_file("log.txt", "MFactor-log.txt");
     log_export_public_file("log_1.txt", "MFactor-log_1.txt");
     log_export_public_file("log_2.txt", "MFactor-log_2.txt");
