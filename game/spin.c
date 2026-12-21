@@ -16311,6 +16311,7 @@ typedef struct BlendItem {
     OmniList lights; /* its instance's omni lights in the view (n -1: none) */
     int flip;        /* a reflected copy: the other winding is front (gfx_front_flip) */
     int rain;        /* its car's rain block (g_rain_blk), -1 none */
+    int draw_id;     /* g_draw_id at queue time (diag) */
 } BlendItem;
 #define BLEND_MAX 768
 static BlendItem g_blend[BLEND_MAX];
@@ -16522,6 +16523,76 @@ static void lay_mv(float out[16], const float mv[16], const SpinPart *part) {
 }
 
 static void part_out_lay(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass);
+/* One-shot DEBRIS0/1/2 diagnostic (no render behavior change). */
+#define DEBRIS_DIAG_MAX 64
+typedef struct DebrisDiagEvt { char view[8]; char pass[12]; char name[24]; int inst; int draw; char model[40]; char gen[16]; } DebrisDiagEvt;
+static struct {
+    int sel_draw;
+    int done;
+    int main_sub;
+    int mirror_sub;
+    int shadow_sub;
+    int blend_draw;
+    int n;
+    DebrisDiagEvt ev[DEBRIS_DIAG_MAX];
+} g_ddiag = {-9999, 0, 0, 0, 0, 0, 0};
+
+static int debris_diag_part(const SpinPart *part)
+{
+    const char *n;
+    if (!part || part->instance < 0 || part->instance >= g_inst_count) return 0;
+    n = g_inst[part->instance].name;
+    if (!n) return 0;
+    return (strcmp(n, "DEBRIS0") == 0 || strcmp(n, "DEBRIS1") == 0 || strcmp(n, "DEBRIS2") == 0);
+}
+
+static void debris_diag_record(const char *view, const char *pass, const SpinPart *part, int draw_id)
+{
+    DebrisDiagEvt *e;
+    const char *mn;
+    if (g_ddiag.done) return;
+    if (!debris_diag_part(part)) return;
+    /* Select first mirror draw that touches a target part. */
+    if (g_ddiag.sel_draw == -9999) {
+        if (strcmp(view, "mirror") != 0) return;
+        g_ddiag.sel_draw = draw_id;
+    }
+    if (draw_id != g_ddiag.sel_draw) return;
+    if (strcmp(view, "main") == 0) g_ddiag.main_sub++;
+    else if (strcmp(view, "mirror") == 0) g_ddiag.mirror_sub++;
+    else if (strcmp(view, "shadow") == 0) g_ddiag.shadow_sub++;
+    else if (strcmp(view, "blend") == 0) g_ddiag.blend_draw++;
+    if (g_ddiag.n >= DEBRIS_DIAG_MAX) return;
+    e = &g_ddiag.ev[g_ddiag.n++];
+    memset(e, 0, sizeof(*e));
+    strncpy(e->view, view, sizeof(e->view) - 1);
+    strncpy(e->pass, pass, sizeof(e->pass) - 1);
+    strncpy(e->name, g_inst[part->instance].name, sizeof(e->name) - 1);
+    e->inst = part->instance;
+    e->draw = draw_id;
+    mn = (g_m && g_m->loaded[0]) ? g_m->loaded : ((g_m && g_m->graphics[0]) ? g_m->graphics : "?");
+    strncpy(e->model, mn, sizeof(e->model) - 1);
+    if (g_m) strncpy(e->gen, g_m->genstring, sizeof(e->gen) - 1);
+}
+
+static void debris_diag_flush_if_done(int current_draw)
+{
+    int i;
+    char b[256];
+    if (g_ddiag.done || g_ddiag.sel_draw == -9999) return;
+    if (current_draw == g_ddiag.sel_draw) return;
+    g_ddiag.done = 1;
+    snprintf(b, sizeof(b), "spin: debris-diag frame=%d main_sub=%d mirror_sub=%d shadow_sub=%d blend_draw=%d events=%d",
+             g_ddiag.sel_draw, g_ddiag.main_sub, g_ddiag.mirror_sub, g_ddiag.shadow_sub, g_ddiag.blend_draw, g_ddiag.n);
+    glview_log(b);
+    for (i = 0; i < g_ddiag.n; i++) {
+        const DebrisDiagEvt *e = &g_ddiag.ev[i];
+        snprintf(b, sizeof(b), "spin: debris-diag ev=%d view=%s pass=%s draw=%d model=%s gen=%s inst=%d name=%s",
+                 i, e->view, e->pass, e->draw, e->model, e->gen, e->inst, e->name);
+        glview_log(b);
+    }
+}
+
 static void part_out_r(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass) {
     float lmv[16];
     const float *keep = g_cur_mv;
@@ -16581,6 +16652,7 @@ static void part_out(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, i
         memcpy(it->mv, g_cur_mv, sizeof(it->mv));
         it->flip = g_reflect_out;
         it->rain = g_rain_bound ? g_draw_id + 2 : -1;
+        it->draw_id = g_draw_id;
         if (g_part_lights) it->lights = *g_part_lights;
         else it->lights.n = -1;
         return;
@@ -16596,6 +16668,7 @@ void spin_draw_blended(int bucket) {
     DrawCache dc;
     int lit;
     int i, any = 0, rain_at = -1;
+    debris_diag_flush_if_done(g_draw_id);
     for (i = 0; i < g_blend_count && !any; i++) any = bucket < 0 || g_blend[i].bucket == bucket;
     if (!any) {
         if (bucket < 0) g_blend_count = 0;
@@ -16632,6 +16705,7 @@ void spin_draw_blended(int bucket) {
                 rain_at = it->rain;
                 rain_slot_bind(rain_at);
             }
+            debris_diag_record("blend", "flush", part, it->draw_id);
             draw_part_tex(part, it->tex, it->alpha, &dc, it->bright, &it->runs);
             g_part_entry = -1;
             if (it->flip) gfx_front_flip(0);
@@ -17587,6 +17661,7 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
     int lit;
     DrawCache dc;
     float steer_deg;
+    debris_diag_flush_if_done(g_draw_id);
     /* LOD (spec_perf 3.2): each mesh is drawn when LODIn m < d <= LODOut m, d from the camera to the centre of
        the mesh's bounding sphere, m the view's multiplier (track_lod_bias) times the car's scale. eye_l is the
        camera in the car's frame; lod_on 0 keeps the near meshes (the driver's own cockpit). */
@@ -18099,6 +18174,7 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     pulled = 1;
                 }
             }
+            debris_diag_record(g_draw_mirror_pass ? "mirror" : "main", g_piece_only >= 0 ? "piece" : "submit", part, g_draw_id);
             if (g_piece_only >= 0) {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
             } else if ((wiper = part_wiper(part)) >= 0) {
@@ -18118,21 +18194,13 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 /* Only the actual steering-wheel mesh turns about the pivot.  Wings, side skirts,
                    bodywork, or other meshes grouped under WHEEL stay fixed on the car. */
                 if (!part->steer_mesh) {
-                    if (part->lay) {
-                        lay_mv(part_mv, car_mv, part);
-                        g_cur_mv = part_mv;
-                        part_out_r(part, tex, alpha, &dc, bright, pass);
-                        g_cur_mv = car_mv;
-                    } else {
-                        g_cur_mv = car_mv;
-                        part_out_r(part, tex, alpha, &dc, bright, pass);
-                    }
+                    g_cur_mv = car_mv;
+                    part_out_r(part, tex, alpha, &dc, bright, pass);
                 } else {
                     memcpy(part_mv, car_mv, sizeof(part_mv));
                     gfx_mat_translate(part_mv, g_steer_pivot[0], g_steer_pivot[1], g_steer_pivot[2]);
                     gfx_mat_rotate(part_mv, steer_deg, g_steer_axis[0], g_steer_axis[1], g_steer_axis[2]);
                     gfx_mat_translate(part_mv, -g_steer_pivot[0], -g_steer_pivot[1], -g_steer_pivot[2]);
-                    lay_mv(part_mv, part_mv, part);
                     g_cur_mv = part_mv;
                     part_out_r(part, tex, alpha, &dc, bright, pass);
                     g_cur_mv = car_mv;
@@ -18163,7 +18231,6 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                         } else {
                             memcpy(part_mv, car_mv, sizeof(part_mv));
                             wheel_transform(part_mv, wheels, part->corner);
-                            lay_mv(part_mv, part_mv, part);
                             g_cur_mv = part_mv;
                             part_out_r(part, tex, alpha, &dc, bright, pass);
                             g_cur_mv = car_mv;
@@ -18177,11 +18244,6 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     part_out_r(part, tex, alpha, &dc, bright, pass);
                     g_cur_mv = car_mv;
                 }
-            } else if (part->lay) {
-                lay_mv(part_mv, car_mv, part);
-                g_cur_mv = part_mv;
-                part_out_r(part, tex, alpha, &dc, bright, pass);
-                g_cur_mv = car_mv;
             } else {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
             }
@@ -18293,6 +18355,7 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
         }
         /* a wheel in the pit crew's hands (SpinWheels.carry) casts no shadow from its hub */
         if (wheels && part->corner >= 1 && part->corner <= 4 && wheels->carry_hide[part->corner - 1]) continue;
+        debris_diag_record("shadow", "submit", part, g_draw_id);
         if (part->corner) {
             const float *wc = g_m->wheel_centre[(part->corner - 1) & 3];
             float dx = part->mesh_c[0] - wc[0];
