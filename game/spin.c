@@ -18099,94 +18099,6 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     pulled = 1;
                 }
             }
-            /* TEMP diagnostic: suspicious body/nose/wing parts selected for rendering (main+mirror). */
-            {
-                const char *pname2 = (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0]) ? g_inst[part->instance].name : "?";
-                int watch = 0;
-                if (strstr(pname2, "NOSE") || strstr(pname2, "DEBRIS") || strstr(pname2, "FWING") || strstr(pname2, "RWING") || strstr(pname2, "BODY") || strstr(pname2, "SUSP")) watch = 1;
-                if (watch) {
-                    static int s_last_draw2 = -9999;
-                    static int s_last_view2 = -1;
-                    static int s_last_part2 = -1;
-                    static int s_last_corner2 = -99;
-                    if (g_draw_id != s_last_draw2 || g_draw_mirror_pass != s_last_view2 || i != s_last_part2 || part->corner != s_last_corner2) {
-                        const char *xform2 = "car_mv";
-                        int wiper_sel2 = part_wiper(part);
-                        char _bl[512];
-                        float bx2 = eye_l[0] - part->lod_c[0], by2 = eye_l[1] - part->lod_c[1], bz2 = eye_l[2] - part->lod_c[2];
-                        float d2b = (bx2 * bx2 + by2 * by2 + bz2 * bz2) * lod_bias;
-                        if (g_piece_only >= 0) xform2 = "piece_only/car_mv";
-                        else if (wiper_sel2 >= 0) xform2 = "wiper";
-                        else if (steering && part->steer_mesh) xform2 = "steer_rotate";
-                        else if (steering && !part->steer_mesh) xform2 = "car_mv(steering_fixed)";
-                        else if (part->corner) xform2 = "corner_branch";
-                        s_last_draw2 = g_draw_id;
-                        s_last_view2 = g_draw_mirror_pass;
-                        s_last_part2 = i;
-                        s_last_corner2 = part->corner;
-                        {
-                            unsigned _sv = (part->soft && soft_vbo(i)) ? soft_vbo(i) : 0;
-                            unsigned _dv = (!part->soft && part->dent && dent_vbo(i)) ? dent_vbo(i) : 0;
-                            const char *_vsrc = _sv ? "soft_vbo" : (_dv ? "dent_vbo" : "base_vbo");
-                        {
-                            int _gone = (part->instance >= 0) ? inst_gone(part->instance) : -1;
-                            int _hidden = part_hidden(part) ? 1 : 0;
-                            int _loose = (part->soft && soft_part_loose(part)) ? 1 : 0;
-                            float _px=0,_py=0,_pz=0; int _posed=0;
-                            if (part->instance >= 0 && part->instance < g_inst_count) { _posed=g_inst[part->instance].posed; _px=g_inst[part->instance].pivot[0]; _py=g_inst[part->instance].pivot[1]; _pz=g_inst[part->instance].pivot[2]; }
-                        snprintf(_bl, sizeof(_bl),
-                                 "spin: bodypart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d steer_mesh=%d lod=%.2f..%.2f dist2=%.4f mesh_r=%.3f xform=%s susp=%d dent=%d soft=%d pulled=%d vsrc=%s partvbo=%u sv=%u dv=%u lay=%d posed=%d pivot=%.3f,%.3f,%.3f mesh_c=%.3f,%.3f,%.3f lod_c=%.3f,%.3f,%.3f mv_t=%.3f,%.3f,%.3f hidden=%d gone=%d loose=%d",
-                                 g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
-                                 g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
-                                 g_m->genstring, part->instance, pname2, part->mat, part->corner, (int)part->is_wheel_mesh, (int)part->steer_mesh,
-                                 (double)part->lod_in, (double)part->lod_out, (double)d2b, (double)part->mesh_r, xform2,
-                                 (int)part->susp, (int)part->dent, (int)part->soft, pulled ? 1 : 0, _vsrc, (unsigned)part->vbo, _sv, _dv,
-                                 (int)part->lay, _posed, (double)_px,(double)_py,(double)_pz,
-                                 (double)part->mesh_c[0],(double)part->mesh_c[1],(double)part->mesh_c[2],
-                                 (double)part->lod_c[0],(double)part->lod_c[1],(double)part->lod_c[2],
-                                 (double)car_mv[12],(double)car_mv[13],(double)car_mv[14],
-                                 _hidden, _gone, _loose);
-                        }
-                        }
-                        glview_log(_bl);
-                    }
-                }
-            }
-            /* TEMP diagnostic: far-LOD non-corner parts actually selected for rendering (main+mirror). */
-            if (part->corner == 0 && part->lod_in >= 25.0f) {
-                static int s_last_draw = -9999;
-                static int s_last_view = -1;
-                static int s_last_part = -1;
-                static int s_last_pulled = -1;
-                int pulled_vbo = pulled ? 1 : 0;
-                if (g_draw_id != s_last_draw || g_draw_mirror_pass != s_last_view || i != s_last_part || pulled_vbo != s_last_pulled) {
-                    const char *pname = "?";
-                    const char *xform = "car_mv";
-                    int wiper_sel = part_wiper(part);
-                    char _fl[512];
-                    float bx = eye_l[0] - part->lod_c[0], by = eye_l[1] - part->lod_c[1], bz = eye_l[2] - part->lod_c[2];
-                    float d2 = (bx * bx + by * by + bz * bz) * lod_bias;
-                    if (g_piece_only >= 0) xform = "piece_only/car_mv";
-                    else if (wiper_sel >= 0) xform = "wiper";
-                    else if (steering && part->steer_mesh) xform = "steer_rotate";
-                    else if (steering && !part->steer_mesh) xform = "car_mv(steering_fixed)";
-                    s_last_draw = g_draw_id;
-                    s_last_view = g_draw_mirror_pass;
-                    s_last_part = i;
-                    s_last_pulled = pulled_vbo;
-                    if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
-                        pname = g_inst[part->instance].name;
-                    snprintf(_fl, sizeof(_fl),
-                             "spin: farlod TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d lod=%.2f..%.2f dist2=%.4f mesh_c=%.3f,%.3f,%.3f mesh_r=%.3f susp=%d dent=%d soft=%d vcount=%d pulled_vbo=%d xform=%s",
-                             g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
-                             g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
-                             g_m->genstring, part->instance, pname, part->mat,
-                             (double)part->lod_in, (double)part->lod_out, (double)d2,
-                             (double)part->mesh_c[0], (double)part->mesh_c[1], (double)part->mesh_c[2], (double)part->mesh_r,
-                             (int)part->susp, (int)part->dent, (int)part->soft, part->vcount, pulled_vbo, xform);
-                    glview_log(_fl);
-                }
-            }
             if (g_piece_only >= 0) {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
             } else if ((wiper = part_wiper(part)) >= 0) {
@@ -18245,30 +18157,6 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                         float d2 = dx * dx + dy * dy + dz * dz;
                         float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
                         int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.50f && d2 <= limit2) ? 1 : 0;
-                        /* TEMP diagnostic: any corner!=0 part (including misclassified is_wheel_mesh). */
-                        if (part->corner != 0) {
-                            static int s_last_draw = -9999;
-                            static int s_last_view = -1;
-                            static int s_last_part = -1;
-                            static int s_last_applied = -1;
-                            if (g_draw_id != s_last_draw || g_draw_mirror_pass != s_last_view || i != s_last_part || would_rotate != s_last_applied) {
-                                const char *pname = "?";
-                                char _wl[384];
-                                s_last_draw = g_draw_id;
-                                s_last_view = g_draw_mirror_pass;
-                                s_last_part = i;
-                                s_last_applied = would_rotate;
-                                if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
-                                    pname = g_inst[part->instance].name;
-                                snprintf(_wl, sizeof(_wl),
-                                         "spin: wheelpart TEMP view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d mesh_r=%.3f lod=%.2f..%.2f dist2=%.4f limit2=%.4f applied=%d",
-                                         g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
-                                         g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
-                                         g_m->genstring, part->instance, pname, part->mat, part->corner, (int)part->is_wheel_mesh,
-                                         (double)part->mesh_r, (double)part->lod_in, (double)part->lod_out, (double)d2, (double)limit2, would_rotate);
-                                glview_log(_wl);
-                            }
-                        }
                         if (!would_rotate) {
                             g_cur_mv = car_mv;
                             part_out_r(part, tex, alpha, &dc, bright, pass);
@@ -18413,30 +18301,6 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
             float d2 = dx * dx + dy * dy + dz * dz;
             float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
             int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.50f && d2 <= limit2) ? 1 : 0;
-            /* TEMP diagnostic: any corner!=0 part in shadow path (including misclassified). */
-            {
-                static int s_last_draw = -9999;
-                static int s_last_view = -1;
-                static int s_last_part = -1;
-                static int s_last_applied = -1;
-                if (g_draw_id != s_last_draw || g_draw_mirror_pass != s_last_view || i != s_last_part || would_rotate != s_last_applied) {
-                    const char *pname = "?";
-                    char _wl[384];
-                    s_last_draw = g_draw_id;
-                    s_last_view = g_draw_mirror_pass;
-                    s_last_part = i;
-                    s_last_applied = would_rotate;
-                    if (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0])
-                        pname = g_inst[part->instance].name;
-                    snprintf(_wl, sizeof(_wl),
-                             "spin: wheelpart TEMP shadow view=%s draw=%d model=%s gen=%s inst=%d name=%s mat=%d corner=%d is_wheel_mesh=%d mesh_r=%.3f lod=%.2f..%.2f dist2=%.4f limit2=%.4f applied=%d",
-                             g_draw_mirror_pass ? "mirror" : "main", g_draw_id,
-                             g_m->loaded[0] ? base_name_of(g_m->loaded) : (g_m->graphics[0] ? base_name_of(g_m->graphics) : "?"),
-                             g_m->genstring, part->instance, pname, part->mat, part->corner, (int)part->is_wheel_mesh,
-                             (double)part->mesh_r, (double)part->lod_in, (double)part->lod_out, (double)d2, (double)limit2, would_rotate);
-                    glview_log(_wl);
-                }
-            }
             if (would_rotate) {
                 memcpy(part_mv, car_mv, sizeof(part_mv));
                 wheel_transform(part_mv, wheels, part->corner);
