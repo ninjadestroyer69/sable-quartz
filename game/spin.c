@@ -18103,7 +18103,7 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
             {
                 const char *pname2 = (part->instance >= 0 && part->instance < g_inst_count && g_inst[part->instance].name[0]) ? g_inst[part->instance].name : "?";
                 int watch = 0;
-                if (strstr(pname2, "NOSE") || strstr(pname2, "DEBRIS2") || strstr(pname2, "FWING") || strstr(pname2, "RWING") || strstr(pname2, "BODY")) watch = 1;
+                if (strstr(pname2, "NOSE") || strstr(pname2, "DEBRIS") || strstr(pname2, "FWING") || strstr(pname2, "RWING") || strstr(pname2, "BODY") || strstr(pname2, "SUSP")) watch = 1;
                 if (watch) {
                     static int s_last_draw2 = -9999;
                     static int s_last_view2 = -1;
