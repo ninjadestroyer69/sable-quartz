@@ -969,6 +969,8 @@ struct GfxProg {
     GLint uTestOn, uRef;
     int test_on;
     int is_sky;
+    int sky_kind;
+    GLint uSky;
     int cube_unit;
     GLint uBone;
     GLint uW0, uW1, uW2;
@@ -1063,6 +1065,140 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         p->uMap[0] = -1;
         MF_GL_LOGI("prog made (sky, generated gradient)");
         return p;
+    }
+    if (k->f.sky == 4) {
+        static char svs[2048], sfs[4096];
+        GLuint prog4;
+        GfxProg *p4;
+        snprintf(svs, sizeof(svs),
+            "#version 100\n"
+            "attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aCol; attribute vec2 aUV0;\n"
+            "uniform mat4 uMVP; uniform mat4 uMV;\n"
+            "uniform vec4 uSky[48];\n"
+            "varying vec2 vUv;\n"
+            "varying vec4 vCol;\n"
+            "varying float vFog;\n"
+            "void main(){\n"
+            "  vec4 wp = uMV * vec4(aPos,1.0);\n"
+            "  vUv = aUV0;\n"
+            "  vCol = aCol;\n"
+            "  float d = length(wp.xyz);\n"
+            "  float R = max(uSky[22].x, 0.001);\n"
+            "  vFog = clamp(1.0 - d/(R*3.5), 0.0, 1.0);\n"
+            "  gl_Position = uMVP * vec4(aPos,1.0);\n"
+            "}\n");
+        snprintf(sfs, sizeof(sfs),
+            "#version 100\n"
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+            "uniform sampler2D uMap0;\n"
+            "uniform vec4 uSky[48];\n"
+            "varying vec2 vUv;\n"
+            "varying vec4 vCol;\n"
+            "varying float vFog;\n"
+            "void main(){\n"
+            "  float clock = uSky[22].z;\n"
+            "  float speed = max(uSky[23].x, 0.1);\n"
+            "  float layer = uSky[23].y;\n"
+            "  float share = uSky[23].z;\n"
+            "  float slen = max(uSky[23].w, 0.08);\n"
+            "  vec2 uv = vec2(vUv.x * 3.0 + layer * 0.37, vUv.y * slen * 2.0 - clock * speed * 0.12 + layer * 0.19);\n"
+            "  vec4 n = texture2D(uMap0, uv);\n"
+            "  float streak = smoothstep(0.35, 0.80, n.r) * smoothstep(0.30, 0.85, n.g);\n"
+            "  float a = clamp(streak * share * vFog * uSky[0].a * max(vCol.a, 0.2), 0.0, 1.0);\n"
+            "  vec3 col = uSky[0].rgb * mix(vec3(1.0), vCol.rgb, 0.25);\n"
+            "  gl_FragColor = vec4(col, a);\n"
+            "}\n");
+        prog4 = prog_compile(svs, sfs, "sky4-rain");
+        if (!prog4) return 0;
+        p4 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        if (!p4) { glDeleteProgram(prog4); return 0; }
+        {
+            int _i;
+            p4->uModel = -1; p4->uAmb = -1; p4->uDif = -1; p4->uSun = -1; p4->uSpc = -1; p4->uKk = -1; p4->uKz = -1; p4->uTint = -1;
+            p4->uFog = -1; p4->uFogM = -1; p4->uFogColor = -1; p4->uOn = -1;
+            p4->uAtFunc = -1; p4->uAtRef = -1; p4->uTestOn = -1; p4->uRef = -1;
+            p4->uBone = -1; p4->uW0 = -1; p4->uW1 = -1; p4->uW2 = -1; p4->uSky = -1;
+            for (_i = 0; _i < RS_COUNT; _i++) p4->uMap[_i] = -1;
+            for (_i = 0; _i < GFX_OMNI_MAX; _i++) { p4->uOp[_i] = -1; p4->uOc[_i] = -1; }
+        }
+        p4->prog = prog4;
+        p4->is_sky = 1;
+        p4->sky_kind = 4;
+        p4->uMVP = glGetUniformLocation(prog4, "uMVP");
+        p4->uMV = glGetUniformLocation(prog4, "uMV");
+        p4->uSky = glGetUniformLocation(prog4, "uSky");
+        p4->uMap[0] = glGetUniformLocation(prog4, "uMap0");
+        p4->n_maps = 1;
+        MF_GL_LOGI("prog made (sky kind 4 rain streaks)");
+        return p4;
+    }
+    if (k->f.sky == 5) {
+        static char svs[2048], sfs[4096];
+        GLuint prog5;
+        GfxProg *p5;
+        snprintf(svs, sizeof(svs),
+            "#version 100\n"
+            "attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aCol; attribute vec2 aUV0;\n"
+            "attribute vec2 aUV1; attribute vec2 aUV2; attribute vec2 aUV3;\n"
+            "uniform mat4 uMVP; uniform mat4 uMV;\n"
+            "uniform vec4 uSky[48];\n"
+            "varying vec2 vUv;\n"
+            "varying vec4 vCol;\n"
+            "varying vec4 vP1;\n"
+            "varying vec4 vP2;\n"
+            "void main(){\n"
+            "  vUv = aUV0;\n"
+            "  vCol = aCol;\n"
+            "  vP1 = vec4(aUV1, aUV2);\n"
+            "  vP2 = vec4(aUV3, 0.0, 0.0);\n"
+            "  gl_Position = uMVP * vec4(aPos,1.0);\n"
+            "}\n");
+        snprintf(sfs, sizeof(sfs),
+            "#version 100\n"
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+            "uniform sampler2D uMap0;\n"
+            "uniform vec4 uSky[48];\n"
+            "varying vec2 vUv;\n"
+            "varying vec4 vCol;\n"
+            "varying vec4 vP1;\n"
+            "varying vec4 vP2;\n"
+            "void main(){\n"
+            "  float clock = uSky[1].w;\n"
+            "  vec2 uv = vUv * 2.0 + vec2(clock * 0.03, -clock * 0.05);\n"
+            "  vec4 n = texture2D(uMap0, uv);\n"
+            "  float shape = smoothstep(0.30, 0.85, n.r);\n"
+            "  float a = clamp(shape * vCol.a * 0.55, 0.0, 1.0);\n"
+            "  vec3 col = vCol.rgb * (0.75 + 0.25 * n.g);\n"
+            "  gl_FragColor = vec4(col, a);\n"
+            "}\n");
+        prog5 = prog_compile(svs, sfs, "sky5-spray");
+        if (!prog5) return 0;
+        p5 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        if (!p5) { glDeleteProgram(prog5); return 0; }
+        {
+            int _i;
+            p5->uModel = -1; p5->uAmb = -1; p5->uDif = -1; p5->uSun = -1; p5->uSpc = -1; p5->uKk = -1; p5->uKz = -1; p5->uTint = -1;
+            p5->uFog = -1; p5->uFogM = -1; p5->uFogColor = -1; p5->uOn = -1;
+            p5->uAtFunc = -1; p5->uAtRef = -1; p5->uTestOn = -1; p5->uRef = -1;
+            p5->uBone = -1; p5->uW0 = -1; p5->uW1 = -1; p5->uW2 = -1; p5->uSky = -1;
+            for (_i = 0; _i < RS_COUNT; _i++) p5->uMap[_i] = -1;
+            for (_i = 0; _i < GFX_OMNI_MAX; _i++) { p5->uOp[_i] = -1; p5->uOc[_i] = -1; }
+        }
+        p5->prog = prog5;
+        p5->is_sky = 1;
+        p5->sky_kind = 5;
+        p5->uMVP = glGetUniformLocation(prog5, "uMVP");
+        p5->uMV = glGetUniformLocation(prog5, "uMV");
+        p5->uSky = glGetUniformLocation(prog5, "uSky");
+        p5->uMap[0] = glGetUniformLocation(prog5, "uMap0");
+        p5->n_maps = 1;
+        MF_GL_LOGI("prog made (sky kind 5 spray drops)");
+        return p5;
+    }
+    if (k->f.sky != 0) {
+        /* Sky kinds other than 1/8 (rain streaks, spray, lens refraction, etc.) are not implemented
+           in this GLES2 backend; refuse so callers skip instead of drawing with a wrong material shader. */
+        return 0;
     }
     shader_prog_needs(k, &nd);
     /* The engine's own sampler ranks (T0 first, then the other declared ones in RS order). */
@@ -1401,7 +1537,10 @@ static void gles_prog_material(GfxProg *p, const GfxMatParams *m) {
 }
 static void gles_prog_projector(GfxProg *p, const GfxProjParams *pp) { (void)p;(void)pp; }
 static void gles_prog_shadow(GfxProg *p, const GfxShadowParams *sp) { (void)p;(void)sp; }
-static void gles_prog_sky(GfxProg *p, const GfxSkyParams *sp) { (void)p;(void)sp; }
+static void gles_prog_sky(GfxProg *p, const GfxSkyParams *sp) {
+    if (!p || !sp) return;
+    if (p->uSky >= 0) glUniform4fv(p->uSky, GFX_SKY_ROWS, (const float *)sp->v);
+}
 static int gles_sun_shadow_make(int side, int n) { (void)side;(void)n; return 0; /* no shadow maps: the engine skips the pass instead of drawing casters on screen */ }
 static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void)k;(void)proj;(void)keep; return 0; }
 static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }

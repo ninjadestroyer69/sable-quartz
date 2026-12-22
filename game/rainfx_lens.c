@@ -256,6 +256,11 @@ int rainfx_lens_draw(const RainLensIn *in) {
     uint64_t t0;
     float a, R;
     int i, sw, sh, zone;
+#if defined(__ANDROID__)
+    /* GLES2: lens refraction needs a reliable scene-copy texture; skip to avoid broken artifacts. */
+    (void)sp; (void)l; (void)copy; (void)t0; (void)a; (void)R; (void)i; (void)sw; (void)sh; (void)zone;
+    return 0;
+#endif
     if (!port_on(PORT_RAIN_LENS_DROPS) || L.ok < 0) return 0;
     if (in->mode != L.mode) {
         /* another kind of camera: its lens starts dry */
@@ -380,6 +385,12 @@ void rainfx_mirror_draw(const RainMirrorIn *in) {
     uint64_t t0;
     float wind[2], vr[3], dx, dy, len, amb[3], sun[3], dir[3], dt;
     int k;
+#if defined(__ANDROID__)
+    /* GLES2: mirror/lens refraction needs a reliable scene-copy texture; skip to avoid broken artifacts. */
+    (void)q6; (void)k_c; (void)w; (void)sp; (void)l; (void)copy; (void)t0;
+    (void)wind; (void)vr; (void)dx; (void)dy; (void)len; (void)amb; (void)sun; (void)dir; (void)dt; (void)k;
+    return;
+#endif
     if (!port_on(PORT_RAIN_MIRROR_DROPS) || M.ok < 0 || !in || in->w < 1 || in->h < 1) return;
     if (!(w->I > 0.001f)) {
         M.kin = 0;
