@@ -393,6 +393,7 @@ static void gles_frame_end(int system_dialog) {
 static unsigned gles_frame_number(void) { return g_frame; }
 static void gles_finish(void) { if(g_inited) glFinish(); }
 static int g_target_mirror = 0;
+static int s_mdiag_n = 0;
 static void gles_target_bind(const GlTarget *t) {
     static int last_w = -1, last_h = -1;
     if(!g_inited) return;
@@ -1368,17 +1369,14 @@ static void prog_set_uniforms(GfxProg *p) {
     }
     glActiveTexture(GL_TEXTURE0);
     gl_check("u:maps");
-    {
-        static int prog_mirror_diag;
-        if (g_target_mirror && g_frame == 120 && prog_mirror_diag < 25) {
-            unsigned tex0 = g_maps_n > 0 ? g_maps_tex[0] : 0;
-            prog_mirror_diag++;
-            MF_GL_LOGI("mirror-diag prog: draw=%d prog=%u sky=%d tex0=%u amb=%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f tint=%.2f,%.2f,%.2f",
-                       prog_mirror_diag, (unsigned)p->prog, p->is_sky, tex0,
-                       g_mat.amb[0], g_mat.amb[1], g_mat.amb[2],
-                       g_mat.dif[0], g_mat.dif[1], g_mat.dif[2],
-                       g_mat.tint[0], g_mat.tint[1], g_mat.tint[2]);
-        }
+    if (g_target_mirror && s_mdiag_n < 25) {
+        unsigned tex0 = g_maps_n > 0 ? g_maps_tex[0] : 0;
+        s_mdiag_n++;
+        MF_GL_LOGI("mirror-diag prog: draw=%d prog=%u sky=%d tex0=%u amb=%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f tint=%.2f,%.2f,%.2f",
+                   s_mdiag_n, (unsigned)p->prog, p->is_sky, tex0,
+                   g_mat.amb[0], g_mat.amb[1], g_mat.amb[2],
+                   g_mat.dif[0], g_mat.dif[1], g_mat.dif[2],
+                   g_mat.tint[0], g_mat.tint[1], g_mat.tint[2]);
     }
 }
 
@@ -1773,15 +1771,12 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
     }
 
     apply_basic_uniforms();
-    {
-        static int stub_mirror_diag;
-        if (g_target_mirror && g_frame == 120 && stub_mirror_diag < 25) {
-            stub_mirror_diag++;
-            MF_GL_LOGI("mirror-diag stub: draw=%d tex0=%u unlit=%d amb=%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f",
-                       stub_mirror_diag, t, unlit_mat,
-                       g_basic_ambient[0], g_basic_ambient[1], g_basic_ambient[2],
-                       g_basic_lightcol[0], g_basic_lightcol[1], g_basic_lightcol[2]);
-        }
+    if (g_target_mirror && s_mdiag_n < 25) {
+        s_mdiag_n++;
+        MF_GL_LOGI("mirror-diag stub: draw=%d tex0=%u unlit=%d amb=%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f",
+                   s_mdiag_n, t, unlit_mat,
+                   g_basic_ambient[0], g_basic_ambient[1], g_basic_ambient[2],
+                   g_basic_lightcol[0], g_basic_lightcol[1], g_basic_lightcol[2]);
     }
     if (vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
     else { glBindBuffer(GL_ARRAY_BUFFER, 0); base = (const uint8_t*)(vb->block ? vb->block : vb->cpu); }
