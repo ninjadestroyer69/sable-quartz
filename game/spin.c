@@ -16208,6 +16208,17 @@ static void draw_part_tex(SpinPart *part, unsigned tex, float alpha, DrawCache *
         if (ok) {
             const float *mv = g_cur_mv;
             int p = lit ? r->prog_omni : r->prog;
+#ifdef __ANDROID__
+            /* Android mod shaders share one global MV in the GLES stub path, so a
+               per-program cache can skip a needed upload when another program left
+               g_mv stale. Always sync the actual MV before draw. */
+            shader_modelview(mv);
+            glview_count(GLC_MV, 1);
+            if (p >= 0 && p < MV_PROGS) {
+                memcpy(g_prog_mv[p], mv, sizeof(g_prog_mv[p]));
+                g_prog_mv_epoch[p] = g_mv_epoch;
+            }
+#else
             if (p < 0 || p >= MV_PROGS || g_prog_mv_epoch[p] != g_mv_epoch || memcmp(g_prog_mv[p], mv, sizeof(g_prog_mv[p])) != 0) {
                 shader_modelview(mv);
                 glview_count(GLC_MV, 1);
@@ -16216,6 +16227,7 @@ static void draw_part_tex(SpinPart *part, unsigned tex, float alpha, DrawCache *
                     g_prog_mv_epoch[p] = g_mv_epoch;
                 }
             }
+#endif
             shader_arrays(r, 0);
             dc->prog = 1;
             t2 = prof_now();
@@ -16523,96 +16535,6 @@ static void lay_mv(float out[16], const float mv[16], const SpinPart *part) {
 }
 
 static void part_out_lay(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass);
-/* One-shot DEBRIS0/1/2 moving mirror/far diagnostic (no render behavior change). */
-#define DEBRIS_DIAG_MAX 64
-typedef struct DebrisDiagEvt {
-    char view[8];
-    char pass[12];
-    char name[24];
-    int inst;
-    int draw;
-    int corner;
-    int pulled;
-    unsigned vbo;
-    int mv_eq;
-    float roll0;
-    char model[40];
-    char gen[16];
-} DebrisDiagEvt;
-static struct {
-    int sel_draw;
-    int done;
-    int main_sub;
-    int mirror_sub;
-    int shadow_sub;
-    int blend_draw;
-    int n;
-    DebrisDiagEvt ev[DEBRIS_DIAG_MAX];
-} g_ddiag = {-9999, 0, 0, 0, 0, 0, 0};
-
-static int debris_diag_part(const SpinPart *part)
-{
-    const char *n;
-    if (!part || part->instance < 0 || part->instance >= g_inst_count) return 0;
-    n = g_inst[part->instance].name;
-    if (!n) return 0;
-    return (strcmp(n, "DEBRIS0") == 0 || strcmp(n, "DEBRIS1") == 0 || strcmp(n, "DEBRIS2") == 0);
-}
-
-static void debris_diag_record_ex(const char *view, const char *pass, const SpinPart *part, int draw_id,
-                                  int pulled, int mv_eq, float roll0)
-{
-    DebrisDiagEvt *e;
-    const char *mn;
-    if (g_ddiag.done) return;
-    if (!debris_diag_part(part)) return;
-    if (g_ddiag.sel_draw == -9999) {
-        if (draw_id <= 0 || fabsf(roll0) <= 20.0f) return;
-        if (strcmp(view, "mirror") != 0) return;
-        g_ddiag.sel_draw = draw_id;
-    }
-    if (draw_id != g_ddiag.sel_draw) return;
-    if (strcmp(view, "main") == 0 || strcmp(view, "far") == 0) g_ddiag.main_sub++;
-    else if (strcmp(view, "mirror") == 0) g_ddiag.mirror_sub++;
-    else if (strcmp(view, "shadow") == 0) g_ddiag.shadow_sub++;
-    else if (strcmp(view, "blend") == 0) g_ddiag.blend_draw++;
-    if (g_ddiag.n >= DEBRIS_DIAG_MAX) return;
-    e = &g_ddiag.ev[g_ddiag.n++];
-    memset(e, 0, sizeof(*e));
-    strncpy(e->view, view, sizeof(e->view) - 1);
-    strncpy(e->pass, pass, sizeof(e->pass) - 1);
-    strncpy(e->name, g_inst[part->instance].name, sizeof(e->name) - 1);
-    e->inst = part->instance;
-    e->draw = draw_id;
-    e->corner = part->corner;
-    e->pulled = pulled;
-    e->vbo = part->vbo;
-    e->mv_eq = mv_eq;
-    e->roll0 = roll0;
-    mn = (g_m && g_m->loaded[0]) ? g_m->loaded : ((g_m && g_m->graphics[0]) ? g_m->graphics : "?");
-    strncpy(e->model, mn, sizeof(e->model) - 1);
-    if (g_m) strncpy(e->gen, g_m->genstring, sizeof(e->gen) - 1);
-}
-
-static void debris_diag_flush_if_done(int current_draw)
-{
-    int i;
-    char b[320];
-    if (g_ddiag.done || g_ddiag.sel_draw == -9999) return;
-    if (current_draw == g_ddiag.sel_draw) return;
-    g_ddiag.done = 1;
-    snprintf(b, sizeof(b), "spin: debris-diag draw=%d main_sub=%d mirror_sub=%d shadow_sub=%d blend_draw=%d events=%d",
-             g_ddiag.sel_draw, g_ddiag.main_sub, g_ddiag.mirror_sub, g_ddiag.shadow_sub, g_ddiag.blend_draw, g_ddiag.n);
-    glview_log(b);
-    for (i = 0; i < g_ddiag.n; i++) {
-        const DebrisDiagEvt *e = &g_ddiag.ev[i];
-        snprintf(b, sizeof(b),
-                 "spin: debris-diag ev=%d view=%s pass=%s draw=%d corner=%d pulled=%d vbo=%u mv_eq=%d roll0=%.2f model=%s gen=%s inst=%d name=%s",
-                 i, e->view, e->pass, e->draw, e->corner, e->pulled, e->vbo, e->mv_eq, (double)e->roll0, e->model, e->gen, e->inst, e->name);
-        glview_log(b);
-    }
-}
-
 static void part_out_r(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass) {
     float lmv[16];
     const float *keep = g_cur_mv;
@@ -16688,7 +16610,6 @@ void spin_draw_blended(int bucket) {
     DrawCache dc;
     int lit;
     int i, any = 0, rain_at = -1;
-    debris_diag_flush_if_done(g_draw_id);
     for (i = 0; i < g_blend_count && !any; i++) any = bucket < 0 || g_blend[i].bucket == bucket;
     if (!any) {
         if (bucket < 0) g_blend_count = 0;
@@ -16725,7 +16646,6 @@ void spin_draw_blended(int bucket) {
                 rain_at = it->rain;
                 rain_slot_bind(rain_at);
             }
-            debris_diag_record_ex("blend", "flush", part, it->draw_id, 0, 1, 0.0f);
             draw_part_tex(part, it->tex, it->alpha, &dc, it->bright, &it->runs);
             g_part_entry = -1;
             if (it->flip) gfx_front_flip(0);
@@ -17681,7 +17601,6 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
     int lit;
     DrawCache dc;
     float steer_deg;
-    debris_diag_flush_if_done(g_draw_id);
     /* LOD (spec_perf 3.2): each mesh is drawn when LODIn m < d <= LODOut m, d from the camera to the centre of
        the mesh's bounding sphere, m the view's multiplier (track_lod_bias) times the car's scale. eye_l is the
        camera in the car's frame; lod_on 0 keeps the near meshes (the driver's own cockpit). */
@@ -18170,48 +18089,29 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
             /* A half of a piece the air tore off (~Part Torn Off By The Air) shows its own panels, nothing else. */
             if (g_soft_which == SOFT_HALF && !(part->soft && soft_vbo(i))) continue;
             keep_vbo = part->vbo;
-            {
-                int skip_deform_vbo = 0;
-                if (part->corner == 0 && !part->steer_mesh && (part->soft || part->dent)) {
-                    if (g_draw_mirror_pass) {
-                        skip_deform_vbo = 1;
-                    } else if (g_cam_valid) {
-                        float vdx = g_cam_eye[0] - pos[0];
-                        float vdz = g_cam_eye[2] - pos[2];
-                        if (vdx * vdx + vdz * vdz > 625.0f) skip_deform_vbo = 1;
-                    }
+            if (part->susp && g_susp_live) {
+                uint64_t t = prof_now();
+                unsigned own = susp_vbo(part);
+                if (own) {
+                    part->vbo = own;
+                    pulled = 1;
                 }
-                if (part->susp && g_susp_live && !skip_deform_vbo) {
-                    uint64_t t = prof_now();
-                    unsigned own = susp_vbo(part);
-                    if (own) {
-                        part->vbo = own;
-                        pulled = 1;
-                    }
-                    g_cp.susp += prof_now() - t;
-                }
-                if (!pulled && part->soft && !skip_deform_vbo) {
-                    /* The port's soft piece (~Soft Pieces): from the car's own buffer of its lattice's shape. */
-                    unsigned own = soft_vbo(i);
-                    if (own) {
-                        part->vbo = own;
-                        pulled = 1;
-                    }
-                }
-                if (!pulled && part->dent && !skip_deform_vbo) {
-                    unsigned own = dent_vbo(i);
-                    if (own) {
-                        part->vbo = own;
-                        pulled = 1;
-                    }
+                g_cp.susp += prof_now() - t;
+            }
+            if (!pulled && part->soft) {
+                /* The port's soft piece (~Soft Pieces): from the car's own buffer of its lattice's shape. */
+                unsigned own = soft_vbo(i);
+                if (own) {
+                    part->vbo = own;
+                    pulled = 1;
                 }
             }
-            {
-                float ddx = g_cam_eye[0] - pos[0], ddz = g_cam_eye[2] - pos[2];
-                const char *vtag = g_draw_mirror_pass ? "mirror" : (g_cam_valid && (ddx * ddx + ddz * ddz > 900.0f) ? "far" : "main");
-                int mv_eq = (memcmp(g_cur_mv, car_mv, sizeof(car_mv)) == 0) ? 1 : 0;
-                float r0 = wheels ? wheels->roll[0] : 0.0f;
-                debris_diag_record_ex(vtag, g_piece_only >= 0 ? "piece" : "submit", part, g_draw_id, pulled, mv_eq, r0);
+            if (!pulled && part->dent) {
+                unsigned own = dent_vbo(i);
+                if (own) {
+                    part->vbo = own;
+                    pulled = 1;
+                }
             }
             if (g_piece_only >= 0) {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
@@ -18393,7 +18293,6 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
         }
         /* a wheel in the pit crew's hands (SpinWheels.carry) casts no shadow from its hub */
         if (wheels && part->corner >= 1 && part->corner <= 4 && wheels->carry_hide[part->corner - 1]) continue;
-        debris_diag_record_ex("shadow", "submit", part, g_draw_id, 0, 1, wheels ? wheels->roll[0] : 0.0f);
         if (part->corner) {
             const float *wc = g_m->wheel_centre[(part->corner - 1) & 3];
             float dx = part->mesh_c[0] - wc[0];
