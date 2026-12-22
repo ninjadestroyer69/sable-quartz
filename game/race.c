@@ -13222,8 +13222,10 @@ static void capture_cars(void) {
         SpinWheels *wheels = &g_dp.player_wheels;
         SpinCarState *state = &g_dp.player_state;
         PhysProbe probe;
+        PhysFfb ffb;
         ReplayView rv;
         int replayed = rp_view(-1, &rv);
+        float steer_in;
         phys_wheels(wheels->steer, wheels->roll, wheels->offset);
         /* On the full physics, its wheels' axles and carriers (camber, toe), as the game draws them (sub_588E20). */
         wheels->full = phys_wheel_axes(wheels->axle, wheels->up);
@@ -13244,7 +13246,16 @@ static void capture_cars(void) {
         /* Lit by the weather, or forced by the pit limiter available and switched on (spec_phares 5.4, 5.5). */
         state->rain_light = wfx_rain_light(0, g_clock, phys_has_speed_limiter() && g_limiter);
         /* The steering wheel shows the steering input itself, not the speed-reduced wheel angle (spec_vue 5.1.2). */
-        state->steer = g_driving ? sim_fmaxf(-1.0f, sim_fminf(1.0f, pl_ai() ? ai_player_steer_input() : stepin_steer())) : 0;
+        if (pl_ai()) {
+            steer_in = ai_player_steer_input();
+        } else {
+            phys_ffb(&ffb);
+            steer_in = ffb.steer;
+            if (steer_in > -0.0001f && steer_in < 0.0001f) steer_in = stepin_steer();
+        }
+        if (steer_in < -1.0f) steer_in = -1.0f;
+        if (steer_in > 1.0f) steer_in = 1.0f;
+        state->steer = steer_in;
         if (replayed) {
             /* Our car at the replay time. */
             rp_wheels(&rv, wheels->steer, wheels->roll, wheels->offset);
