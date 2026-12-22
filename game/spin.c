@@ -16567,8 +16567,8 @@ static void debris_diag_record_ex(const char *view, const char *pass, const Spin
     if (g_ddiag.done) return;
     if (!debris_diag_part(part)) return;
     if (g_ddiag.sel_draw == -9999) {
-        if (draw_id <= 0 || fabsf(roll0) <= 1.0f) return;
-        if (strcmp(view, "mirror") != 0 && strcmp(view, "far") != 0) return;
+        if (draw_id <= 0 || fabsf(roll0) <= 20.0f) return;
+        if (strcmp(view, "mirror") != 0) return;
         g_ddiag.sel_draw = draw_id;
     }
     if (draw_id != g_ddiag.sel_draw) return;
@@ -18170,28 +18170,40 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
             /* A half of a piece the air tore off (~Part Torn Off By The Air) shows its own panels, nothing else. */
             if (g_soft_which == SOFT_HALF && !(part->soft && soft_vbo(i))) continue;
             keep_vbo = part->vbo;
-            if (part->susp && g_susp_live) {
-                uint64_t t = prof_now();
-                unsigned own = susp_vbo(part);
-                if (own) {
-                    part->vbo = own;
-                    pulled = 1;
+            {
+                int skip_deform_vbo = 0;
+                if (part->corner == 0 && !part->steer_mesh && (part->soft || part->dent)) {
+                    if (g_draw_mirror_pass) {
+                        skip_deform_vbo = 1;
+                    } else if (g_cam_valid) {
+                        float vdx = g_cam_eye[0] - pos[0];
+                        float vdz = g_cam_eye[2] - pos[2];
+                        if (vdx * vdx + vdz * vdz > 625.0f) skip_deform_vbo = 1;
+                    }
                 }
-                g_cp.susp += prof_now() - t;
-            }
-            if (!pulled && part->soft) {
-                /* The port's soft piece (~Soft Pieces): from the car's own buffer of its lattice's shape. */
-                unsigned own = soft_vbo(i);
-                if (own) {
-                    part->vbo = own;
-                    pulled = 1;
+                if (part->susp && g_susp_live && !skip_deform_vbo) {
+                    uint64_t t = prof_now();
+                    unsigned own = susp_vbo(part);
+                    if (own) {
+                        part->vbo = own;
+                        pulled = 1;
+                    }
+                    g_cp.susp += prof_now() - t;
                 }
-            }
-            if (!pulled && part->dent) {
-                unsigned own = dent_vbo(i);
-                if (own) {
-                    part->vbo = own;
-                    pulled = 1;
+                if (!pulled && part->soft && !skip_deform_vbo) {
+                    /* The port's soft piece (~Soft Pieces): from the car's own buffer of its lattice's shape. */
+                    unsigned own = soft_vbo(i);
+                    if (own) {
+                        part->vbo = own;
+                        pulled = 1;
+                    }
+                }
+                if (!pulled && part->dent && !skip_deform_vbo) {
+                    unsigned own = dent_vbo(i);
+                    if (own) {
+                        part->vbo = own;
+                        pulled = 1;
+                    }
                 }
             }
             {
