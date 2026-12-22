@@ -5199,12 +5199,17 @@ static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float l
         part->dent = DENT_NONE;
         part->dp = 0;
         part->instance = inst;
-        part->steer_mesh = inst >= 0 && inst < g_inst_count &&
-                           (g_inst[inst].steering || strcasecmp(g_inst[inst].name, "WHEEL") == 0) &&
-                           lod_in < 5.0f &&
-                           (has_word(mesh->name, "wheel") || has_word(mesh->name, "steer") ||
-                            has_word(mesh->name, "hand") || has_word(mesh->name, "hands") ||
-                            has_word(mesh->name, "arm") || has_word(mesh->name, "arms"));
+        {
+            int is_wheel_inst = inst >= 0 && inst < g_inst_count && (g_inst[inst].steering || strcasecmp(g_inst[inst].name, "WHEEL") == 0);
+            int is_arms_inst = inst >= 0 && inst < g_inst_count && (g_inst[inst].arms || strcasecmp(g_inst[inst].name, "ARMS") == 0);
+            int is_driver_inst = inst >= 0 && inst < g_inst_count && strcasecmp(g_inst[inst].name, "DRIVER") == 0;
+            int name_arm = has_word(mesh->name, "hand") || has_word(mesh->name, "hands") || has_word(mesh->name, "arm") || has_word(mesh->name, "arms");
+            int name_wheel = has_word(mesh->name, "wheel") || has_word(mesh->name, "steer");
+            part->steer_mesh = (inst >= 0 && inst < g_inst_count && lod_in < 5.0f) &&
+                               ((is_wheel_inst && (name_wheel || name_arm)) ||
+                                is_arms_inst ||
+                                (is_driver_inst && name_arm));
+        }
         if (part->steer_mesh) {
             char sl[160];
             snprintf(sl, sizeof(sl), "steer: mesh %s instance %s lodIn %.1f lodOut %.1f steered",
@@ -18131,7 +18136,7 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                 g_cur_mv = part_mv;
                 part_out_r(part, tex, alpha, &dc, bright, pass);
                 g_cur_mv = car_mv;
-            } else if (steering) {
+            } else if (steering || (part->steer_mesh && g_steer_pivot_found && steer_deg != 0.0f)) {
                 /* Only the actual steering-wheel mesh turns about the pivot.  Wings, side skirts,
                    bodywork, or other meshes grouped under WHEEL stay fixed on the car. */
                 if (!part->steer_mesh) {
