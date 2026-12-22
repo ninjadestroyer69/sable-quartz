@@ -393,7 +393,6 @@ static void gles_frame_end(int system_dialog) {
 static unsigned gles_frame_number(void) { return g_frame; }
 static void gles_finish(void) { if(g_inited) glFinish(); }
 static int g_target_mirror = 0;
-static int s_mdiag_n = 0;
 static void gles_target_bind(const GlTarget *t) {
     static int last_w = -1, last_h = -1;
     if(!g_inited) return;
@@ -1369,15 +1368,6 @@ static void prog_set_uniforms(GfxProg *p) {
     }
     glActiveTexture(GL_TEXTURE0);
     gl_check("u:maps");
-    if (g_target_mirror && s_mdiag_n < 25) {
-        unsigned tex0 = g_maps_n > 0 ? g_maps_tex[0] : 0;
-        s_mdiag_n++;
-        MF_GL_LOGI("mirror-diag prog: draw=%d prog=%u sky=%d tex0=%u amb=%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f tint=%.2f,%.2f,%.2f",
-                   s_mdiag_n, (unsigned)p->prog, p->is_sky, tex0,
-                   g_mat.amb[0], g_mat.amb[1], g_mat.amb[2],
-                   g_mat.dif[0], g_mat.dif[1], g_mat.dif[2],
-                   g_mat.tint[0], g_mat.tint[1], g_mat.tint[2]);
-    }
 }
 
 static void gles_prog_frame(GfxProg *p, const GfxFrameParams *f) {
@@ -1568,6 +1558,9 @@ static int make_prog3d(void){
 
 static void apply_basic_uniforms(void){
     float mvp[16];
+    float amb[3];
+    float dif[3];
+    int c;
     memcpy(mvp,g_proj,sizeof(mvp));
     /* mvp = proj * mv */
     {
@@ -1575,13 +1568,25 @@ static void apply_basic_uniforms(void){
         for(int c=0;c<4;c++) for(int rr=0;rr<4;rr++) for(int k=0;k<4;k++) r[c*4+rr]+=g_proj[k*4+rr]*g_mv[c*4+k];
         memcpy(mvp,r,sizeof(r));
     }
+    for (c = 0; c < 3; c++) {
+        amb[c] = g_basic_ambient[c];
+        dif[c] = g_basic_lightcol[c];
+    }
+    if (dif[0] + dif[1] + dif[2] < 0.01f) {
+        for (c = 0; c < 3; c++) dif[c] = 0.85f;
+    }
+    if (g_target_mirror || (amb[0] + amb[1] + amb[2] < 0.05f)) {
+        for (c = 0; c < 3; c++) {
+            if (amb[c] < 0.35f) amb[c] = 0.35f;
+        }
+    }
     glUseProgram(g_prog3d);
     glUniformMatrix4fv(g3_u_mvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(g3_u_mv,1,GL_FALSE,g_mv);
     glUniform4fv(g3_u_color,1,g_basic_color);
     glUniform3fv(g3_u_lightdir,1,g_basic_lightdir);
-    glUniform3fv(g3_u_lightcol,1,g_basic_lightcol);
-    glUniform3fv(g3_u_ambient,1,g_basic_ambient);
+    glUniform3fv(g3_u_lightcol,1,dif);
+    glUniform3fv(g3_u_ambient,1,amb);
     { float l2 = g_basic_lightdir[0]*g_basic_lightdir[0]+g_basic_lightdir[1]*g_basic_lightdir[1]+g_basic_lightdir[2]*g_basic_lightdir[2];
       glUniform1f(g3_u_lighting, (g_basic_lighting && l2 > 1e-6f)?1.0f:0.0f); }
     if (g3_u_atfunc >= 0)
@@ -1771,13 +1776,6 @@ static void stub_draw(int first, int count, const uint16_t *idx) {
     }
 
     apply_basic_uniforms();
-    if (g_target_mirror && s_mdiag_n < 25) {
-        s_mdiag_n++;
-        MF_GL_LOGI("mirror-diag stub: draw=%d tex0=%u unlit=%d amb=%.2f,%.2f,%.2f dif=%.2f,%.2f,%.2f",
-                   s_mdiag_n, t, unlit_mat,
-                   g_basic_ambient[0], g_basic_ambient[1], g_basic_ambient[2],
-                   g_basic_lightcol[0], g_basic_lightcol[1], g_basic_lightcol[2]);
-    }
     if (vb->gl) glBindBuffer(GL_ARRAY_BUFFER, vb->gl);
     else { glBindBuffer(GL_ARRAY_BUFFER, 0); base = (const uint8_t*)(vb->block ? vb->block : vb->cpu); }
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, base + g_prog_layout.off[0]);
