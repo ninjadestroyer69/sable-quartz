@@ -5199,7 +5199,8 @@ static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float l
         part->dent = DENT_NONE;
         part->dp = 0;
         part->instance = inst;
-        part->steer_mesh = inst >= 0 && inst < g_inst_count && g_inst[inst].steering &&
+        part->steer_mesh = inst >= 0 && inst < g_inst_count &&
+                           (g_inst[inst].steering || strcasecmp(g_inst[inst].name, "WHEEL") == 0) &&
                            lod_in < 5.0f &&
                            (has_word(mesh->name, "wheel") || has_word(mesh->name, "steer") ||
                             has_word(mesh->name, "hand") || has_word(mesh->name, "hands") ||
