@@ -14414,7 +14414,7 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                         if (strstr(ubuf, "PART")) has_part = 1;
                         if (!(has_spin && !has_part)) corner = 0;
                     }
-                    mark_corner(first, corner, corner >= 1 && corner <= 4 && by_token >= 1 && by_token <= 4, 1);
+                    mark_corner(first, corner, corner >= 1 && corner <= 4 && ((by_token >= 1 && by_token <= 4) || is_spinning_wheel_mesh(r->file)), 1);
                 }
                 if (r->inst >= 0 && strcasecmp(g_inst[r->inst].name, "WHEEL") == 0 && !g_steer_pivot_found) {
                     steering_pivot(&mesh, first);
@@ -17175,7 +17175,7 @@ static void wheel_transform(float m[16], const SpinWheels *wheels, int corner, c
     /* The game places the centred tyre instance, and its spindle, at the wheel (sub_588E20, sub_588D50): the wheel's
        centre (wheel_centre) and its move; the turn about that centre. */
     const float *g = (pivot && (fabsf(pivot[0]) > 0.0001f || fabsf(pivot[1]) > 0.0001f || fabsf(pivot[2]) > 0.0001f)) ? pivot : g_m->wheel_centre[c];
-    if (!wheels || !g_wheel_found[c]) {
+    if (!wheels) {
         return;
     }
     gfx_mat_translate(m, g[0] + wheels->offset[c][0], g[1] + wheels->offset[c][1], g[2] + wheels->offset[c][2]);

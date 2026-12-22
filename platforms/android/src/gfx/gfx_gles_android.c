@@ -1602,6 +1602,13 @@ static void apply_basic_uniforms(void){
         glUniform1f(g3_u_atref, g_at_ref);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, (g_basic_tex_on && g_basic_tex)?(GLuint)g_basic_tex:g_tex_white);
+    if (g_basic_tex_on && g_basic_tex) {
+        int tw = 0, th = 0;
+        if (tex_dims_get((GLuint)g_basic_tex, &tw, &th) && tw >= 512 && th >= 32 && tw >= th * 8) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        }
+    }
     glUniform1i(g3_u_tex,0);
     glUniform1f(g3_u_use_tex, (g_basic_tex_on && g_basic_tex)?1.0f:0.0f);
 }
