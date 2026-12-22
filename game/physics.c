@@ -5480,6 +5480,20 @@ static void vc_key(UpFile *u, const char *classes, char *out, size_t cap) {
     }
 }
 
+static void up_apply_driver_arms_default(UpFile *u, int *levels) {
+    int t;
+    for (t = 0; t < u->types; t++) {
+        if (u->type_levels[t] >= 2 &&
+            (strcasecmp(u->type[t], "Cockpit Driver Arms") == 0 || strcasecmp(u->type[t], "Driver Arms") == 0)) {
+            const char *n0 = upfile_level_name(u, u->type_first[t]);
+            const char *n1 = upfile_level_name(u, u->type_first[t] + 1);
+            if ((strcasecmp(n0, "Invisible") == 0 || strcasecmp(n0, "Off") == 0) &&
+                (strcasecmp(n1, "Visible") == 0 || strcasecmp(n1, "On") == 0))
+                levels[t] = 1;
+        }
+    }
+}
+
 /* The level of each UpgradeType (spec 3.3, sub_47FD30): the base list (the player's installed levels, or the VEH's
    AIUpgradeClass for an AI car, or a replayed vehicle's upgrade code; a type it does not name is level 0), then the configuration of the track: the first
    VehicleConfig entry of the track named after the vehicle's key (vc_key) when the track has any, else the vehicle's
@@ -5491,6 +5505,7 @@ static void up_levels(UpFile *u, const char *up_dir, int ai, const char *ai_clas
     int t, c, i;
     for (t = 0; t < u->types; t++) levels[t] = 0;
     if (!u->types) return;
+    up_apply_driver_arms_default(u, levels);
     if (code) {
         /* A replayed vehicle (sub_480A90): the levels of its replay's upgrade code (sub_5866F0), a type past the code's
            end at level 0. */
@@ -5517,6 +5532,7 @@ static void up_levels(UpFile *u, const char *up_dir, int ai, const char *ai_clas
         c = up_find(u->cls, u->classes, use->cls);
         if (c < 0) return;
         for (t = 0; t < u->types; t++) levels[t] = 0;
+        up_apply_driver_arms_default(u, levels);
         up_apply(u, &u->pick[u->cls_first[c]], u->cls_picks[c], levels);
     } else {
         up_apply(u, use->pick, use->n, levels);
