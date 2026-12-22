@@ -5200,7 +5200,7 @@ static void adopt_mesh(GmtMesh *mesh, int inst, int light, float lod_in, float l
         part->dp = 0;
         part->instance = inst;
         part->steer_mesh = inst >= 0 && inst < g_inst_count && g_inst[inst].steering &&
-                           lod_in == 0.0f &&
+                           lod_in < 5.0f &&
                            (has_word(mesh->name, "wheel") || has_word(mesh->name, "steer") ||
                             has_word(mesh->name, "hand") || has_word(mesh->name, "hands") ||
                             has_word(mesh->name, "arm") || has_word(mesh->name, "arms"));
