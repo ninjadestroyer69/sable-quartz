@@ -1440,7 +1440,17 @@ int upgrades_net_levels(const UpgradeSet *set, const OwnedVehicle *owned, int fi
     int t, cls = -1;
     if (package) *package = "";
     if (!set) return -1;
-    for (t = 0; t < set->type_count; t++) levels[t] = career_level_installed(owned, set->types[t].name);
+    for (t = 0; t < set->type_count; t++) {
+        levels[t] = career_level_installed(owned, set->types[t].name);
+        if (levels[t] == 0 && set->types[t].level_count >= 2 &&
+            (strcasecmp(set->types[t].name, "Cockpit Driver Arms") == 0 || strcasecmp(set->types[t].name, "Driver Arms") == 0)) {
+            const char *n0 = set->types[t].levels[0].name;
+            const char *n1 = set->types[t].levels[1].name;
+            if ((strcasecmp(n0, "Invisible") == 0 || strcasecmp(n0, "Off") == 0) &&
+                (strcasecmp(n1, "Visible") == 0 || strcasecmp(n1, "On") == 0))
+                levels[t] = 1;
+        }
+    }
     if (!fixed || !owned) return -1;
     {
         /* sub_52C6E0: the class the installed levels score (sub_585940), when it names one of the file's classes, gives
