@@ -13428,7 +13428,7 @@ static void draw_mirror_cars_exec(void *ctx) {
     spin_set_watched(g_dp.player_watched);
     if (g_dp.player_watched) spin_set_display(g_dp.disp_mode, 1);
     spin_set_parts_gone(g_dp.player_gone);
-    if (g_dp.player_vis) draw_posed(g_dp.player_pos, g_dp.player_rot, &g_dp.player_wheels, 0);
+    if (g_dp.player_vis && settings_value("Self In Rearview", 0.0f) > 0.5f) draw_posed(g_dp.player_pos, g_dp.player_rot, &g_dp.player_wheels, 0);
     spin_set_parts_gone(0);
     spin_set_display(-1, 0);
     spin_set_watched(0);
