@@ -529,6 +529,7 @@ static void gles_clear(unsigned what, const float rgba[4]) {
     if (g_fbo_bound) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 }
 static float g_proj[16], g_mv[16];
+static int g_blend_on = 0;
 static void mat_copy(float *d,const float*s){ memcpy(d,s,16*sizeof(float)); }
 static void mat_ortho(float *m,float l,float r,float b,float t,float n,float f){
     memset(m,0,16*sizeof(float));
@@ -584,6 +585,7 @@ static void gles_view_2d(int w, int h, float left, float right, float bottom, fl
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    g_blend_on = 1;
     mat_ortho(g_proj, left, right, bottom, top, -1.0f, 1.0f);
     mat_identity(g_mv);
 }
@@ -601,13 +603,13 @@ static GLenum gl_depth_func(int f){
 }
 static void gles_state(const GfxState *s) {
     if(!s) return;
+    g_blend_on = s->blend ? 1 : 0;
     if(s->blend){ glEnable(GL_BLEND); glBlendFunc(gl_blend_factor(s->src), gl_blend_factor(s->dst)); } else glDisable(GL_BLEND);
     if(s->depth_test){ glEnable(GL_DEPTH_TEST); glDepthFunc(gl_depth_func(s->depth_func)); } else glDisable(GL_DEPTH_TEST);
     g_depth_write_state = s->depth_write ? GL_TRUE : GL_FALSE;
     glDepthMask(g_depth_write_state);
     glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */
 }
-static int g_blend_on = 0;
 static void gles_blend(int on) { if(!g_inited) return; g_blend_on = on ? 1 : 0; if(g_blend_on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
 static void gles_blend_func(int src, int dst) { if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
 static void gles_depth_test(int on) { if(!g_inited) return; if(on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
