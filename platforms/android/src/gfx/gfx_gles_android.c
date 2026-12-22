@@ -392,7 +392,6 @@ static void gles_frame_end(int system_dialog) {
 
 static unsigned gles_frame_number(void) { return g_frame; }
 static void gles_finish(void) { if(g_inited) glFinish(); }
-static int g_target_mirror = 0;
 static void gles_target_bind(const GlTarget *t) {
     static int last_w = -1, last_h = -1;
     if(!g_inited) return;
@@ -405,13 +404,11 @@ static void gles_target_bind(const GlTarget *t) {
         glClearColor(0.58f, 0.72f, 0.88f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glViewport(0, 0, t->w, t->h);
-        g_target_mirror = (t->h > 0 && t->h <= 256) ? 1 : 0;
         gl_check("target_bind");
         if (t->w != last_w || t->h != last_h) { last_w = t->w; last_h = t->h;
             MF_GL_LOGI("target bind: fbo=%u %dx%d", (unsigned)t->fbo, t->w, t->h); }
     } else {
         g_fbo_bound = 0;
-        g_target_mirror = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, g_w, g_h);
         last_w = last_h = -1;
@@ -966,7 +963,6 @@ struct GfxProg {
     GLint uBone;
     GLint uW0, uW1, uW2;
     int n_maps;
-    GLint uLodBias;
 };
 static GfxProg g_prog_stub; /* for a mod's shader: no GL program, the basic path draws */
 /* The last per-material values, set as uniforms at the draw. */
@@ -1134,7 +1130,6 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
     sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
-    sb_add(&fsw, "uniform float uLodBias;\n");
     if (k->f.omni) {
         sb_add(&fsw, "uniform float vOn;\n");
         for (i = 0; i < GFX_OMNI_MAX; i++)
@@ -1154,7 +1149,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         int uvi = k->uv[i];
         if (i == RS_CUBE) continue;
         if (uvi < 0 || uvi > 3) uvi = 0;
-        if (unit[i] >= 0) sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d, uLodBias);\n", i, unit[i], uvi);
+        if (unit[i] >= 0) sb_add(&fsw, " vec4 t%d = texture2D(uMap%d, vUV%d);\n", i, unit[i], uvi);
         else sb_add(&fsw, " vec4 t%d = %s;\n", i, i == RS_BUMP ? "vec4(0.5, 0.5, 1.0, 1.0)" : "vec4(1.0)");
     }
     sb_add(&fsw, " vec4 E = vec4(0.0);\n");
@@ -1184,7 +1179,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
         /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
         sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        #ifdef MF_RECOVER_BLACK_TEXELS
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        #endif
     }
     sb_add(&fsw, " if (uTestOn > 0 && t0.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
@@ -1235,7 +1232,6 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW0 = glGetUniformLocation(prog, "fW0");
     p->uW1 = glGetUniformLocation(prog, "fW1");
     p->uW2 = glGetUniformLocation(prog, "fW2");
-    p->uLodBias = glGetUniformLocation(prog, "uLodBias");
     p->n_maps = 0;
     p->cube_unit = (k->f.cube && unit[RS_CUBE] >= 0) ? unit[RS_CUBE] : -1;
     if (k->f.light == 0 && k->f.combo[0] == 'k') p->is_sky = 1;
@@ -1331,7 +1327,6 @@ static void prog_set_uniforms(GfxProg *p) {
     }
     gl_check("u:bone");
     if (p->uW0 >= 0) { glUniform3f(p->uW0, 1, 0, 0); glUniform3f(p->uW1, 0, 1, 0); glUniform3f(p->uW2, 0, 0, 1); }
-    if (p->uLodBias >= 0) glUniform1f(p->uLodBias, g_target_mirror ? -2.0f : 0.0f);
     gl_check("u:world");
     /* TASK035: the first draws' map bindings, to trace the white material */
     {
