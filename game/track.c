@@ -12909,10 +12909,9 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
         if (mirror_flip) gfx_front_flip(1);
         /* A mesh of the texture MIRROR drawn inside the rear view (PORT_MIRROR_IN_MIRROR). */
         cockpit_mirror_drawing(g_in_mirror);
-        /* The main view's far plane x f; the rear view keeps its own (spec_perf 2.5, 3.3). Rear view with Rearview
-           Cull: the VisGroups bit 32 leaves the run mask (spec_perf 1.7). */
+        /* The main view's far plane x f; the rear view keeps its own (spec_perf 2.5, 3.3). */
         if (!g_in_mirror && !g_refl_draw) s.far_plane *= g_detail_f;
-        g_run_mask = (g_in_mirror && settings_value("Rearview Cull", 1.0f) > 0 ? ~32u : ~0u) & g_session_mask & g_day_mask;
+        g_run_mask = g_session_mask & g_day_mask;
         /* A mapper's view puts its reflector meshes in the buckets itself, VisGroups untested (sub_5ED490). */
         if (g_refl_draw) g_run_mask = ~0u;
         s.fov_x = g_lens_fov_x;

@@ -13404,13 +13404,6 @@ static float g_car_solo_lod = 1.0f;
 
 static void draw_car_exec(void *ctx) {
     (void)ctx;
-    if (g_dp.ncars > 0) {
-        const DrawCar *c = &g_dp.car[0];
-        char _ll[192];
-        snprintf(_ll, sizeof(_ll), "race: wheel spin view=%s car=%d spin0=%.4f spin1=%.4f spin2=%.4f spin3=%.4f gate=%d",
-                 "main", c->ai, (double)c->wheels.spin[0], (double)c->wheels.spin[1], (double)c->wheels.spin[2], (double)c->wheels.spin[3], c->wheels.spin_gate);
-        glview_log(_ll);
-    }
     if (!g_test_car_solo) draw_ai_exec(1);
     spin_set_car_state(&g_dp.player_state);
     spin_set_watched(g_dp.player_watched);
@@ -13430,13 +13423,6 @@ static void draw_car_exec(void *ctx) {
 static void draw_mirror_cars_exec(void *ctx) {
     (void)ctx;
     spin_set_draw_mirror(1);
-    if (g_dp.ncars > 0) {
-        const DrawCar *c = &g_dp.car[0];
-        char _ll[192];
-        snprintf(_ll, sizeof(_ll), "race: wheel spin view=%s car=%d spin0=%.4f spin1=%.4f spin2=%.4f spin3=%.4f gate=%d",
-                 "mirror", c->ai, (double)c->wheels.spin[0], (double)c->wheels.spin[1], (double)c->wheels.spin[2], (double)c->wheels.spin[3], c->wheels.spin_gate);
-        glview_log(_ll);
-    }
     draw_ai_exec(0);
     spin_set_car_state(&g_dp.player_state);
     spin_set_watched(g_dp.player_watched);
