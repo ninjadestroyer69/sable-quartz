@@ -1103,7 +1103,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float ang = atan(vE.y, vE.x);\n"
             "  float sx = ang * R;\n"
             "  float sv = vE.z * max(uSky[22].y, 0.001);\n"
-            "  float fw = 0.003;\n"
+            "  float fw = 0.0045;\n"
             "  float colw = 0.07 + 0.035 * layer;\n"
             "  float a = 0.0;\n"
             "  for (int i = 0; i < 2; i++) {\n"
@@ -1115,15 +1115,15 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    float cell = floor(vv / per);\n"
             "    if (sk_hash(vec2(ci + 0.71, cell)) > rain * share) continue;\n"
             "    float x0 = (ci + 0.15 + 0.7 * sk_hash(vec2(cell, ci + 3.3))) * colw;\n"
-            "    float wid = max(0.0015, fw);\n"
+            "    float wid = max(0.0022, fw);\n"
             "    float dx = abs(sx - x0);\n"
-            "    float cover = (1.0 - smoothstep(0.20 * wid, 0.55 * wid, dx)) * (0.0012 / wid);\n"
+            "    float cover = (1.0 - smoothstep(0.22 * wid, 0.70 * wid, dx)) * (0.0018 / wid);\n"
             "    float along = (vv - cell * per) / slen;\n"
-            "    cover *= smoothstep(0.0, 0.15, along) * (1.0 - smoothstep(0.55, 1.0, along));\n"
+            "    cover *= smoothstep(0.0, 0.12, along) * (1.0 - smoothstep(0.50, 1.0, along));\n"
             "    a = max(a, cover);\n"
             "  }\n"
-            "  vec3 lit = uSky[0].rgb;\n"
-            "  float alpha = clamp(a * uSky[0].a * 0.55, 0.0, 0.30);\n"
+            "  vec3 lit = mix(uSky[0].rgb, vec3(0.88, 0.93, 0.98), 0.5);\n"
+            "  float alpha = clamp(a * uSky[0].a * 0.90, 0.0, 0.60);\n"
             "  if (alpha <= 0.0015) discard;\n"
             "  gl_FragColor = vec4(lit, alpha);\n"
             "}\n");
@@ -1225,15 +1225,16 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.14 * (1.0 - a);\n"
             "    }\n"
             "  } else {\n"
-            "    /* Fallback for other splash shapes: soft noisy mist, low alpha (no giant opaque circles) */\n"
+            "    /* Fallback for other splash shapes: subtle impact ring/mist (keeps nearFade to avoid Swingman cloud). */\n"
             "    vec2 q = vE.xy * 2.0 - 1.0;\n"
             "    float r = dot(q,q);\n"
             "    float n = fract(sin(dot(q * 19.7 + seed, vec2(12.9898,78.233))) * 43758.5453);\n"
-            "    float puff = (1.0 - smoothstep(0.0, 0.55, r)) * (0.55 + 0.45 * n);\n"
-            "    a = puff * clamp(vC.a, 0.0, 1.0) * 0.08;\n"
+            "    float ring = exp(-abs(r - 0.22) * 10.0);\n"
+            "    float puff = (1.0 - smoothstep(0.0, 0.45, r)) * (0.45 + 0.55 * n);\n"
+            "    a = (puff * 0.08 + ring * 0.10) * clamp(vC.a, 0.0, 1.0);\n"
             "  }\n"
             "  a *= nearFade;\n"
-            "  a = clamp(a, 0.0, 0.40);\n"
+            "  a = clamp(a, 0.0, 0.45);\n"
             "  if (a <= 0.003) discard;\n"
             "  gl_FragColor = vec4(spray, a);\n"
             "}\n");
@@ -1261,9 +1262,72 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         MF_GL_LOGI("prog made (sky kind 5 spray drops)");
         return p5;
     }
+    if (k->f.sky == 9 || k->f.sky == 10) {
+        static char svs[2048], sfs[4096];
+        GLuint prog9;
+        GfxProg *p9;
+        const char *name = (k->f.sky == 9) ? "sky9-lens" : "sky10-mirror";
+        snprintf(svs, sizeof(svs),
+            "#version 100\n"
+            "attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aCol; attribute vec2 aUV0;\n"
+            "uniform mat4 uMVP; uniform mat4 uMV;\n"
+            "uniform vec4 uSky[48];\n"
+            "varying vec2 vUv;\n"
+            "varying vec4 vK;\n"
+            "varying vec4 vC;\n"
+            "void main(){\n"
+            "  gl_Position = vec4(aPos.xy, 0.5, 1.0);\n"
+            "  vUv = aUV0;\n"
+            "  vK = vec4(aNrm, aPos.z);\n"
+            "  vC = aCol.zyxw;\n"
+            "}\n");
+        snprintf(sfs, sizeof(sfs),
+            "#version 100\n"
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+            "uniform sampler2D uMap0;\n"
+            "uniform vec4 uSky[48];\n"
+            "varying vec2 vUv;\n"
+            "varying vec4 vK;\n"
+            "varying vec4 vC;\n"
+            "void main(){\n"
+            "  vec2 d = vUv;\n"
+            "  float r2 = dot(d,d);\n"
+            "  if (r2 > 1.0) discard;\n"
+            "  float edge = smoothstep(1.0, 0.55, r2);\n"
+            "  vec2 center = vK.xy * 0.5 + 0.5;\n"
+            "  vec2 uv = clamp(center + d * 0.03, 0.001, 0.999);\n"
+            "  vec3 bg = texture2D(uMap0, uv).rgb;\n"
+            "  float hi = pow(max(0.0, 1.0 - r2), 6.0) * 0.25;\n"
+            "  vec3 col = bg * (0.92 + 0.08 * edge) + vec3(hi);\n"
+            "  float a = clamp(edge * (0.18 + 0.35 * max(vK.w, 0.0)), 0.0, 0.55);\n"
+            "  gl_FragColor = vec4(col, a);\n"
+            "}\n");
+        prog9 = prog_compile(svs, sfs, name);
+        if (!prog9) return 0;
+        p9 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        if (!p9) { glDeleteProgram(prog9); return 0; }
+        {
+            int _i;
+            p9->uModel = -1; p9->uAmb = -1; p9->uDif = -1; p9->uSun = -1; p9->uSpc = -1; p9->uKk = -1; p9->uKz = -1; p9->uTint = -1;
+            p9->uFog = -1; p9->uFogM = -1; p9->uFogColor = -1; p9->uOn = -1;
+            p9->uAtFunc = -1; p9->uAtRef = -1; p9->uTestOn = -1; p9->uRef = -1;
+            p9->uBone = -1; p9->uW0 = -1; p9->uW1 = -1; p9->uW2 = -1; p9->uSky = -1; p9->uWet = -1;
+            for (_i = 0; _i < RS_COUNT; _i++) p9->uMap[_i] = -1;
+            for (_i = 0; _i < GFX_OMNI_MAX; _i++) { p9->uOp[_i] = -1; p9->uOc[_i] = -1; }
+        }
+        p9->prog = prog9;
+        p9->is_sky = 1;
+        p9->sky_kind = k->f.sky;
+        p9->uMVP = glGetUniformLocation(prog9, "uMVP");
+        p9->uMV = glGetUniformLocation(prog9, "uMV");
+        p9->uSky = glGetUniformLocation(prog9, "uSky");
+        p9->uMap[0] = glGetUniformLocation(prog9, "uMap0");
+        p9->n_maps = 1;
+        MF_GL_LOGI("prog made (sky kind %d lens/mirror drops)", k->f.sky);
+        return p9;
+    }
     if (k->f.sky != 0) {
-        /* Sky kinds other than 1/8 (rain streaks, spray, lens refraction, etc.) are not implemented
-           in this GLES2 backend; refuse so callers skip instead of drawing with a wrong material shader. */
+        /* Sky kinds other than 1/8/4/5/9/10 implemented above are not supported on this GLES2 backend. */
         return 0;
     }
     shader_prog_needs(k, &nd);
@@ -1382,10 +1446,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o * clamp(fTint, 0.0, 1.2), 0.0, 1.0);\n");
-    /* Minimal Android wet-look (GLES2): darken + cheap sun sheen when wet pass is active (uWet.w).
-       oN is always declared; guard normalize for unlit/zero normals. */
-    sb_add(&fsw, " { float wetk = clamp(uWet.x, 0.0, 1.0) * step(0.5, uWet.w);\n");
-    sb_add(&fsw, "   if (wetk > 0.001) {\n");
+    /* Minimal Android wet-look (GLES2): road wet/puddle sheen when wet pass active (uWet.w),
+       and car/body wet clearcoat when track wetness exists but not in road-wet pass. */
+    sb_add(&fsw, " { float wetBase = clamp(uWet.x, 0.0, 1.0);\n");
+    sb_add(&fsw, "   float roadWet = wetBase * step(0.5, uWet.w);\n");
+    sb_add(&fsw, "   float carWet = wetBase * (1.0 - step(0.5, uWet.w));\n");
+    sb_add(&fsw, "   if (roadWet > 0.001 || carWet > 0.01) {\n");
     sb_add(&fsw, "     vec3 Nv = oN.xyz;\n");
     sb_add(&fsw, "     float nlen = length(Nv);\n");
     sb_add(&fsw, "     Nv = (nlen > 0.0001) ? (Nv / nlen) : vec3(0.0, 1.0, 0.0);\n");
@@ -1395,12 +1461,20 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     vec3 Vv = vec3(0.0, 0.0, 1.0);\n");
     sb_add(&fsw, "     vec3 Hv = normalize(Vv + sunv);\n");
     sb_add(&fsw, "     float ndv = max(dot(Nv, Vv), 0.0);\n");
-    sb_add(&fsw, "     float spec = pow(max(dot(Nv, Hv), 0.0), 24.0);\n");
+    sb_add(&fsw, "     float spec = pow(max(dot(Nv, Hv), 0.0), 28.0);\n");
     sb_add(&fsw, "     float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.0);\n");
-    sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n"); /* proxy: road/puddle surfaces face up more */
-    sb_add(&fsw, "     float puddle = smoothstep(0.35, 0.95, wetk) * (0.35 + 0.65 * up);\n");
-    sb_add(&fsw, "     o.rgb = mix(o.rgb, o.rgb * 0.42, wetk * (0.65 + 0.35 * up));\n");
-    sb_add(&fsw, "     o.rgb += (0.08 + 0.55 * spec) * fres * (wetk * 0.55 + puddle * 0.75) * vec3(0.60,0.66,0.74);\n");
+    sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n");
+    sb_add(&fsw, "     if (roadWet > 0.001) {\n");
+    sb_add(&fsw, "       float puddle = smoothstep(0.35, 0.95, roadWet) * (0.35 + 0.65 * up);\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.42, roadWet * (0.65 + 0.35 * up));\n");
+    sb_add(&fsw, "       o.rgb += (0.08 + 0.55 * spec) * fres * (roadWet * 0.55 + puddle * 0.75) * vec3(0.60,0.66,0.74);\n");
+    sb_add(&fsw, "     }\n");
+    sb_add(&fsw, "     if (carWet > 0.01) {\n");
+    sb_add(&fsw, "       float coat = 0.10 + 0.90 * pow(max(dot(Nv, Hv), 0.0), 80.0);\n");
+    sb_add(&fsw, "       float gloss = (0.06 + 0.65 * spec + 0.55 * coat) * fres;\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.78, carWet * 0.35);\n");
+    sb_add(&fsw, "       o.rgb += gloss * carWet * vec3(0.62,0.68,0.76) * 0.55;\n");
+    sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
@@ -1659,7 +1733,31 @@ static void gles_rain_glass(const GfxRainGlass *g) { (void)g; }
 static void gles_rain_glass_part(unsigned tex, int first, int flags, unsigned copy) { (void)tex;(void)first;(void)flags;(void)copy; }
 static unsigned gles_rain_glass_copy(void) { return 0; }
 static int gles_rain_glass_escaped(float *out, int cap) { (void)out;(void)cap; return 0; }
-static unsigned gles_screen_copy(void) { return 0; }
+static GLuint g_scr_copy_tex = 0;
+static int g_scr_copy_w = 0, g_scr_copy_h = 0;
+static unsigned gles_screen_copy(void) {
+    GLint vp[4];
+    GLint prev_tex = 0;
+    if (!g_inited) return 0;
+    glGetIntegerv(GL_VIEWPORT, vp);
+    if (vp[2] <= 0 || vp[3] <= 0) return 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+    if (!g_scr_copy_tex) glGenTextures(1, &g_scr_copy_tex);
+    glBindTexture(GL_TEXTURE_2D, g_scr_copy_tex);
+    if (g_scr_copy_w != vp[2] || g_scr_copy_h != vp[3]) {
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, vp[0], vp[1], vp[2], vp[3], 0);
+        g_scr_copy_w = vp[2];
+        g_scr_copy_h = vp[3];
+    } else {
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
+    return (unsigned)g_scr_copy_tex;
+}
 static unsigned gles_target_copy(void) { return 0; }
 static unsigned gles_screen_depth_copy(void) { return 0; }
 static unsigned gles_target_depth_copy(void) { return 0; }

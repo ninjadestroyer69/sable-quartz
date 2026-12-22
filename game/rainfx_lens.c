@@ -257,9 +257,11 @@ int rainfx_lens_draw(const RainLensIn *in) {
     float a, R;
     int i, sw, sh, zone;
 #if defined(__ANDROID__)
-    /* GLES2: lens refraction needs a reliable scene-copy texture; skip to avoid broken artifacts. */
-    (void)sp; (void)l; (void)copy; (void)t0; (void)a; (void)R; (void)i; (void)sw; (void)sh; (void)zone;
-    return 0;
+    /* GLES2: lens refraction now uses gles_screen_copy(); keep a safety guard if copy is unavailable. */
+    if (gfx_screen_copy() == 0) {
+        (void)sp; (void)l; (void)copy; (void)t0; (void)a; (void)R; (void)i; (void)sw; (void)sh; (void)zone;
+        return 0;
+    }
 #endif
     if (!port_on(PORT_RAIN_LENS_DROPS) || L.ok < 0) return 0;
     if (in->mode != L.mode) {
