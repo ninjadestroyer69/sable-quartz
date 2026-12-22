@@ -14104,7 +14104,7 @@ static int is_spinning_wheel_mesh(const char *file) {
         "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "DEBRIES", "COCKPIT", "MIRROR", "WINDOW", "GLASS",
         "CALIPER", "BRAKE", "BRK", "UPRIGHT", "DUCT"
     };
-    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "_TR_", "_TR", "_LF", "_RF", "_LR", "_RR", "SPOKE", "WHEEL", "TREAD", "HUB", "CAP"};
+    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "_TR_", "_TR", "_TL", "_LF", "_RF", "_LR", "_RR", "SPOKE", "WHEEL", "TREAD", "HUB", "CAP"};
     if (!file || !file[0]) return 0;
     for (i = 0; file[i] && i < (int)sizeof(buf) - 1; i++) {
         char c = file[i];
