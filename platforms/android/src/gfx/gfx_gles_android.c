@@ -971,6 +971,7 @@ struct GfxProg {
     int is_sky;
     int sky_kind;
     GLint uSky;
+    GLint uWet;
     int cube_unit;
     GLint uBone;
     GLint uW0, uW1, uW2;
@@ -979,6 +980,7 @@ struct GfxProg {
 static GfxProg g_prog_stub; /* for a mod's shader: no GL program, the basic path draws */
 /* The last per-material values, set as uniforms at the draw. */
 static GfxMatParams g_mat;
+static float g_wet[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static GfxFrameParams g_frame_par;
 static unsigned g_maps_tex[RS_COUNT];
 static int g_maps_unit[RS_COUNT];
@@ -1121,8 +1123,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    a = max(a, cover);\n"
             "  }\n"
             "  vec3 lit = uSky[0].rgb;\n"
-            "  float alpha = clamp(a * uSky[0].a * 0.35, 0.0, 0.22);\n"
-            "  if (alpha <= 0.002) discard;\n"
+            "  float alpha = clamp(a * uSky[0].a * 0.55, 0.0, 0.30);\n"
+            "  if (alpha <= 0.0015) discard;\n"
             "  gl_FragColor = vec4(lit, alpha);\n"
             "}\n");
         prog4 = prog_compile(svs, sfs, "sky4-rain");
@@ -1165,6 +1167,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "varying vec4 vK;\n"
             "varying vec4 vQ;\n"
             "varying vec4 vC;\n"
+            "varying float vDist;\n"
             "void main(){\n"
             "  vec4 pe = uMV * vec4(aPos, 1.0);\n"
             "  gl_Position = uMVP * vec4(aPos, 1.0);\n"
@@ -1172,6 +1175,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  vK = vec4(aNrm.y, aNrm.z, aUV1);\n"
             "  vQ = vec4(aUV2, aUV3);\n"
             "  vC = aCol.zyxw;\n"
+            "  vDist = length(pe.xyz);\n"
             "}\n");
         snprintf(sfs, sizeof(sfs),
             "#version 100\n"
@@ -1182,6 +1186,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "varying vec4 vK;\n"
             "varying vec4 vQ;\n"
             "varying vec4 vC;\n"
+            "varying float vDist;\n"
             "float sp_h(float s, float i){ return fract(sin(s * 91.3458 + i * 47.853) * 43758.5453); }\n"
             "float sp_seg(vec2 p, vec2 a, vec2 b, float r, float px){\n"
             "  vec2 ab=b-a; vec2 ap=p-a; float t=clamp(dot(ap,ab)/max(dot(ab,ab),1e-8),0.0,1.0);\n"
@@ -1196,6 +1201,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  vec3 spray = clamp(lit, vec3(0.08), vec3(1.0));\n"
             "  spray = mix(vec3(dot(spray, vec3(0.299,0.587,0.114))), spray, 0.35);\n"
             "  spray = mix(spray, vec3(0.82, 0.86, 0.92), 0.20);\n"
+            "  float nearFade = smoothstep(0.7, 3.0, vDist);\n"
             "  float a = 0.0;\n"
             "  if (shp > 7.5 && shp < 8.5) {\n"
             "    /* ~Spray Drops: parcel of a few drops (desktop case 8) */\n"
@@ -1205,10 +1211,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "      if (float(i) >= N) break;\n"
             "      vec2 o = (vec2(sp_h(seed, float(i)), sp_h(seed, float(i) + 31.0)) * 2.0 - 1.0) * (1.2 * vQ.z);\n"
             "      float d = vK.y * (0.85 + 0.3 * sp_h(seed, float(i) + 57.0));\n"
-            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.35 * (1.0 - a);\n"
+            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.30 * (1.0 - a);\n"
             "    }\n"
             "  } else if (shp > 9.5) {\n"
-            "    /* ~Spray Drops mist parcel (desktop case 10-ish mist field): approximate as soft streak field */\n"
+            "    /* ~Spray Drops mist parcel: approximate as soft streak field */\n"
             "    vec2 P = (vE.xy * 2.0 - 1.0) * vQ.x;\n"
             "    float px = 0.003;\n"
             "    float dens = clamp(vQ.z, 0.0, 12.0);\n"
@@ -1216,17 +1222,18 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "      if (float(i) >= dens) break;\n"
             "      vec2 o = (vec2(sp_h(seed, float(i) * 2.0), sp_h(seed, float(i) * 2.0 + 17.0)) * 2.0 - 1.0) * max(vQ.y, 0.001);\n"
             "      float d = max(vK.y, 0.0005);\n"
-            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.18 * (1.0 - a);\n"
+            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.14 * (1.0 - a);\n"
             "    }\n"
             "  } else {\n"
             "    /* Fallback for other splash shapes: soft noisy mist, low alpha (no giant opaque circles) */\n"
             "    vec2 q = vE.xy * 2.0 - 1.0;\n"
             "    float r = dot(q,q);\n"
             "    float n = fract(sin(dot(q * 19.7 + seed, vec2(12.9898,78.233))) * 43758.5453);\n"
-            "    float puff = (1.0 - smoothstep(0.05, 0.85, r)) * (0.45 + 0.55 * n);\n"
-            "    a = puff * clamp(vC.a, 0.0, 1.0) * 0.14;\n"
+            "    float puff = (1.0 - smoothstep(0.0, 0.55, r)) * (0.55 + 0.45 * n);\n"
+            "    a = puff * clamp(vC.a, 0.0, 1.0) * 0.08;\n"
             "  }\n"
-            "  a = clamp(a, 0.0, 0.55);\n"
+            "  a *= nearFade;\n"
+            "  a = clamp(a, 0.0, 0.40);\n"
             "  if (a <= 0.003) discard;\n"
             "  gl_FragColor = vec4(spray, a);\n"
             "}\n");
@@ -1335,6 +1342,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform float fKk; uniform float fKz;\n");
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
     sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
+    sb_add(&fsw, "uniform vec4 uWet;\n");
     if (k->f.omni) {
         sb_add(&fsw, "uniform float vOn;\n");
         for (i = 0; i < GFX_OMNI_MAX; i++)
@@ -1374,6 +1382,26 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     shader_pixel_body(k, 1, body, sizeof(body));
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o * clamp(fTint, 0.0, 1.2), 0.0, 1.0);\n");
+    /* Minimal Android wet-look (GLES2): darken + cheap sun sheen when wet pass is active (uWet.w).
+       oN is always declared; guard normalize for unlit/zero normals. */
+    sb_add(&fsw, " { float wetk = clamp(uWet.x, 0.0, 1.0) * step(0.5, uWet.w);\n");
+    sb_add(&fsw, "   if (wetk > 0.001) {\n");
+    sb_add(&fsw, "     vec3 Nv = oN.xyz;\n");
+    sb_add(&fsw, "     float nlen = length(Nv);\n");
+    sb_add(&fsw, "     Nv = (nlen > 0.0001) ? (Nv / nlen) : vec3(0.0, 1.0, 0.0);\n");
+    sb_add(&fsw, "     vec3 sunv = fSun;\n");
+    sb_add(&fsw, "     float sl = length(sunv);\n");
+    sb_add(&fsw, "     sunv = (sl > 0.0001) ? (sunv / sl) : vec3(0.0, 1.0, 0.0);\n");
+    sb_add(&fsw, "     vec3 Vv = vec3(0.0, 0.0, 1.0);\n");
+    sb_add(&fsw, "     vec3 Hv = normalize(Vv + sunv);\n");
+    sb_add(&fsw, "     float ndv = max(dot(Nv, Vv), 0.0);\n");
+    sb_add(&fsw, "     float spec = pow(max(dot(Nv, Hv), 0.0), 24.0);\n");
+    sb_add(&fsw, "     float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.0);\n");
+    sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n"); /* proxy: road/puddle surfaces face up more */
+    sb_add(&fsw, "     float puddle = smoothstep(0.35, 0.95, wetk) * (0.35 + 0.65 * up);\n");
+    sb_add(&fsw, "     o.rgb = mix(o.rgb, o.rgb * 0.42, wetk * (0.65 + 0.35 * up));\n");
+    sb_add(&fsw, "     o.rgb += (0.08 + 0.55 * spec) * fres * (wetk * 0.55 + puddle * 0.75) * vec3(0.60,0.66,0.74);\n");
+    sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
@@ -1437,6 +1465,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW0 = glGetUniformLocation(prog, "fW0");
     p->uW1 = glGetUniformLocation(prog, "fW1");
     p->uW2 = glGetUniformLocation(prog, "fW2");
+    p->uWet = glGetUniformLocation(prog, "uWet");
     p->n_maps = 0;
     p->cube_unit = (k->f.cube && unit[RS_CUBE] >= 0) ? unit[RS_CUBE] : -1;
     if (k->f.light == 0 && k->f.combo[0] == 'k') p->is_sky = 1;
@@ -1489,6 +1518,7 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uKk >= 0) glUniform1f(p->uKk, g_mat.kk);
     if (p->uKz >= 0) glUniform1f(p->uKz, g_mat.kz);
     if (p->uTint >= 0) glUniform4fv(p->uTint, 1, g_mat.tint);
+    if (p->uWet >= 0) glUniform4fv(p->uWet, 1, g_wet);
     gl_check("u:m4");
     gl_check("u:mat");
     if (p->uSun >= 0) {
@@ -1605,7 +1635,16 @@ static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void
 static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }
 static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
-static void gles_sun_shadow_set(const GfxSunShadow *s) { (void)s; }
+static void gles_sun_shadow_set(const GfxSunShadow *s) {
+    if (s) {
+        g_wet[0] = s->wet[0];
+        g_wet[1] = s->wet[1];
+        g_wet[2] = s->wet[2];
+        g_wet[3] = s->wet[3];
+    } else {
+        g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
+    }
+}
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }
 static int gles_car_cover_make(int k, int side) { (void)k;(void)side; return 0; /* no cover maps */ }
 static void gles_car_cover_begin(int k, const float proj[16]) { (void)k;(void)proj; }
@@ -2237,7 +2276,7 @@ static void gles_stats_tail(char *out, size_t cap) {
 static int gles_gpu_zone(int zone) { (void)zone; return 0; }
 static void gles_gpu_take(GfxGpuTimes *t) { if(t) memset(t,0,sizeof(*t)); }
 static void gles_wet_stats(GfxWetStats *out) { if(out) memset(out,0,sizeof(*out)); }
-static int gles_prog_reads_wet(const GfxProgDesc *k) { (void)k; return 0; }
+static int gles_prog_reads_wet(const GfxProgDesc *k) { return k && !k->f.sky; }
 static int gles_prog_reads_rain(const GfxProgDesc *k) { (void)k; return 0; }
 static void gles_mark(const char *what, int car) { (void)what;(void)car; }
 static void gles_mark_clock(float seconds) { (void)seconds; }

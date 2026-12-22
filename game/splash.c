@@ -503,6 +503,10 @@ static int sphere_seen(const SpFrame *f, const float c[3], float r) {
    diameter drawn one by one at each distance (the pixels' criterion, then the budget's slope). */
 static void frame_rain(SpFrame *f) {
     float frac, budget = port_value(PORT_RAIN_SPLASH_BUDGET), pix = port_value(PORT_RAIN_SPLASH_PIXELS), acc_r = 0, acc_g = 0;
+#if defined(__ANDROID__)
+    /* Mobile perf: keep splash emission budget modest on Android. */
+    if (budget > 1200.0f) budget = 1200.0f;
+#endif
     float dpix[SP_RN];
     int k, i;
     f->mmh = water_rain_mmh(f->rain);
@@ -1883,6 +1887,10 @@ static void spray_drops(const SpFrame *f) {
     if (!g_spr.tried) {
         g_spr.tried = 1;
         g_spr.cap = (int)port_value(PORT_SPRAY_DROPS);
+#if defined(__ANDROID__)
+        /* Mobile perf: large spray-drop caps are too expensive on GLES2. */
+        if (g_spr.cap > 3000) g_spr.cap = 3000;
+#endif
         if (g_spr.cap > SPR_CAP_MAX) g_spr.cap = SPR_CAP_MAX;
         if (g_spr.cap < 64) g_spr.cap = 64;
         g_spr.d = calloc((size_t)g_spr.cap, sizeof(SprDrop));
@@ -2016,7 +2024,13 @@ void splash_draw(const SplashIn *in) {
         return;
     if (!g_sp.tried) {
         g_sp.tried = 1;
-        g_sp.cap = (int)port_value(PORT_RAIN_SPLASH_BUDGET) + SPRAY_CARS * (SPRAY_PUFFS + 8) + 64;
+        {
+            float _budget = port_value(PORT_RAIN_SPLASH_BUDGET);
+#if defined(__ANDROID__)
+            if (_budget > 1200.0f) _budget = 1200.0f;
+#endif
+            g_sp.cap = (int)_budget + SPRAY_CARS * (SPRAY_PUFFS + 8) + 64;
+        }
         if (g_sp.cap * 4 > 65535) g_sp.cap = 65535 / 4;
         g_sp.v = calloc((size_t)g_sp.cap * 60, sizeof(float));
         g_sp.idx = calloc((size_t)g_sp.cap * 6, sizeof(uint16_t));
