@@ -14104,7 +14104,7 @@ static int is_spinning_wheel_mesh(const char *file) {
         "BODY", "WING", "SIDE", "NOSE", "SUSP", "DEBRIS", "DEBRIES", "COCKPIT", "MIRROR", "WINDOW", "GLASS",
         "CALIPER", "BRAKE", "BRK", "UPRIGHT", "DUCT"
     };
-    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT"};
+    static const char *const yes[] = {"TIRE", "TYRE", "RIM", "DISC", "ROTOR", "GLOW", "NUT", "_TR_", "_LF", "_RF", "_LR", "_RR", "SPOKE", "WHEEL"};
     if (!file || !file[0]) return 0;
     for (i = 0; file[i] && i < (int)sizeof(buf) - 1; i++) {
         char c = file[i];
@@ -17170,11 +17170,11 @@ int spin_body_wheel_shape(int body, int corner, float *half_width, float *nut) {
     return 1;
 }
 
-static void wheel_transform(float m[16], const SpinWheels *wheels, int corner) {
+static void wheel_transform(float m[16], const SpinWheels *wheels, int corner, const float pivot[3]) {
     int c = (corner - 1) & 3;
     /* The game places the centred tyre instance, and its spindle, at the wheel (sub_588E20, sub_588D50): the wheel's
        centre (wheel_centre) and its move; the turn about that centre. */
-    const float *g = g_m->wheel_centre[c];
+    const float *g = (pivot && (fabsf(pivot[0]) > 0.0001f || fabsf(pivot[1]) > 0.0001f || fabsf(pivot[2]) > 0.0001f)) ? pivot : g_m->wheel_centre[c];
     if (!wheels || !g_wheel_found[c]) {
         return;
     }
@@ -18170,13 +18170,17 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                         float dz = part->mesh_c[2] - wc[2];
                         float d2 = dx * dx + dy * dy + dz * dz;
                         float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
-                        int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.50f && d2 <= limit2) ? 1 : 0;
+                        int wc_zero = (fabsf(wc[0]) <= 0.0001f && fabsf(wc[1]) <= 0.0001f && fabsf(wc[2]) <= 0.0001f);
+                        const float *pivot = wc_zero ? part->mesh_c : wc;
+                        int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.65f) ? 1 : 0;
+                        (void)d2;
+                        (void)limit2;
                         if (!would_rotate) {
                             g_cur_mv = car_mv;
                             part_out_r(part, tex, alpha, &dc, bright, pass);
                         } else {
                             memcpy(part_mv, car_mv, sizeof(part_mv));
-                            wheel_transform(part_mv, wheels, part->corner);
+                            wheel_transform(part_mv, wheels, part->corner, pivot);
                             g_cur_mv = part_mv;
                             part_out_r(part, tex, alpha, &dc, bright, pass);
                             g_cur_mv = car_mv;
@@ -18308,10 +18312,14 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
             float dz = part->mesh_c[2] - wc[2];
             float d2 = dx * dx + dy * dy + dz * dz;
             float limit2 = (part->lod_in > 0.0f) ? 0.16f : 0.49f;
-            int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.50f && d2 <= limit2) ? 1 : 0;
+            int wc_zero = (fabsf(wc[0]) <= 0.0001f && fabsf(wc[1]) <= 0.0001f && fabsf(wc[2]) <= 0.0001f);
+            const float *pivot = wc_zero ? part->mesh_c : wc;
+            int would_rotate = (part->is_wheel_mesh && part->mesh_r <= 0.65f) ? 1 : 0;
+            (void)d2;
+            (void)limit2;
             if (would_rotate) {
                 memcpy(part_mv, car_mv, sizeof(part_mv));
-                wheel_transform(part_mv, wheels, part->corner);
+                wheel_transform(part_mv, wheels, part->corner, pivot);
                 lay_mv(part_mv, part_mv, part);
                 gfx_basic_modelview(part_mv);
             } else {
