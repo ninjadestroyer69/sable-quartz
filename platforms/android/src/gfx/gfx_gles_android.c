@@ -555,6 +555,7 @@ static void gles_view_3d(const GfxView3D *v) {
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
+    g_blend_on = 0;
     /* projection from frustum l,r,b,t,n,f (OpenGL-style as engine provides) */
     { float l=v->frustum[0], r=v->frustum[1], b=v->frustum[2], t=v->frustum[3], n=v->frustum[4], f=v->frustum[5];
       memset(g_proj,0,sizeof(g_proj));
@@ -606,7 +607,8 @@ static void gles_state(const GfxState *s) {
     glDepthMask(g_depth_write_state);
     glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */
 }
-static void gles_blend(int on) { if(!g_inited) return; if(on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
+static int g_blend_on = 0;
+static void gles_blend(int on) { if(!g_inited) return; g_blend_on = on ? 1 : 0; if(g_blend_on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
 static void gles_blend_func(int src, int dst) { if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
 static void gles_depth_test(int on) { if(!g_inited) return; if(on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
 static void gles_depth_write(int on) {
@@ -1980,8 +1982,12 @@ static void gles_draw_2d(unsigned tex, const Gfx2DVert *v, int count) {
     glVertexAttribPointer((GLuint)g2_a_col,4,GL_UNSIGNED_BYTE,GL_TRUE,sizeof(Gfx2DVert),(void*)(voff+4*sizeof(float)));
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    if (g_blend_on) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
     /* TASK035: 2D must not write depth: the menu's quads at z=0 filled the depth buffer with
        0.5 before the 3D car/track drew, making every 3D fragment fail the depth test. */
     glDepthMask(GL_FALSE);
