@@ -16523,9 +16523,22 @@ static void lay_mv(float out[16], const float mv[16], const SpinPart *part) {
 }
 
 static void part_out_lay(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass);
-/* One-shot DEBRIS0/1/2 diagnostic (no render behavior change). */
+/* One-shot DEBRIS0/1/2 moving mirror/far diagnostic (no render behavior change). */
 #define DEBRIS_DIAG_MAX 64
-typedef struct DebrisDiagEvt { char view[8]; char pass[12]; char name[24]; int inst; int draw; char model[40]; char gen[16]; } DebrisDiagEvt;
+typedef struct DebrisDiagEvt {
+    char view[8];
+    char pass[12];
+    char name[24];
+    int inst;
+    int draw;
+    int corner;
+    int pulled;
+    unsigned vbo;
+    int mv_eq;
+    float roll0;
+    char model[40];
+    char gen[16];
+} DebrisDiagEvt;
 static struct {
     int sel_draw;
     int done;
@@ -16546,19 +16559,20 @@ static int debris_diag_part(const SpinPart *part)
     return (strcmp(n, "DEBRIS0") == 0 || strcmp(n, "DEBRIS1") == 0 || strcmp(n, "DEBRIS2") == 0);
 }
 
-static void debris_diag_record(const char *view, const char *pass, const SpinPart *part, int draw_id)
+static void debris_diag_record_ex(const char *view, const char *pass, const SpinPart *part, int draw_id,
+                                  int pulled, int mv_eq, float roll0)
 {
     DebrisDiagEvt *e;
     const char *mn;
     if (g_ddiag.done) return;
     if (!debris_diag_part(part)) return;
-    /* Select first mirror draw that touches a target part. */
     if (g_ddiag.sel_draw == -9999) {
-        if (strcmp(view, "mirror") != 0) return;
+        if (draw_id <= 0 || fabsf(roll0) <= 1.0f) return;
+        if (strcmp(view, "mirror") != 0 && strcmp(view, "far") != 0) return;
         g_ddiag.sel_draw = draw_id;
     }
     if (draw_id != g_ddiag.sel_draw) return;
-    if (strcmp(view, "main") == 0) g_ddiag.main_sub++;
+    if (strcmp(view, "main") == 0 || strcmp(view, "far") == 0) g_ddiag.main_sub++;
     else if (strcmp(view, "mirror") == 0) g_ddiag.mirror_sub++;
     else if (strcmp(view, "shadow") == 0) g_ddiag.shadow_sub++;
     else if (strcmp(view, "blend") == 0) g_ddiag.blend_draw++;
@@ -16570,6 +16584,11 @@ static void debris_diag_record(const char *view, const char *pass, const SpinPar
     strncpy(e->name, g_inst[part->instance].name, sizeof(e->name) - 1);
     e->inst = part->instance;
     e->draw = draw_id;
+    e->corner = part->corner;
+    e->pulled = pulled;
+    e->vbo = part->vbo;
+    e->mv_eq = mv_eq;
+    e->roll0 = roll0;
     mn = (g_m && g_m->loaded[0]) ? g_m->loaded : ((g_m && g_m->graphics[0]) ? g_m->graphics : "?");
     strncpy(e->model, mn, sizeof(e->model) - 1);
     if (g_m) strncpy(e->gen, g_m->genstring, sizeof(e->gen) - 1);
@@ -16578,17 +16597,18 @@ static void debris_diag_record(const char *view, const char *pass, const SpinPar
 static void debris_diag_flush_if_done(int current_draw)
 {
     int i;
-    char b[256];
+    char b[320];
     if (g_ddiag.done || g_ddiag.sel_draw == -9999) return;
     if (current_draw == g_ddiag.sel_draw) return;
     g_ddiag.done = 1;
-    snprintf(b, sizeof(b), "spin: debris-diag frame=%d main_sub=%d mirror_sub=%d shadow_sub=%d blend_draw=%d events=%d",
+    snprintf(b, sizeof(b), "spin: debris-diag draw=%d main_sub=%d mirror_sub=%d shadow_sub=%d blend_draw=%d events=%d",
              g_ddiag.sel_draw, g_ddiag.main_sub, g_ddiag.mirror_sub, g_ddiag.shadow_sub, g_ddiag.blend_draw, g_ddiag.n);
     glview_log(b);
     for (i = 0; i < g_ddiag.n; i++) {
         const DebrisDiagEvt *e = &g_ddiag.ev[i];
-        snprintf(b, sizeof(b), "spin: debris-diag ev=%d view=%s pass=%s draw=%d model=%s gen=%s inst=%d name=%s",
-                 i, e->view, e->pass, e->draw, e->model, e->gen, e->inst, e->name);
+        snprintf(b, sizeof(b),
+                 "spin: debris-diag ev=%d view=%s pass=%s draw=%d corner=%d pulled=%d vbo=%u mv_eq=%d roll0=%.2f model=%s gen=%s inst=%d name=%s",
+                 i, e->view, e->pass, e->draw, e->corner, e->pulled, e->vbo, e->mv_eq, (double)e->roll0, e->model, e->gen, e->inst, e->name);
         glview_log(b);
     }
 }
@@ -16705,7 +16725,7 @@ void spin_draw_blended(int bucket) {
                 rain_at = it->rain;
                 rain_slot_bind(rain_at);
             }
-            debris_diag_record("blend", "flush", part, it->draw_id);
+            debris_diag_record_ex("blend", "flush", part, it->draw_id, 0, 1, 0.0f);
             draw_part_tex(part, it->tex, it->alpha, &dc, it->bright, &it->runs);
             g_part_entry = -1;
             if (it->flip) gfx_front_flip(0);
@@ -18174,7 +18194,13 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     pulled = 1;
                 }
             }
-            debris_diag_record(g_draw_mirror_pass ? "mirror" : "main", g_piece_only >= 0 ? "piece" : "submit", part, g_draw_id);
+            {
+                float ddx = g_cam_eye[0] - pos[0], ddz = g_cam_eye[2] - pos[2];
+                const char *vtag = g_draw_mirror_pass ? "mirror" : (g_cam_valid && (ddx * ddx + ddz * ddz > 900.0f) ? "far" : "main");
+                int mv_eq = (memcmp(g_cur_mv, car_mv, sizeof(car_mv)) == 0) ? 1 : 0;
+                float r0 = wheels ? wheels->roll[0] : 0.0f;
+                debris_diag_record_ex(vtag, g_piece_only >= 0 ? "piece" : "submit", part, g_draw_id, pulled, mv_eq, r0);
+            }
             if (g_piece_only >= 0) {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
             } else if ((wiper = part_wiper(part)) >= 0) {
@@ -18355,7 +18381,7 @@ void spin_shadow_draw_car(const float pos[3], const float rot[9], const SpinWhee
         }
         /* a wheel in the pit crew's hands (SpinWheels.carry) casts no shadow from its hub */
         if (wheels && part->corner >= 1 && part->corner <= 4 && wheels->carry_hide[part->corner - 1]) continue;
-        debris_diag_record("shadow", "submit", part, g_draw_id);
+        debris_diag_record_ex("shadow", "submit", part, g_draw_id, 0, 1, wheels ? wheels->roll[0] : 0.0f);
         if (part->corner) {
             const float *wc = g_m->wheel_centre[(part->corner - 1) & 3];
             float dx = part->mesh_c[0] - wc[0];
