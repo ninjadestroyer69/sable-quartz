@@ -16534,6 +16534,7 @@ static void lay_mv(float out[16], const float mv[16], const SpinPart *part) {
     gfx_mat_mul(out, mv, m);
 }
 
+static int g_draw_mirror_pass;
 static void part_out_lay(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass);
 static void part_out_r(SpinPart *part, unsigned tex, float alpha, DrawCache *dc, int bright, int pass) {
     float lmv[16];
@@ -16555,7 +16556,7 @@ static void part_out_lay(SpinPart *part, unsigned tex, float alpha, DrawCache *d
         g_reflect_out = 1;
         gfx_front_flip(1);
         part_out(part, tex, alpha, dc, bright, pass);
-        gfx_front_flip(0);
+        gfx_front_flip(g_draw_mirror_pass ? 1 : 0);
         g_reflect_out = 0;
         g_cur_mv = was;
     }
@@ -16648,7 +16649,7 @@ void spin_draw_blended(int bucket) {
             }
             draw_part_tex(part, it->tex, it->alpha, &dc, it->bright, &it->runs);
             g_part_entry = -1;
-            if (it->flip) gfx_front_flip(0);
+            if (it->flip) gfx_front_flip(g_draw_mirror_pass ? 1 : 0);
             g_part_lights = 0;
             it->bucket = -1;
         }
@@ -16738,7 +16739,7 @@ static void draw_pass(int opaque, int sky, DrawCache *dc, float lod_d2, int last
             g_cur_mv = mv;
             gfx_front_flip(1);
             draw_part_tex(part, part->tex, 1.0f, dc, 0, 0);
-            gfx_front_flip(0);
+            gfx_front_flip(g_draw_mirror_pass ? 1 : 0);
             g_cur_mv = was;
         }
         draw_part_tex(part, part->tex, 1.0f, dc, 0, 0);
@@ -17293,7 +17294,6 @@ typedef struct Receiver {
 static Receiver *g_recv;
 static int g_recv_n, g_recv_cap, g_recv_on;
 static int g_draw_id;
-static int g_draw_mirror_pass;
 /* The world sphere of the part being sent (spin_draw_car), -1 radius: none. */
 static float g_part_wc[3], g_part_wr = -1.0f;
 /* The car being drawn (spin_draw_car): each wheel's image band (spec_objets_etat 2.1: 0 under 16 rad/s, 1 under 64,

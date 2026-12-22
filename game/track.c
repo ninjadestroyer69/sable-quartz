@@ -12863,6 +12863,7 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
     DrawState st;
     uint64_t t_track;
     int saved_on, have_up, solo;
+    int mirror_flip = 0;
     have_up = g_cam_up_on;
     if (have_up) {
         up_use[0] = g_cam_up[0];
@@ -12904,6 +12905,8 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
         if (g_lens_far > 0.0f) s.far_plane = g_lens_far;
         g_in_mirror = g_mirror_next;
         g_mirror_next = 0;
+        mirror_flip = (MIRROR_FLIP_RIGHT && g_in_mirror) ? 1 : 0;
+        if (mirror_flip) gfx_front_flip(1);
         /* A mesh of the texture MIRROR drawn inside the rear view (PORT_MIRROR_IN_MIRROR). */
         cockpit_mirror_drawing(g_in_mirror);
         /* The main view's far plane x f; the rear view keeps its own (spec_perf 2.5, 3.3). Rear view with Rearview
@@ -12999,6 +13002,7 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
     else memcpy(g_sky_cam, g_sky_eye, sizeof(g_sky_cam));
     if (g_in_mirror && (glview_compat_flags() & GLVIEW_TEST_NOMIRROR)) {
         /* "nomirror" (vita3k.txt, tests): the rear view stays the fog's colour. */
+        if (mirror_flip) gfx_front_flip(0);
         glview_end_scene();
         g_live_fr = saved_fr;
         g_live_on = saved_on;
@@ -13215,6 +13219,7 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
         g_ref_live = 0;
         occl_ref_end(g_in_mirror ? "mirror" : "main", glview_log);
     }
+    if (mirror_flip) gfx_front_flip(0);
     glview_end_scene();
     g_live_fr = saved_fr;
     g_live_on = saved_on;
