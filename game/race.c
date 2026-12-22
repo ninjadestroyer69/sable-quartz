@@ -11425,8 +11425,8 @@ static void ai_steps(float dt) {
     refresh_pose();
     pit_ai_object();
     crew_step(dt);
-    /* The steering wheel drawn follows the AI's steering command (spec_controle_ia 4.8). */
-    g_steer_input = ai_player_steer_input();
+    /* The steering wheel drawn follows the AI's steering command (spec_controle_ia 4.8), or the player's manual input. */
+    g_steer_input = pl_ai() ? ai_player_steer_input() : stepin_steer();
     if (ai_player_stops() != g_ai_stops) {
         /* A stop of the AI at the stall: the menu moves on as after the player's (service_done's bookkeeping; the results'
            pit stop is the AI's). */
@@ -11596,7 +11596,7 @@ void race_update(const RaceInput *in, float dt) {
         prof_add(PROF_PLAYER, prof_now() - t0);
         /* ~Standing Water: the player's wheels of this step (applied at its end, step_field) */
         water_car_wheels_add(0, dt);
-        g_steer_input = stepin_steer();
+        g_steer_input = pl_ai() ? ai_player_steer_input() : stepin_steer();
         /* The launch control's sounds of the call (VS_LAUNCH_CONTROL_TOGGLE at the arming and the launch). */
         {
             int n = phys_take_launch_sounds();
@@ -13244,7 +13244,7 @@ static void capture_cars(void) {
         /* Lit by the weather, or forced by the pit limiter available and switched on (spec_phares 5.4, 5.5). */
         state->rain_light = wfx_rain_light(0, g_clock, phys_has_speed_limiter() && g_limiter);
         /* The steering wheel shows the steering input itself, not the speed-reduced wheel angle (spec_vue 5.1.2). */
-        state->steer = g_driving ? sim_fmaxf(-1.0f, sim_fminf(1.0f, g_steer_input)) : 0;
+        state->steer = g_driving ? sim_fmaxf(-1.0f, sim_fminf(1.0f, pl_ai() ? ai_player_steer_input() : stepin_steer())) : 0;
         if (replayed) {
             /* Our car at the replay time. */
             rp_wheels(&rv, wheels->steer, wheels->roll, wheels->offset);
