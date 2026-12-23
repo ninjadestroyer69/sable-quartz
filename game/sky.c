@@ -3187,29 +3187,6 @@ void sky_rain_draw(const float eye[3], const float view[16], const float ambient
         gfx_bind_vertices(g_rn.buf);
         shader_sky_arrays(&l);
         gfx_draw_indexed_client(g_rn.idx, RAIN_SEG * 6);
-        /* At speed the velocity-aligned tube has an open end-cap hole ahead; draw a
-           perpendicular cap pass to close that opening (subtle, speed-gated). */
-        if (speed > 15.0f) {
-            float Mc[16], mvc[16], acap;
-            memset(Mc, 0, sizeof(Mc));
-            for (k = 0; k < 3; k++) {
-                Mc[k] = e1[k] * R;
-                Mc[4 + k] = A[k] * R;
-                Mc[8 + k] = e2[k] * R;
-                Mc[12 + k] = eye[k];
-            }
-            Mc[15] = 1.0f;
-            gfx_mat_mul(mvc, view, Mc);
-            acap = sp.v[0][3];
-            sp.v[0][3] = acap * 0.45f;
-            if (shader_sky_kind_bind(4, &sp, sky_noise_tex())) {
-                shader_modelview(mvc);
-                gfx_bind_vertices(g_rn.buf);
-                shader_sky_arrays(&l);
-                gfx_draw_indexed_client(g_rn.idx, RAIN_SEG * 6);
-            }
-            sp.v[0][3] = acap;
-        }
     }
     gfx_bind_vertices(0);
     shader_unbind();
