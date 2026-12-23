@@ -1840,8 +1840,8 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uWet >= 0) {
         float w[4];
         w[0] = g_wet[0]; w[1] = g_wet[1]; w[2] = g_wet[2]; w[3] = g_wet[3];
-        /* Additive headlight/beam passes (ONE,ONE) must not receive wet skyRef/fog. */
-        if (g_blend_on && g_blend_src == 2 && g_blend_dst == 2) { w[0] = 0.0f; w[1] = 0.0f; }
+        /* Additive headlight/beam passes (dst ONE) must not receive wet skyRef/fog. */
+        if (g_blend_on && g_blend_dst == 2) { w[0] = 0.0f; w[1] = 0.0f; }
         glUniform4fv(p->uWet, 1, w);
     }
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
