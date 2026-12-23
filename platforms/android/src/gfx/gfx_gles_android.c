@@ -1847,12 +1847,29 @@ static void prog_set_uniforms(GfxProg *p) {
             w[0] = 0.0f; w[1] = 0.0f;
             if (!wet_blend_logged) {
                 wet_blend_logged = 1;
+                { FILE *fp = fopen("/storage/emulated/0/Download/mf_wet_diag.txt", "a"); if (fp) { fprintf(fp, "wet suppressed blend/no-depth-write: src=%d dst=%d dw=%d\n", g_blend_src, g_blend_dst, (int)g_depth_write_state); fclose(fp); } }
                 MF_GL_LOGI("gles: wet suppressed for blend/no-depth-write pass (src=%d dst=%d)", g_blend_src, g_blend_dst);
+            }
+        } else if (g_blend_on && (g_blend_dst == 2 || g_blend_src == 2)) {
+            /* Additive-like blend (ONE involved) even if depth write is on. */
+            static int wet_add_logged = 0;
+            w[0] = 0.0f; w[1] = 0.0f;
+            if (!wet_add_logged) {
+                wet_add_logged = 1;
+                { FILE *fp = fopen("/storage/emulated/0/Download/mf_wet_diag.txt", "a"); if (fp) { fprintf(fp, "wet suppressed additive-like: src=%d dst=%d dw=%d\n", g_blend_src, g_blend_dst, (int)g_depth_write_state); fclose(fp); } }
+                MF_GL_LOGI("gles: wet suppressed for additive-like pass (src=%d dst=%d dw=%d)", g_blend_src, g_blend_dst, (int)g_depth_write_state);
             }
         } else if (w[0] > 0.001f) {
             static int wet_active_logged = 0;
             if (!wet_active_logged) {
                 wet_active_logged = 1;
+                {
+                    FILE *fp = fopen("/storage/emulated/0/Download/mf_wet_diag.txt", "a");
+                    if (fp) {
+                        fprintf(fp, "wet active: wet=%.3f blend=%d depth_write=%d src=%d dst=%d\n", w[0], g_blend_on, (int)g_depth_write_state, g_blend_src, g_blend_dst);
+                        fclose(fp);
+                    }
+                }
                 MF_GL_LOGI("gles: wet active on base pass (wet=%.3f blend=%d depth_write=%d src=%d dst=%d)", w[0], g_blend_on, (int)g_depth_write_state, g_blend_src, g_blend_dst);
             }
         }
