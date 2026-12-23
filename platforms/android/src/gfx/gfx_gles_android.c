@@ -533,6 +533,8 @@ static void gles_clear(unsigned what, const float rgba[4]) {
 }
 static float g_proj[16], g_mv[16];
 static int g_blend_on = 0;
+static int g_blend_src = 2; /* GFX_ONE */
+static int g_blend_dst = 1; /* GFX_ZERO */
 static void mat_copy(float *d,const float*s){ memcpy(d,s,16*sizeof(float)); }
 static void mat_ortho(float *m,float l,float r,float b,float t,float n,float f){
     memset(m,0,16*sizeof(float));
@@ -607,6 +609,8 @@ static GLenum gl_depth_func(int f){
 static void gles_state(const GfxState *s) {
     if(!s) return;
     g_blend_on = s->blend ? 1 : 0;
+    g_blend_src = s->src;
+    g_blend_dst = s->dst;
     if(s->blend){ glEnable(GL_BLEND); glBlendFunc(gl_blend_factor(s->src), gl_blend_factor(s->dst)); } else glDisable(GL_BLEND);
     if(s->depth_test){ glEnable(GL_DEPTH_TEST); glDepthFunc(gl_depth_func(s->depth_func)); } else glDisable(GL_DEPTH_TEST);
     g_depth_write_state = s->depth_write ? GL_TRUE : GL_FALSE;
@@ -614,7 +618,7 @@ static void gles_state(const GfxState *s) {
     glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */
 }
 static void gles_blend(int on) { if(!g_inited) return; g_blend_on = on ? 1 : 0; if(g_blend_on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
-static void gles_blend_func(int src, int dst) { if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
+static void gles_blend_func(int src, int dst) { g_blend_src = src; g_blend_dst = dst; if(g_inited) glBlendFunc(gl_blend_factor(src), gl_blend_factor(dst)); }
 static void gles_depth_test(int on) { if(!g_inited) return; if(on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
 static void gles_depth_write(int on) {
     if(!g_inited) return;
@@ -1833,7 +1837,13 @@ static void prog_set_uniforms(GfxProg *p) {
         g_car_last_x = cx; g_car_last_y = cy; g_car_last_z = cz; g_car_last_pos_ok = 1;
         g_wet[3] = -1.0f - (g_car_speed_est / 100.0f);
     }
-    if (p->uWet >= 0) glUniform4fv(p->uWet, 1, g_wet);
+    if (p->uWet >= 0) {
+        float w[4];
+        w[0] = g_wet[0]; w[1] = g_wet[1]; w[2] = g_wet[2]; w[3] = g_wet[3];
+        /* Additive headlight/beam passes (ONE,ONE) must not receive wet skyRef/fog. */
+        if (g_blend_on && g_blend_src == 2 && g_blend_dst == 2) { w[0] = 0.0f; w[1] = 0.0f; }
+        glUniform4fv(p->uWet, 1, w);
+    }
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
     if (p->uWmap >= 0) glUniform4fv(p->uWmap, 1, g_wmap);
     if (p->uWmap2 >= 0) glUniform4fv(p->uWmap2, 1, g_wmap2);
