@@ -1889,7 +1889,7 @@ static void spray_drops(const SpFrame *f) {
         g_spr.cap = (int)port_value(PORT_SPRAY_DROPS);
 #if defined(__ANDROID__)
         /* Mobile perf: large spray-drop caps are too expensive on GLES2. */
-        if (g_spr.cap > 3000) g_spr.cap = 3000;
+        if (g_spr.cap > 1400) g_spr.cap = 1400;
 #endif
         if (g_spr.cap > SPR_CAP_MAX) g_spr.cap = SPR_CAP_MAX;
         if (g_spr.cap < 64) g_spr.cap = 64;
@@ -2009,14 +2009,16 @@ void splash_draw(const SplashIn *in) {
     gfx_mark("rain splashes", -1);
     uint64_t t0;
     int n = 0, i, k;
-    if (!port_on(PORT_RAIN_SPLASHES) || !in->main_view || g_sp.ok < 0) return;
-    g_sp.clock = in->clock;
-    for (i = 0; i < g_sp.ncar; i++) {
-        if (!g_sp.car[i].seen) {
-            g_sp.car[i--] = g_sp.car[--g_sp.ncar];
-            continue;
+    if (!port_on(PORT_RAIN_SPLASHES) || g_sp.ok < 0) return;
+    if (in->main_view) {
+        g_sp.clock = in->clock;
+        for (i = 0; i < g_sp.ncar; i++) {
+            if (!g_sp.car[i].seen) {
+                g_sp.car[i--] = g_sp.car[--g_sp.ncar];
+                continue;
+            }
+            g_sp.car[i].seen = 0;
         }
-        g_sp.car[i].seen = 0;
     }
     /* ~Spray Drops: also while drops fly, or a cell of ~Dry Line's or the path's other side is wet */
     if (rain < 0.02f && wet < 0.05f &&
@@ -2027,7 +2029,7 @@ void splash_draw(const SplashIn *in) {
         {
             float _budget = port_value(PORT_RAIN_SPLASH_BUDGET);
 #if defined(__ANDROID__)
-            if (_budget > 1200.0f) _budget = 1200.0f;
+            if (_budget > 750.0f) _budget = 750.0f;
 #endif
             g_sp.cap = (int)_budget + SPRAY_CARS * (SPRAY_PUFFS + 8) + 64;
         }
@@ -2095,7 +2097,7 @@ void splash_draw(const SplashIn *in) {
     for (k = 0; k < f.nl; k++)
         f.reach[k] = (f.lamps[k].head ? 55.0f : lights_beam_light() ? -2.1f : -14.0f) * (f.lamps[k].pair ? sqrtf(f.lamps[k].share) : 1.0f);
     frame_view(&f);
-    if (rain >= 0.02f) {
+    if (in->main_view && rain >= 0.02f) {
         frame_rain(&f);
         /* the veil first: it lies on the ground, under the splashes */
         if (port_on(PORT_RAIN_SPLASH_VEIL)) veil_draw(&f);
@@ -2124,7 +2126,7 @@ void splash_draw(const SplashIn *in) {
             light[k] = in->fog_color[k] + (c - in->fog_color[k]) * m;
         }
         if (port_value(PORT_SPRAY_DROPS) > 0.0f) spray_drops(&f);
-        else n = spray_field(n, &f, right, light);
+        else if (in->main_view) n = spray_field(n, &f, right, light);
     }
     if (n <= 0) {
         g_sp.us += prof_now() - t0;

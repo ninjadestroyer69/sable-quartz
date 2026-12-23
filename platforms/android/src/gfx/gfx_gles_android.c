@@ -1112,7 +1112,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float fw = 0.0055;\n"
             "  float colw = 0.07 + 0.035 * layer;\n"
             "  float a = 0.0;\n"
-            "  float useAng = smoothstep(0.015, 0.08, rxy);\n"
+            "  float rCap = clamp(0.12 + uSky[22].y * 0.04, 0.14, 0.45);\n"
+            "  float useAng = smoothstep(0.01, rCap, rxy);\n"
             "  for (int i = 0; i < 2; i++) {\n"
             "    float fi = float(i);\n"
             "    float ci = floor(sx / colw - fi * 0.5) + fi * 0.5;\n"
@@ -1229,7 +1230,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  vec3 spray = clamp(lit, vec3(0.08), vec3(1.0));\n"
             "  spray = mix(vec3(dot(spray, vec3(0.299,0.587,0.114))), spray, 0.35);\n"
             "  spray = mix(spray, vec3(0.82, 0.86, 0.92), 0.20);\n"
-            "  float nearFade = smoothstep(0.7, 3.0, vDist);\n"
+            "  float nearFade = smoothstep(0.3, 1.5, vDist);\n"
             "  float a = 0.0;\n"
             "  if (shp > 7.5 && shp < 8.5) {\n"
             "    /* ~Spray Drops: parcel of a few drops (desktop case 8) */\n"
@@ -1415,14 +1416,19 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float r2 = dot(d,d);\n"
             "  if (r2 > 1.0) discard;\n"
             "  vec2 center = vK.xy * 0.5 + 0.5;\n"
-            "  vec2 uv = center + d * 0.035;\n"
+            "  vec2 refr = d * (0.045 * (1.0 - r2));\n"
+            "  vec2 uv = center + refr;\n"
             "  uv.y = 1.0 - uv.y;\n" /* glCopyTexImage2D is bottom-up */
             "  uv = clamp(uv, 0.001, 0.999);\n"
             "  vec3 bg = texture2D(uMap0, uv).rgb;\n"
-            "  float rim = smoothstep(0.78, 1.0, r2) * (1.0 - smoothstep(0.98, 1.0, r2));\n"
-            "  float hi = pow(max(0.0, 1.0 - r2), 8.0) * 0.10;\n"
-            "  vec3 col = bg + vec3(hi + rim * 0.10);\n"
-            "  float a = clamp((0.04 + rim * 0.20 + hi * 0.15) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.28);\n"
+            "  float edge = smoothstep(0.72, 0.98, r2);\n"
+            "  float rim = smoothstep(0.84, 1.0, r2) * (1.0 - smoothstep(0.985, 1.0, r2));\n"
+            "  vec2 glp = d - vec2(-0.28, 0.30);\n"
+            "  float glint = exp(-dot(glp, glp) * 18.0) * (1.0 - r2);\n"
+            "  float body = (1.0 - r2) * 0.04;\n"
+            "  vec3 col = bg + vec3(glint * 0.18 + rim * 0.08 + body);\n"
+            "  col = mix(col, bg * 0.96, edge * 0.25);\n"
+            "  float a = clamp((0.03 + rim * 0.16 + glint * 0.10 + edge * 0.05) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.24);\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -1606,13 +1612,18 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "           if (e.a > 0.5) {\n");
     sb_add(&fsw, "             vec4 b = floor(e * 255.0 + 0.5);\n");
     sb_add(&fsw, "             vec2 slot = vec2(b.x + mod(b.z, 16.0) * 256.0, b.y + floor(b.z / 16.0) * 256.0);\n");
-    sb_add(&fsw, "             vec2 auv = (slot * 18.0 + 1.0 + (g - tf * 16.0)) / uWmap2.xy;\n");
+    sb_add(&fsw, "             vec2 local = clamp(g - tf * 16.0, 0.5, 15.5);\n");
+    sb_add(&fsw, "             vec2 auv = (slot * 18.0 + 1.0 + local) / uWmap2.xy;\n");
     sb_add(&fsw, "             vec4 a = texture2D(uWaterAtlas, auv);\n");
     sb_add(&fsw, "             float d = a.r * 25.5;\n");
     sb_add(&fsw, "             if (d > 0.001) {\n");
-    sb_add(&fsw, "               float n1 = fract(sin(dot(floor(vWPos.xz / max(uPuddle.w,0.001)), vec2(12.9898,78.233))) * 43758.5453);\n");
-    sb_add(&fsw, "               float edge = d - uPuddle.y + uPuddle.z * (2.0 * n1 - 1.0);\n");
-    sb_add(&fsw, "               float pdepth = smoothstep(0.0, 0.18, edge);\n");
+    sb_add(&fsw, "               vec2 wn = vWPos.xz / max(uPuddle.w, 0.001);\n");
+    sb_add(&fsw, "               float n1 = fract(sin(dot(floor(wn), vec2(12.9898,78.233))) * 43758.5453);\n");
+    sb_add(&fsw, "               float n2 = fract(sin(dot(floor(wn * 2.7 + 3.1), vec2(41.12, 17.93))) * 43758.5453);\n");
+    sb_add(&fsw, "               float n3 = fract(sin(dot(floor(wn * 0.7 - 7.4), vec2(19.73, 91.17))) * 43758.5453);\n");
+    sb_add(&fsw, "               float nedge = n1 * 0.55 + n2 * 0.30 + n3 * 0.15;\n");
+    sb_add(&fsw, "               float edge = d - uPuddle.y + uPuddle.z * (2.0 * nedge - 1.0);\n");
+    sb_add(&fsw, "               float pdepth = smoothstep(-0.08, 0.28, edge);\n");
     sb_add(&fsw, "               puddle = max(puddle, pdepth);\n");
     sb_add(&fsw, "             }\n");
     sb_add(&fsw, "           }\n");
@@ -1769,11 +1780,23 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uWaterTable >= 0) {
         glActiveTexture(GL_TEXTURE6);
         glBindTexture(GL_TEXTURE_2D, (g_water_tex[0] && g_puddle[0] > 0.001f) ? g_water_tex[0] : 0);
+        if (g_water_tex[0] && g_puddle[0] > 0.001f) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
         glUniform1i(p->uWaterTable, 6);
     }
     if (p->uWaterAtlas >= 0) {
         glActiveTexture(GL_TEXTURE7);
         glBindTexture(GL_TEXTURE_2D, (g_water_tex[1] && g_puddle[0] > 0.001f) ? g_water_tex[1] : 0);
+        if (g_water_tex[1] && g_puddle[0] > 0.001f) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
         glUniform1i(p->uWaterAtlas, 7);
     }
     if ((p->uWaterTable >= 0 || p->uWaterAtlas >= 0)) glActiveTexture(GL_TEXTURE0);

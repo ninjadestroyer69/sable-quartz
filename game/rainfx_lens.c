@@ -23,7 +23,7 @@
 #include <string.h>
 
 #define LENS_CAP 512                /* the most drops on the lens */
-#define LENS_BUDGET 384             /* past this rank they age 20 times faster (the spec's 12.0 budget) */
+#define LENS_BUDGET 420             /* past this rank they age 20 times faster (the spec's 12.0 budget) */
 #define LENS_STEP (1.0f / 120.0f)   /* the emission's step: the spec's quantities are per 1/120 s */
 #define LENS_SPRAY 64               /* the spray's parcels read about the lens */
 #define LENS_VF 9                   /* floats a vertex: position, normal, colour, uv */
@@ -304,7 +304,7 @@ int rainfx_lens_draw(const RainLensIn *in) {
         float *v = L.v + (size_t)i * 4 * LENS_VF;
         int k;
         /* near: a soft bump of radius 0.07 of the view's height, twice as large at its birth; far: 0.03 */
-        R = in->mode == 1 ? 0.07f * (1.0f + expf(-q->age / 0.1f)) : 0.03f;
+        R = in->mode == 1 ? 0.032f * (1.0f + expf(-q->age / 0.1f)) : 0.014f;
         for (k = 0; k < 4; k++) {
             uint32_t white = 0xFFFFFFFFu;
             float *o = v + k * LENS_VF;
