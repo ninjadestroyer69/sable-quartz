@@ -462,8 +462,11 @@ static Drip *dr_new(const DripSlot *s, const float p[3], const float v[3], float
 /* A car's drops of one 1/120 s step: its wet body's, its edges' when soaked, its wheel arches' out of the water. */
 static void dr_emit_car(const DripCar *c, DripSlot *s, float h) {
     const RainDripModel *m = c->m;
+    float rain = weather_rain();
     float mean = rainfx_car_wet_mean(c->id), n, w, p[3], v[3], wxz[4][2], wd[4];
     int k, i, nw;
+    /* When rain is active but car wetness hasn't accumulated yet, allow light dripping. */
+    if (rain > 0.01f && mean < rain * 0.35f) mean = rain * 0.35f;
     /* the body: its surfaces facing up under 0.8 m, kept by the wetness of the map's cell there (the spec's 12.2): two
        candidates a step at speed, half a candidate at rest (the port's count: the spec leaves it open) */
     if (m->nbody > 0 && mean > 0.0f) {
@@ -474,6 +477,7 @@ static void dr_emit_car(const DripCar *c, DripSlot *s, float h) {
             n -= 1.0f;
             b = m->body[(int)(dr_rnd() * (float)m->nbody) % m->nbody];
             w = rainfx_car_wet_at(c->id, b[0], b[2]);
+            if (rain > 0.01f && w < rain * 0.25f) w = rain * 0.25f;
             if (dr_rnd() >= w) continue;
             /* born 2 mm off the surface, leaving it along its normal (0.2 to 0.8 m/s), with the car's velocity */
             {
@@ -491,6 +495,7 @@ static void dr_emit_car(const DripCar *c, DripSlot *s, float h) {
     if (m->nedge > 0 && mean > 0.5f) {
         const float *e = m->edge[(int)(dr_rnd() * (float)m->nedge) % m->nedge];
         w = rainfx_car_wet_at(c->id, e[0], e[2]);
+        if (rain > 0.01f && w < rain * 0.25f) w = rain * 0.25f;
         if (dr_rnd() < sat(2.0f * (w - 0.5f))) {
             float off[3];
             for (k = 0; k < 3; k++) off[k] = e[k] + e[3 + k] * 0.002f;
@@ -697,10 +702,6 @@ void rainfx_drips_draw(const RainDripsView *in) {
         dr_step();
         D.frames++;
     }
-    if (D.n <= 0 && D.nring <= 0) {
-        D.us += prof_now() - t0;
-        return;
-    }
     if (!D.tried) {
         D.tried = 1;
         D.ok = shader_sky_kind_ready(11) && (D.buf = gfx_buf_new()) != 0 ? 1 : -1;
@@ -709,6 +710,10 @@ void rainfx_drips_draw(const RainDripsView *in) {
             D.n = D.nring = 0;
             return;
         }
+    }
+    if (D.n <= 0 && D.nring <= 0) {
+        D.us += prof_now() - t0;
+        return;
     }
     need = D.n + D.nring;
     if (need > D.vcap) {
