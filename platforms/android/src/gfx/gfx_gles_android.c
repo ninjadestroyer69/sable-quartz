@@ -1676,7 +1676,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float ripple = (ring * 0.16 + tick * 0.32) * roadWet * (0.35 + 0.65 * up);\n");
     sb_add(&fsw, "       o.rgb += ripple * vec3(0.84, 0.92, 1.0) * (0.70 + 0.50 * spec);\n");
 
-    sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.68) * wetEff;\n");
+    sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.35) * wetEff;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "     if (carPass > 0.5 && carWet > 0.01) {\n");
