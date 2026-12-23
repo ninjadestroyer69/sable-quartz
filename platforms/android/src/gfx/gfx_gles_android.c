@@ -1633,7 +1633,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.0);\n");
     sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n");
     sb_add(&fsw, "     if (roadWet > 0.001) {\n");
-    sb_add(&fsw, "       float puddle = smoothstep(0.20, 0.90, roadWet) * (0.35 + 0.65 * up);\n");
+    sb_add(&fsw, "       float roadMask = smoothstep(0.15, 0.55, up);\n");
+    sb_add(&fsw, "       float puddle = smoothstep(0.20, 0.90, roadWet) * (0.35 + 0.65 * up) * roadMask;\n");
     sb_add(&fsw, "       if (uPuddle.x > 0.001 && uWmap2.z > 0.5 && uWmap2.w > 0.5) {\n");
     sb_add(&fsw, "         vec2 g = (vWPos.xz - uWmap.xy) * uWmap.z;\n");
     sb_add(&fsw, "         vec2 tf = floor(g * 0.0625);\n");
@@ -1658,10 +1659,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       }\n");
     sb_add(&fsw, "       float pmask = clamp(puddle, 0.0, 1.0);\n");
     sb_add(&fsw, "       float graze = pow(1.0 - ndv, 3.5);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * mix(0.30, 0.12, pmask), roadWet * (0.62 + 0.38 * up));\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * mix(0.30, 0.12, pmask), roadWet * (0.62 + 0.38 * up) * roadMask);\n");
     sb_add(&fsw, "       vec3 skyRef = vec3(0.62, 0.70, 0.80);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.28);\n");
-    sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.22 + pmask * 0.20) * skyRef;\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.28 * roadMask);\n");
+    sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.22 + pmask * 0.20) * roadMask * skyRef;\n");
     sb_add(&fsw, "       /* Organic non-grid raindrop ripples/splash ticks on road (no floor() grid). */\n");
     sb_add(&fsw, "       float rt = uWet.z;\n");
     sb_add(&fsw, "       vec2 rp = vWPos.xz * 1.35;\n");
@@ -1673,10 +1674,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float r4 = sin(p.x * 7.2 - p.y * 2.8 - rt * 1.6 + 0.8);\n");
     sb_add(&fsw, "       float ring = smoothstep(0.74, 0.98, r1 * r2);\n");
     sb_add(&fsw, "       float tick = smoothstep(0.84, 0.995, r3 * 0.62 + r4 * 0.38);\n");
-    sb_add(&fsw, "       float ripple = (ring * 0.16 + tick * 0.32) * roadWet * (0.35 + 0.65 * up);\n");
+    sb_add(&fsw, "       float ripple = (ring * 0.16 + tick * 0.32) * roadWet * (0.35 + 0.65 * up) * roadMask;\n");
     sb_add(&fsw, "       o.rgb += ripple * vec3(0.84, 0.92, 1.0) * (0.70 + 0.50 * spec);\n");
 
-    sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.35) * wetEff;\n");
+    sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.35) * wetEff * roadMask;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "     if (carPass > 0.5 && carWet > 0.01) {\n");
