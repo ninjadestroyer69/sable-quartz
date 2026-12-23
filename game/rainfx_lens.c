@@ -211,7 +211,7 @@ static void lens_step(const RainLensIn *in) {
 #if defined(__ANDROID__)
         {
             float spd = sqrtf(dot3(L.vel, L.vel));
-            c *= (1.5f + spd * 0.08f);
+            c *= (1.6f + spd * 0.045f);
         }
 #endif
         while (c >= 1.0f) {

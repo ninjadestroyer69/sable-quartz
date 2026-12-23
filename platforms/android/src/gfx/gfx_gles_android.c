@@ -1104,52 +1104,101 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "varying vec2 vNdc;\n"
             "float sk_hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }\n"
             "void main(){\n"
+            "  float R = max(uSky[22].x, 0.001);\n"
             "  float clock = uSky[22].z;\n"
             "  float rain = clamp(uSky[22].w, 0.0, 1.0);\n"
             "  float speed = uSky[23].x;\n"
             "  float layer = uSky[23].y;\n"
             "  float share = uSky[23].z;\n"
             "  float slen = max(uSky[23].w, 0.08);\n"
-            "  vec2 ndc = vNdc;\n"
-            "  float rCenter = length(ndc);\n"
+            "  float rxy = length(vE.xy);\n"
+            "  float ang = atan(vE.y, vE.x);\n"
+            "  float sx = ang * R;\n"
+            "  float sv = vE.z * max(uSky[22].y, 0.001);\n"
+            "  float fw = 0.0055;\n"
+            "  float colw = 0.07 + 0.035 * layer;\n"
             "  float a = 0.0;\n"
-            "  /* Multi-layer screen-space rain: visible around camera/car at all speeds, no empty circle. */\n"
-            "  for (int i = 0; i < 3; i++) {\n"
+            "  float rCap = clamp(0.10 + uSky[23].w * 0.22, 0.14, 0.65);\n"
+            "  float useAng = smoothstep(0.01, rCap, rxy);\n"
+            "  float rCenter = length(vNdc);\n"
+            "  float centerMask = 1.0 - smoothstep(0.02, 0.55, rCenter);\n"
+            "  for (int i = 0; i < 2; i++) {\n"
             "    float fi = float(i);\n"
-            "    float depth = 0.75 + fi * 0.35;\n"
-            "    vec2 uv = ndc * vec2(10.0, 5.5) * depth;\n"
-            "    uv.y += clock * (1.8 + speed * 0.25 + fi * 0.35);\n"
-            "    uv.x += clock * (0.12 + fi * 0.05) + ndc.y * 0.35;\n"
-            "    float colw = 0.22 + 0.04 * fi;\n"
-            "    float ci = floor(uv.x / colw);\n"
-            "    float h = sk_hash(vec2(ci, layer * 11.3 + fi * 7.1));\n"
-            "    float per = 0.55 + 0.55 * h + slen * 0.22;\n"
-            "    float cell = floor(uv.y / per);\n"
-            "    if (sk_hash(vec2(ci + 3.7, cell + fi * 13.0)) > rain * share * (0.85 + 0.15 * h)) continue;\n"
-            "    float x0 = (ci + 0.2 + 0.6 * sk_hash(vec2(cell, ci + 2.9 + fi))) * colw;\n"
-            "    float dx = abs(uv.x - x0);\n"
-            "    float wid = 0.012 + 0.008 * fi;\n"
-            "    float streak = 1.0 - smoothstep(0.15 * wid, 1.0 * wid, dx);\n"
-            "    float along = fract(uv.y / per + h);\n"
-            "    streak *= smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.35, 0.95, along));\n"
-            "    a = max(a, streak * (0.40 + 0.18 * (2.0 - fi)));\n"
+            "    float ci = floor(sx / colw - fi * 0.5) + fi * 0.5;\n"
+            "    float h = sk_hash(vec2(ci, layer * 13.7 + fi * 3.1));\n"
+            "    float per = slen + 0.5 + 2.2 * sk_hash(vec2(ci * 1.37, 7.0 + layer));\n"
+            "    float vv = sv - clock * speed * (0.85 + 0.3 * h) + h * 37.0;\n"
+            "    float cell = floor(vv / per);\n"
+            "    if (sk_hash(vec2(ci + 0.71, cell)) > rain * share) continue;\n"
+            "    float x0 = (ci + 0.15 + 0.7 * sk_hash(vec2(cell, ci + 3.3))) * colw;\n"
+            "    float wid = max(0.0030, fw);\n"
+            "    float dx = abs(sx - x0);\n"
+            "    float cover = (1.0 - smoothstep(0.30 * wid, 0.85 * wid, dx)) * 0.85;\n"
+            "    float along = (vv - cell * per) / slen;\n"
+            "    cover *= smoothstep(0.0, 0.10, along) * (1.0 - smoothstep(0.45, 1.0, along));\n"
+            "    a = max(a, cover * useAng);\n"
             "  }\n"
-            "  /* Extra center/front streaks to guarantee rain in front of camera when accelerating. */\n"
-            "  for (int k = 0; k < 2; k++) {\n"
-            "    float fk = float(k);\n"
-            "    vec2 uv2 = ndc * vec2(7.0, 9.0) + vec2(fk * 0.37, 0.0);\n"
-            "    uv2.y += clock * (2.8 + speed * 0.35);\n"
-            "    float ck = floor(uv2.x / 0.28);\n"
-            "    float hk = sk_hash(vec2(ck, 20.0 + fk * 5.7 + layer));\n"
-            "    float perk = 0.35 + 0.45 * hk + slen * 0.15;\n"
-            "    float cellk = floor(uv2.y / perk);\n"
-            "    if (sk_hash(vec2(ck + 9.1, cellk + fk * 3.3)) > rain * share) continue;\n"
-            "    float xk = (ck + 0.25 + 0.5 * hk) * 0.28;\n"
-            "    float dxk = abs(uv2.x - xk);\n"
-            "    float covk = 1.0 - smoothstep(0.01, 0.05, dxk);\n"
-            "    float alongk = fract(uv2.y / perk + hk);\n"
-            "    covk *= smoothstep(0.0, 0.10, alongk) * (1.0 - smoothstep(0.25, 0.90, alongk));\n"
-            "    a = max(a, covk * 0.55 * (1.0 - smoothstep(0.0, 1.2, rCenter) * 0.15));\n"
+            "  /* Fill horizon/axis singularity (vE.xy near 0) to avoid circular hole straight ahead. */\n"
+            "  if (useAng < 0.999) {\n"
+            "    float sx2 = vE.x * R * 6.2831853;\n"
+            "    float sy2 = vE.y * R * 6.2831853;\n"
+            "    for (int j = 0; j < 2; j++) {\n"
+            "      float fj = float(j);\n"
+            "      float cj = floor(sx2 / colw - fj * 0.5) + fj * 0.5;\n"
+            "      float h2 = sk_hash(vec2(cj, layer * 17.3 + fj * 5.1 + 9.0));\n"
+            "      float per2 = slen + 0.5 + 2.2 * sk_hash(vec2(cj * 1.91, 11.0 + layer));\n"
+            "      float vv2 = sv - clock * speed * (0.85 + 0.3 * h2) + h2 * 37.0 + sy2 * 0.15;\n"
+            "      float cell2 = floor(vv2 / per2);\n"
+            "      if (sk_hash(vec2(cj + 2.71, cell2)) > rain * share) continue;\n"
+            "      float x2 = (cj + 0.15 + 0.7 * sk_hash(vec2(cell2, cj + 4.3))) * colw;\n"
+            "      float wid2 = max(0.0030, fw);\n"
+            "      float dx2 = abs(sx2 - x2);\n"
+            "      float cover2 = (1.0 - smoothstep(0.30 * wid2, 0.85 * wid2, dx2)) * 0.85;\n"
+            "      float along2 = (vv2 - cell2 * per2) / slen;\n"
+            "      cover2 *= smoothstep(0.0, 0.10, along2) * (1.0 - smoothstep(0.45, 1.0, along2));\n"
+            "      a = max(a, cover2 * (1.0 - useAng));\n"
+            "    }\n"
+            "  }\n"
+            "  /* Forward-rushing center streaks so accelerating drives through rain in front view. */\n"
+            "  if (centerMask > 0.001) {\n"
+            "    float csx = vViewDir.x * 2.5;\n"
+            "    float csv = vViewDir.y * 2.0;\n"
+            "    for (int k = 0; k < 2; k++) {\n"
+            "      float fk = float(k);\n"
+            "      float ck = floor(csx / colw - fk * 0.5) + fk * 0.5;\n"
+            "      float hk = sk_hash(vec2(ck, layer * 9.1 + fk * 4.7 + 20.0));\n"
+            "      float perk = slen + 0.4 + 1.8 * sk_hash(vec2(ck * 2.1, 5.0 + layer));\n"
+            "      float vvk = csv - clock * speed * (0.95 + 0.25 * hk) + hk * 31.0;\n"
+            "      float cellk = floor(vvk / perk);\n"
+            "      if (sk_hash(vec2(ck + 5.13, cellk)) > rain * share) continue;\n"
+            "      float xk = (ck + 0.2 + 0.6 * sk_hash(vec2(cellk, ck + 1.7))) * colw;\n"
+            "      float dxk = abs(csx - xk);\n"
+            "      float covk = (1.0 - smoothstep(0.20 * fw, 0.90 * fw, dxk)) * 0.75;\n"
+            "      float alongk = (vvk - cellk * perk) / max(slen, 0.08);\n"
+            "      covk *= smoothstep(0.0, 0.10, alongk) * (1.0 - smoothstep(0.45, 1.0, alongk));\n"
+            "      a = max(a, covk * centerMask * 0.85);\n"
+            "    }\n"
+            "  }\n"
+            "  /* Fill upper/lower pole holes with planar view-aligned falling rain streaks. */\n"
+            "  float hole = 1.0 - smoothstep(0.05, 0.75, rxy);\n"
+            "  if (hole > 0.001) {\n"
+            "    vec2 pxy = vE.xy / max(abs(vE.z) + 0.35, 0.35);\n"
+            "    for (int m = 0; m < 2; m++) {\n"
+            "      float fm = float(m);\n"
+            "      vec2 uvp = pxy * (8.0 + fm * 4.0) + gl_FragCoord.xy * (0.003 + fm * 0.002);\n"
+            "      uvp.y += clock * (1.8 + speed * 0.25 + fm * 0.30);\n"
+            "      float cm = floor(uvp.x / 0.22);\n"
+            "      float hm = sk_hash(vec2(cm, 50.0 + fm * 9.0 + layer));\n"
+            "      float pm = 0.45 + 0.45 * hm + slen * 0.18;\n"
+            "      float cellm = floor(uvp.y / pm);\n"
+            "      if (sk_hash(vec2(cm + 7.3, cellm + fm * 5.1)) > rain * share) continue;\n"
+            "      float xm = (cm + 0.2 + 0.6 * sk_hash(vec2(cellm, cm + 1.7))) * 0.22;\n"
+            "      float dxm = abs(uvp.x - xm);\n"
+            "      float covm = 1.0 - smoothstep(0.004, 0.018, dxm);\n"
+            "      float alongm = fract(uvp.y / pm + hm);\n"
+            "      covm *= smoothstep(0.0, 0.10, alongm) * (1.0 - smoothstep(0.35, 0.95, alongm));\n"
+            "      a = max(a, covm * hole * 0.65);\n"
+            "    }\n"
             "  }\n"
             "  vec3 lit = mix(uSky[0].rgb, vec3(0.90, 0.95, 1.0), 0.55);\n"
             "  float alpha = clamp(a * max(uSky[0].a, 0.35) * 1.10, 0.0, 0.75);\n"
@@ -1235,29 +1284,22 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float clock = uSky[22].z;\n"
             "  float a = 0.0;\n"
             "  if (shp > 7.5) {\n"
-            "    /* Tire spray: silky translucent water-mist rooster tail (no round bubbles). */\n"
+            "    /* Tire spray: soft elongated water mist (no bubbles). */\n"
             "    vec2 q = vE.xy * 2.0 - 1.0;\n"
             "    vec2 wv = (abs(vK.z) + abs(vK.w) > 0.0001) ? vK.zw : vec2(0.0, 1.0);\n"
             "    vec2 wake = wv / max(length(wv), 0.0001);\n"
             "    vec2 p = vec2(q.x * wake.x + q.y * wake.y, -q.x * wake.y + q.y * wake.x);\n"
-            "    p.x *= 0.40;\n"
-            "    p.y *= 2.0;\n"
+            "    p.x *= 0.45; p.y *= 1.8;\n"
             "    float r2 = dot(p, p);\n"
-            "    float fall = exp(-r2 * 3.8);\n"
-            "    float t = clock * 0.8 + seed * 6.2831853;\n"
-            "    vec2 uvp = p * 2.4;\n"
-            "    float n1 = sin(uvp.x * 3.1 + t) * sin(uvp.y * 2.7 - t * 1.3);\n"
-            "    float n2 = sin((uvp.x + uvp.y) * 4.6 - t * 0.9) * sin((uvp.x - uvp.y) * 3.8 + t * 1.1);\n"
-            "    vec2 warp = uvp + vec2(n1, n2) * 0.35;\n"
-            "    float n3 = sin(warp.x * 7.2 + t * 1.7) * sin(warp.y * 6.4 - t * 0.8);\n"
-            "    float fbm = clamp(0.55 + 0.24 * n1 + 0.14 * n2 + 0.12 * n3, 0.0, 1.0);\n"
-            "    float wisps = smoothstep(0.18, 0.90, fbm) * fall;\n"
-            "    float sparkle = (0.5 + 0.5 * sin(uvp.x * 18.0 + t * 2.0) * sin(uvp.y * 15.0 - t * 1.6));\n"
-            "    float glint = pow(max(sparkle, 0.0), 10.0) * smoothstep(0.35, 0.85, fbm) * fall;\n"
-            "    a = (wisps * 0.70 + glint * 0.18) * clamp(vC.a, 0.0, 1.0);\n"
-            "    spray = mix(vec3(0.72, 0.84, 0.96), vec3(0.96, 0.99, 1.0), fbm) + vec3(glint * 0.35);\n"
+            "    float fall = exp(-r2 * 3.5);\n"
+            "    float t = clock * 0.9 + seed * 6.2831853;\n"
+            "    float n1 = sin(p.x * 6.0 + t) * sin(p.y * 4.0 - t * 1.2);\n"
+            "    float n2 = sin((p.x + p.y) * 9.0 - t * 0.8) * sin((p.x - p.y) * 7.0 + t * 1.1);\n"
+            "    float n = clamp(0.58 + 0.24 * n1 + 0.18 * n2, 0.0, 1.0);\n"
+            "    a = fall * (0.55 + 0.45 * n) * clamp(vC.a, 0.0, 1.0);\n"
+            "    spray = mix(vec3(0.76, 0.85, 0.95), vec3(0.95, 0.98, 1.0), n);\n"
             "  } else {\n"
-            "    /* Ground impact splash: crisp white micro-crown + expanding water ring. */\n"
+            "    /* Ground impact splash: crisp micro-crown + expanding ripple ring. */\n"
             "    vec2 q = vE.xy * 2.0 - 1.0;\n"
             "    float rr = length(q);\n"
             "    float life = clamp(vC.a, 0.0, 1.0);\n"
@@ -1265,7 +1307,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    float grow = 0.30 + 0.80 * phase;\n"
             "    float fade = smoothstep(1.0, 0.10, phase);\n"
             "    float tick = exp(-rr * rr * (1100.0 / (grow * grow))) * 0.85 * fade;\n"
-            "    float ring = exp(-pow(abs(rr - 0.28 * grow) * 16.0, 2.0)) * 0.42 * fade;\n"
+            "    float ring = exp(-pow(abs(rr - 0.28 * grow) * 16.0, 2.0)) * 0.35 * fade;\n"
             "    float dots = 0.0;\n"
             "    for (int di = 0; di < 4; di++) {\n"
             "      float fi = float(di);\n"
@@ -1273,12 +1315,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "      float rad = (0.010 + 0.055 * phase) * (0.75 + 0.25 * fract(sin(fi * 12.7 + seed * 41.3) * 43758.5453));\n"
             "      vec2 p = vec2(cos(ang), sin(ang)) * rad;\n"
             "      float d2d = length(q - p);\n"
-            "      dots += exp(-d2d * d2d * (1400.0 / grow)) * 0.45 * fade;\n"
+            "      dots += exp(-d2d * d2d * (1400.0 / grow)) * 0.40 * fade;\n"
             "    }\n"
             "    a = (tick + ring + dots) * life;\n"
             "  }\n"
             "  if (shp < 7.5) { a *= groundFade; spray = vec3(0.95, 0.98, 1.0); a = clamp(a, 0.0, 0.65); }\n"
-            "  else { a *= nearFade; a = clamp(a, 0.0, 0.14); }\n"
+            "  else { a *= nearFade; a = clamp(a, 0.0, 0.16); }\n"
             "  if (a <= 0.003) discard;\n"
             "  gl_FragColor = vec4(spray, a);\n"
             "}\n");
@@ -1356,28 +1398,24 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    float rad = 1.0 + 0.12 * (mix(n0, n1, fa * fa * (3.0 - 2.0 * fa)) - 0.5);\n"
             "    float d = length(q) / max(rad, 0.001);\n"
             "    float cov = 1.0 - smoothstep(0.75, 1.0, d);\n"
-            "    if (cov <= 0.01) discard;\n"
+            "    if (cov <= 0.002) discard;\n"
             "    float nz = sqrt(clamp(1.0 - d * d, 0.0, 1.0));\n"
             "    float fr = 0.02 + 0.98 * pow(1.0 - nz, 5.0);\n"
             "    vec2 g = vC.xy * 2.0 - 1.0;\n"
             "    vec2 dg = q / max(rad, 0.001) - g;\n"
             "    float gl = exp(-dot(dg, dg) * 30.0);\n"
             "    col = mix(kT.rgb, kE.rgb, fr) + kS.rgb * gl;\n"
-            "    col = max(col, vec3(0.45, 0.52, 0.60));\n"
-            "    al = cov * vK.z * 0.85;\n"
+            "    al = cov * vK.z;\n"
             "  } else {\n"
             "    float r = length(u);\n"
             "    float wd = 0.2 * max(vK.y, 0.001);\n"
             "    float ring = 1.0 - smoothstep(0.0, wd, abs(r - vK.y));\n"
-            "    if (ring <= 0.01) discard;\n"
-            "    col = mix(kE.rgb, vec3(0.92, 0.96, 1.0), 0.55);\n"
-            "    col = max(col, vec3(0.55, 0.62, 0.70));\n"
-            "    al = ring * vK.z * 0.75;\n"
+            "    if (ring <= 0.002) discard;\n"
+            "    col = mix(kE.rgb, vec3(0.92, 0.96, 1.0), 0.35);\n"
+            "    al = ring * vK.z * 0.85;\n"
             "  }\n"
             "  col = mix(kF.rgb, col, vC.z);\n"
-            "  al *= smoothstep(0.0, 0.08, vC.z);\n"
-            "  if (al <= 0.01) discard;\n"
-            "  gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(al, 0.0, 1.0));\n"
+            "  gl_FragColor = vec4(col, clamp(al, 0.0, 1.0));\n"
             "}\n");
         prog11 = prog_compile(svs, sfs, "sky11-drips");
         if (!prog11) return 0;
@@ -1435,21 +1473,20 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float r2 = dot(d,d);\n"
             "  if (r2 > 1.0) discard;\n"
             "  vec2 center = vK.xy * 0.5 + 0.5;\n"
-            "  vec2 refr = d * (0.11 * (1.0 - r2));\n"
+            "  vec2 refr = d * (0.095 * (1.0 - r2));\n"
             "  vec2 uv = center + refr;\n"
             "  uv.y = 1.0 - uv.y;\n" /* glCopyTexImage2D is bottom-up */
             "  uv = clamp(uv, 0.001, 0.999);\n"
             "  vec3 bg = texture2D(uMap0, uv).rgb;\n"
-            "  float edge = smoothstep(0.72, 0.98, r2);\n"
-            "  float rim = smoothstep(0.86, 0.99, r2) * (1.0 - smoothstep(0.99, 1.0, r2));\n"
-            "  vec2 hlp = d - vec2(-0.28, 0.30);\n"
-            "  float hi = pow(exp(-dot(hlp, hlp) * 10.0), 12.0) * 0.45;\n"
-            "  float glint = exp(-dot(hlp, hlp) * 22.0) * (1.0 - r2 * 0.6);\n"
+            "  float edge = smoothstep(0.70, 0.98, r2);\n"
+            "  float rim = smoothstep(0.82, 0.99, r2) * (1.0 - smoothstep(0.99, 1.0, r2));\n"
+            "  vec2 glp = d - vec2(-0.26, 0.30);\n"
+            "  float hi = exp(-dot(glp, glp) * 18.0) * (1.0 - r2 * 0.5);\n"
             "  float lens = (1.0 - smoothstep(0.0, 1.0, r2));\n"
-            "  vec3 col = mix(bg, vec3(0.78, 0.85, 0.94), 0.32 * lens);\n"
-            "  col += vec3(hi * 0.55 + glint * 0.20 + rim * 0.42);\n"
-            "  col = mix(col, bg * 0.98 + vec3(0.02), edge * 0.08);\n"
-            "  float a = clamp((0.30 * lens + rim * 0.24 + hi * 0.35 + glint * 0.12 + edge * 0.06) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
+            "  vec3 col = mix(bg, vec3(0.76, 0.84, 0.92), 0.25 * lens);\n"
+            "  col += vec3(hi + rim * 0.35);\n"
+            "  col = mix(col, bg * 0.96, edge * 0.15);\n"
+            "  float a = clamp((0.38 * lens + rim * 0.20 + hi * 0.28 + edge * 0.08) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -1648,34 +1685,33 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       }\n");
     sb_add(&fsw, "       float pmask = clamp(puddle, 0.0, 1.0);\n");
     sb_add(&fsw, "       float graze = pow(1.0 - ndv, 3.5);\n");
-    sb_add(&fsw, "       float rv = 0.92 + 0.08 * sin(vWPos.x * 0.18 + vWPos.z * 0.21) * cos(vWPos.z * 0.11 - vWPos.x * 0.07);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * (0.34 * rv), roadWet * (0.65 + 0.35 * up));\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.34, roadWet * (0.65 + 0.35 * up));\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.14, pmask);\n");
     sb_add(&fsw, "       vec3 skyRef = vec3(0.58, 0.66, 0.78);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.62);\n");
     sb_add(&fsw, "       o.rgb += (0.05 + 0.45 * spec) * fres * (roadWet * 0.25 + pmask * 0.35) * skyRef;\n");
     sb_add(&fsw, "     }\n");
-    sb_add(&fsw, "     /* Car wet only outside road-wet pass to avoid stamping beads onto track/ground. */\n");
     sb_add(&fsw, "     if (uWet.w < 0.5 && (uWet.x > 0.01 || uWet.y > 0.01)) {\n");
-    sb_add(&fsw, "       float cw = clamp(max(uWet.x, uWet.y) * 2.4, 0.0, 1.0);\n");
-    sb_add(&fsw, "       float coat = 0.16 + 0.84 * pow(max(dot(Nv, Hv), 0.0), 64.0);\n");
-    sb_add(&fsw, "       float gloss = (0.12 + 0.90 * spec + 0.95 * coat) * fres;\n");
-    sb_add(&fsw, "       /* Animated water beads/streaks (no square floor grid), driven by uWet.z time. */\n");
+    sb_add(&fsw, "       float cw = clamp(max(uWet.x, uWet.y) * 2.2, 0.0, 1.0);\n");
+    sb_add(&fsw, "       cw = max(cw, carWet);\n");
+    sb_add(&fsw, "       float coat = 0.14 + 0.86 * pow(max(dot(Nv, Hv), 0.0), 72.0);\n");
+    sb_add(&fsw, "       float gloss = (0.12 + 0.90 * spec + 0.90 * coat) * fres;\n");
+    sb_add(&fsw, "       /* Animated water beads/runoff (no floor grid), driven by uWet.z. */\n");
     sb_add(&fsw, "       float t = uWet.z;\n");
-    sb_add(&fsw, "       vec3 wp = vWPos * 3.2;\n");
-    sb_add(&fsw, "       float w1 = sin(wp.x * 2.1 + sin(wp.z * 1.7 + t * 0.35) * 1.6 + t * 0.25);\n");
-    sb_add(&fsw, "       float w2 = sin(wp.z * 2.8 + sin(wp.x * 2.3 - t * 0.28) * 1.4 + wp.y * 1.5);\n");
-    sb_add(&fsw, "       float w3 = sin((wp.x + wp.z) * 3.9 + sin(wp.y * 4.2 + t * 0.50) * 0.8);\n");
-    sb_add(&fsw, "       float w4 = sin(wp.x * 7.3 - t * 1.2 + sin(wp.z * 5.1 + t * 0.4) * 0.9);\n");
-    sb_add(&fsw, "       float drop = smoothstep(0.70, 0.96, w1 * w2 * 0.75 + w3 * 0.35);\n");
-    sb_add(&fsw, "       float micro = smoothstep(0.76, 0.98, w4 * 0.6 + w2 * 0.4);\n");
-    sb_add(&fsw, "       float streak = smoothstep(0.56, 0.94, sin(wp.x * 1.4 + sin(wp.z * 0.9) * 2.0) * sin(wp.y * 9.0 - t * 1.8 + sin(wp.x * 2.4) * 0.7));\n");
-    sb_add(&fsw, "       float dropMask = (drop * 0.60 + micro * 0.30 + streak * 0.22) * (0.45 + 0.55 * max(abs(Nv.y), 0.15));\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.66, cw * 0.70);\n");
-    sb_add(&fsw, "       vec3 wetRef = vec3(0.74, 0.81, 0.90);\n");
-    sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 1.05;\n");
-    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.22 + 1.00 * pow(max(dot(Nv, Hv), 0.0), 24.0)) * vec3(0.90,0.94,0.99);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.14);\n");
+    sb_add(&fsw, "       vec3 wp = vWPos * 3.0;\n");
+    sb_add(&fsw, "       float w1 = sin(wp.x * 2.4 + sin(wp.z * 1.8 + t * 0.35) * 1.4 + t * 0.20);\n");
+    sb_add(&fsw, "       float w2 = sin(wp.z * 3.1 + sin(wp.x * 2.2 - t * 0.28) * 1.2 + wp.y * 1.3);\n");
+    sb_add(&fsw, "       float w3 = sin((wp.x + wp.z) * 4.2 + sin(wp.y * 4.0 + t * 0.45) * 0.9);\n");
+    sb_add(&fsw, "       float w4 = sin(wp.x * 7.0 - t * 1.3 + sin(wp.z * 5.4 + t * 0.5) * 0.8);\n");
+    sb_add(&fsw, "       float drop = smoothstep(0.72, 0.97, w1 * w2 * 0.75 + w3 * 0.35);\n");
+    sb_add(&fsw, "       float micro = smoothstep(0.78, 0.98, w4 * 0.6 + w2 * 0.4);\n");
+    sb_add(&fsw, "       float run = smoothstep(0.60, 0.95, sin(wp.x * 1.6 + sin(wp.z * 0.8) * 1.8) * sin(wp.y * 8.5 - t * 1.9 + sin(wp.x * 2.0) * 0.7));\n");
+    sb_add(&fsw, "       float dropMask = (drop * 0.55 + micro * 0.25 + run * 0.20) * (0.45 + 0.55 * max(abs(Nv.y), 0.15));\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.68, cw * 0.65);\n");
+    sb_add(&fsw, "       vec3 wetRef = vec3(0.72, 0.79, 0.88);\n");
+    sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 0.95;\n");
+    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.20 + 0.95 * pow(max(dot(Nv, Hv), 0.0), 26.0)) * vec3(0.88,0.93,0.98);\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.10);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
@@ -1944,6 +1980,8 @@ static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
 static int g_car_wet_pass = 0;
 static float g_wet3_saved = 0.0f;
+static float g_wet_clock = 0.0f;
+static float g_wet_last_src = -999.0f;
 static void gles_car_wet_pass(int on) {
     if (on && !g_car_wet_pass) {
         g_wet3_saved = g_wet[3];
@@ -1962,18 +2000,26 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_wmap[0] = s->wmap[0]; g_wmap[1] = s->wmap[1]; g_wmap[2] = s->wmap[2]; g_wmap[3] = s->wmap[3];
             g_wmap2[0] = s->wmap2[0]; g_wmap2[1] = s->wmap2[1]; g_wmap2[2] = s->wmap2[2]; g_wmap2[3] = s->wmap2[3];
             g_water_tex[0] = s->water_tex[0]; g_water_tex[1] = s->water_tex[1];
+            /* keep rain animation clock advancing even if source is static */
+            if (fabsf(s->wet[2] - g_wet_last_src) > 0.0001f) {
+                g_wet_last_src = s->wet[2];
+                g_wet_clock = s->wet[2];
+            } else {
+                g_wet_clock += 0.008f;
+                g_wet[2] = g_wet_clock;
+            }
             if (g_car_wet_pass) { g_wet3_saved = g_wet[3]; g_wet[3] = 0.0f; }
         } else {
-            /* dry session: clear */
             g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
             g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
             g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
             g_wmap2[0] = g_wmap2[1] = g_wmap2[2] = g_wmap2[3] = 0.0f;
             g_water_tex[0] = g_water_tex[1] = 0u;
             g_wet3_saved = 0.0f;
+            g_wet_last_src = -999.0f;
         }
     } else {
-        /* Keep wet/puddle/road state for mirror+main road passes; car draws toggle via gfx_car_wet_pass(). */
+        /* Keep wet state latched during rain; car draws use gfx_car_wet_pass(). */
     }
 }
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }
@@ -1999,7 +2045,6 @@ static unsigned gles_screen_copy(void) {
     if (!g_inited) return 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
     glGetIntegerv(GL_VIEWPORT, vp);
-    /* Don't overwrite scene copy from offscreen mirror/cockpit FBOs or tiny viewports. */
     if (fbo != 0 || vp[2] < 800 || vp[3] < 600) {
         return (g_scr_copy_tex && g_scr_copy_w > 0 && g_scr_copy_h > 0) ? (unsigned)g_scr_copy_tex : 0;
     }
