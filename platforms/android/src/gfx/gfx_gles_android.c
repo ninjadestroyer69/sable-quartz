@@ -986,6 +986,8 @@ static float g_puddle[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static float g_wmap[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static float g_wmap2[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static unsigned g_water_tex[2] = {0u, 0u};
+static int g_car_wet_pass = 0;
+static float g_wet3_saved = 0.0f;
 static float g_car_speed_est = 0.0f;
 static float g_car_last_x = 0.0f;
 static float g_car_last_y = 0.0f;
@@ -1972,8 +1974,6 @@ static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void
 static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }
 static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
-static int g_car_wet_pass = 0;
-static float g_wet3_saved = 0.0f;
 static float g_wet_clock = 0.0f;
 static float g_wet_last_src = -999.0f;
 static void gles_car_wet_pass(int on) {
