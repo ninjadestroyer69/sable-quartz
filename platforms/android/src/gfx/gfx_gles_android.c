@@ -1660,8 +1660,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float graze = pow(1.0 - ndv, 3.5);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * mix(0.30, 0.12, pmask), roadWet * (0.62 + 0.38 * up));\n");
     sb_add(&fsw, "       vec3 skyRef = vec3(0.62, 0.70, 0.80);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.60);\n");
-    sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.42 + pmask * 0.45) * skyRef;\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.28);\n");
+    sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.22 + pmask * 0.20) * skyRef;\n");
     sb_add(&fsw, "       /* Organic non-grid raindrop ripples/splash ticks on road (no floor() grid). */\n");
     sb_add(&fsw, "       float rt = uWet.z;\n");
     sb_add(&fsw, "       vec2 rp = vWPos.xz * 1.35;\n");
