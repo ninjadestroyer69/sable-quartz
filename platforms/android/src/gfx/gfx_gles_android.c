@@ -1836,14 +1836,7 @@ static void prog_set_uniforms(GfxProg *p) {
         g_car_last_x = cx; g_car_last_y = cy; g_car_last_z = cz; g_car_last_pos_ok = 1;
         g_wet[3] = -1.0f - (g_car_speed_est / 100.0f);
     }
-    if (p->uWet >= 0) {
-        float w[4];
-        GLint dst = 0;
-        w[0] = g_wet[0]; w[1] = g_wet[1]; w[2] = g_wet[2]; w[3] = g_wet[3];
-        glGetIntegerv(GL_BLEND_DST_RGB, &dst);
-        if (dst != GL_ZERO) { w[0] = 0.0f; w[1] = 0.0f; }
-        glUniform4fv(p->uWet, 1, w);
-    }
+    if (p->uWet >= 0) glUniform4fv(p->uWet, 1, g_wet);
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
     if (p->uWmap >= 0) glUniform4fv(p->uWmap, 1, g_wmap);
     if (p->uWmap2 >= 0) glUniform4fv(p->uWmap2, 1, g_wmap2);
