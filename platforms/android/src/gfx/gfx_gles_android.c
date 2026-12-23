@@ -1118,7 +1118,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float layer = uSky[23].y;\n"
             "  float share = uSky[23].z;\n"
             "  float slen = max(uSky[23].w, 0.08);\n"
-            "  vec3 d = normalize(vE);\n"
+            "  vec3 d = normalize(vE + vec3(0.0001, 0.0001, 0.0));\n"
             "  vec2 p1 = vec2(d.x + d.z * 0.35, d.y);\n"
             "  vec2 p2 = vec2(d.z - d.x * 0.35, d.y);\n"
             "  float w1p = clamp(abs(d.z), 0.0, 1.0);\n"
@@ -1126,7 +1126,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float wind = speed * 0.08 + uSky[23].x * 0.02;\n"
             "  float scroll = clock * (0.55 + speed * 0.35) * max(uSky[22].y, 0.25);\n"
             "  float a = 0.0;\n"
-            "  for (int i = 0; i < 2; i++) {\n"
+            "  int i;\n"
+            "  for (i = 0; i < 2; i++) {\n"
             "    float fi = float(i);\n"
             "    float scale = 28.0 + fi * 14.0 + layer * 8.0;\n"
             "    vec2 uv1 = p1 * scale;\n"
@@ -1212,7 +1213,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float shpV = floor(aNrm.y / 64.0 + 0.0001);\n"
             "  if (shpV > 7.5) {\n"
             "    vec2 qc = aUV0 * 2.0 - 1.0;\n"
-            "    gl_Position.xy -= qc * 0.22 * gl_Position.w;\n"
+            "    gl_Position.xy -= qc * 0.13 * gl_Position.w;\n"
             "  }\n"
             "  vE = vec3(aUV0, aNrm.x);\n"
             "  vK = vec4(aNrm.y, aNrm.z, aUV1);\n"
@@ -1285,7 +1286,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    a = (tick + ring + dots) * life;\n"
             "  }\n"
             "  if (shp < 7.5) { a *= groundFade; spray = vec3(0.95, 0.98, 1.0); a = clamp(a, 0.0, 0.65); }\n"
-            "  else { a *= nearFade; a = clamp(a, 0.0, 0.11); }\n"
+            "  else { a *= nearFade; a = clamp(a, 0.0, 0.065); }\n"
             "  if (a <= 0.003) discard;\n"
             "  gl_FragColor = vec4(spray, a);\n"
             "}\n");
@@ -1657,16 +1658,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       vec3 skyRef = vec3(0.62, 0.70, 0.80);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.60);\n");
     sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.42 + pmask * 0.45) * skyRef;\n");
-    sb_add(&fsw, "       /* Rain splashes on road (no rings/polka dots): larger, slower impact hits. */\n");
-    sb_add(&fsw, "       float rt = uWet.z * 0.85;\n");
-    sb_add(&fsw, "       vec2 rp = vWPos.xz * 2.2;\n");
-    sb_add(&fsw, "       vec2 rc = floor(rp + vec2(rt * 0.7, rt * 0.3));\n");
-    sb_add(&fsw, "       float rn = fract(sin(dot(rc, vec2(12.9898,78.233))) * 43758.5453);\n");
-    sb_add(&fsw, "       vec2 sp = fract(rp) - 0.5;\n");
-    sb_add(&fsw, "       float ph = fract(rt * 1.6 + rn);\n");
-    sb_add(&fsw, "       float hit = step(0.94, rn) * smoothstep(1.0, 0.0, ph);\n");
-    sb_add(&fsw, "       float splash = exp(-dot(sp, sp) * 14.0) * hit * 0.55 * roadWet;\n");
-    sb_add(&fsw, "       o.rgb += splash * vec3(0.88, 0.93, 0.98);\n");
+
     sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.68) * wetEff;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
     sb_add(&fsw, "     }\n");
@@ -1676,18 +1668,22 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float coat = 0.18 + 0.82 * pow(max(dot(Nv, Hv), 0.0), 64.0);\n");
     sb_add(&fsw, "       float gloss = (0.16 + 1.05 * spec + 1.10 * coat) * fres;\n");
     sb_add(&fsw, "       float windWipe = 1.0 - smoothstep(12.0, 50.0, carSpeed);\n");
-    sb_add(&fsw, "       /* Slow palm-sized raindrop splashes on car (no spaghetti lines), wiped by wind. */\n");
-    sb_add(&fsw, "       vec2 cp = vWPos.xz * 6.5;\n");
-    sb_add(&fsw, "       vec2 cc = floor(cp + vec2(uWet.z * 0.12, uWet.z * 0.07));\n");
-    sb_add(&fsw, "       float cn = fract(sin(dot(cc, vec2(12.9898,78.233))) * 43758.5453);\n");
-    sb_add(&fsw, "       vec2 cf = fract(cp) - 0.5;\n");
-    sb_add(&fsw, "       float cph = fract(uWet.z * 0.85 + cn);\n");
-    sb_add(&fsw, "       float chit = step(0.94, cn) * smoothstep(1.0, 0.0, cph);\n");
-    sb_add(&fsw, "       float csplash = exp(-dot(cf, cf) * 16.0) * chit * 0.55 * windWipe;\n");
+    sb_add(&fsw, "       /* Organic non-grid water droplets on car (no spaghetti lines), wiped by wind. */\n");
+    sb_add(&fsw, "       vec2 wp = vWPos.xz;\n");
+    sb_add(&fsw, "       float t = uWet.z * 0.85;\n");
+    sb_add(&fsw, "       float w1 = sin(wp.x * 5.7 + wp.y * 1.3 + t * 1.10);\n");
+    sb_add(&fsw, "       float w2 = sin(wp.x * 2.1 - wp.y * 6.3 + t * 0.73 + 1.7);\n");
+    sb_add(&fsw, "       float w3 = sin((wp.x + wp.y) * 4.2 + t * 0.91 + 3.4);\n");
+    sb_add(&fsw, "       float w4 = sin(wp.x * 7.9 - wp.y * 3.8 - t * 0.62 + 5.1);\n");
+    sb_add(&fsw, "       float p1 = fract(w1 * 0.73 + w2 * 0.27 + t * 0.18);\n");
+    sb_add(&fsw, "       float p2 = fract(w3 * 0.61 - w4 * 0.39 + t * 0.23 + 0.43);\n");
+    sb_add(&fsw, "       float d1 = smoothstep(0.88, 0.98, w1 * 0.62 + w2 * 0.38) * smoothstep(1.0, 0.15, p1);\n");
+    sb_add(&fsw, "       float d2 = smoothstep(0.90, 0.99, w3 * 0.55 + w4 * 0.45) * smoothstep(1.0, 0.20, p2);\n");
+    sb_add(&fsw, "       float dropMask = (d1 * 0.75 + d2 * 0.55) * (0.55 + 0.45 * max(abs(Nv.y), 0.15)) * windWipe;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.72, cw * 0.45);\n");
     sb_add(&fsw, "       vec3 wetRef = vec3(0.75, 0.82, 0.92);\n");
     sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 1.20;\n");
-    sb_add(&fsw, "       o.rgb += csplash * cw * (0.35 + 1.35 * pow(max(dot(Nv, Hv), 0.0), 20.0)) * vec3(0.94,0.97,1.0);\n");
+    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.35 + 1.35 * pow(max(dot(Nv, Hv), 0.0), 20.0)) * vec3(0.94,0.97,1.0);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.18);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");

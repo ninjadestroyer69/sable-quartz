@@ -2968,11 +2968,13 @@ void sky_lite_prof_line(char *out, size_t cap) {
    distance. The game's drops (the TDF's Reaction=rain) are then not drawn. */
 
 #define RAIN_SEG 64
+#define RAIN_CAP (RAIN_SEG * 6 + RAIN_SEG * 3)
 
 static struct {
     int tried, ok;
     unsigned buf;
-    uint16_t idx[RAIN_SEG * 6];
+    uint16_t idx[RAIN_CAP];
+    int idx_count;
     float last_eye[3], cam_v[3];
     float last_ax[9], cam_w[3]; /* the eye's axes (right, up, back) at the last frame; its turn (rad/s, world) */
     double last_clock;
@@ -2987,7 +2989,7 @@ int sky_rain_streaks_on(void) {
 
 /* The unit cylinder (radius 1, z -1..1) in the sky programs' layout. */
 static unsigned rain_mesh(void) {
-    static float v[RAIN_SEG * 2][9];
+    static float v[RAIN_SEG * 2 + 1][9];
     int i;
     uint32_t white = 0xFFFFFFFFu;
     for (i = 0; i < RAIN_SEG; i++) {
@@ -3005,9 +3007,27 @@ static unsigned rain_mesh(void) {
         {
             int a0 = i * 2, a1 = i * 2 + 1, b0 = ((i + 1) % RAIN_SEG) * 2, b1 = b0 + 1;
             uint16_t *t = g_rn.idx + i * 6;
-            t[0] = (uint16_t)a0, t[1] = (uint16_t)b0, t[2] = (uint16_t)b1;
-            t[3] = (uint16_t)a0, t[4] = (uint16_t)b1, t[5] = (uint16_t)a1;
+            t[0] = (uint16_t)a0; t[1] = (uint16_t)b0; t[2] = (uint16_t)b1;
+            t[3] = (uint16_t)a0; t[4] = (uint16_t)b1; t[5] = (uint16_t)a1;
         }
+    }
+    /* Forward-end cap (z = +1): center vertex + triangle fan to close the open mouth. */
+    {
+        float *c = v[RAIN_SEG * 2];
+        int center = RAIN_SEG * 2;
+        memset(c, 0, 9 * sizeof(float));
+        c[2] = 1.0f;
+        c[5] = 1.0f;
+        memcpy(&c[6], &white, 4);
+        for (i = 0; i < RAIN_SEG; i++) {
+            int b1 = i * 2 + 1;
+            int n1 = ((i + 1) % RAIN_SEG) * 2 + 1;
+            uint16_t *t = g_rn.idx + RAIN_SEG * 6 + i * 3;
+            t[0] = (uint16_t)center;
+            t[1] = (uint16_t)b1;
+            t[2] = (uint16_t)n1;
+        }
+        g_rn.idx_count = RAIN_SEG * 6 + RAIN_SEG * 3;
     }
     {
         unsigned b = gfx_buf_new();
@@ -3186,7 +3206,7 @@ void sky_rain_draw(const float eye[3], const float view[16], const float ambient
         shader_modelview(mv);
         gfx_bind_vertices(g_rn.buf);
         shader_sky_arrays(&l);
-        gfx_draw_indexed_client(g_rn.idx, RAIN_SEG * 6);
+        gfx_draw_indexed_client(g_rn.idx, g_rn.idx_count > 0 ? g_rn.idx_count : RAIN_SEG * 6);
     }
     gfx_bind_vertices(0);
     shader_unbind();
