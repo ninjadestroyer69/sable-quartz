@@ -1840,15 +1840,15 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uWet >= 0) {
         float w[4];
         w[0] = g_wet[0]; w[1] = g_wet[1]; w[2] = g_wet[2]; w[3] = g_wet[3];
-        /* Transparent/additive overlay passes (blend on, depth write off: beams, decals, shadows)
-           must not receive wet road fog/reflection. */
-        if (g_blend_on && !g_depth_write_state) {
-            static int wet_blend_logged = 0;
+        /* Transparent/additive overlay passes must not receive wet road fog/reflection.
+           No-depth-write passes include decals/shadows/overlays; ONE-involved blends are additive. */
+        if (!g_depth_write_state) {
+            static int wet_ndw_logged = 0;
             w[0] = 0.0f; w[1] = 0.0f;
-            if (!wet_blend_logged) {
-                wet_blend_logged = 1;
-                { FILE *fp = fopen("/storage/emulated/0/Download/mf_wet_diag.txt", "a"); if (fp) { fprintf(fp, "wet suppressed blend/no-depth-write: src=%d dst=%d dw=%d\n", g_blend_src, g_blend_dst, (int)g_depth_write_state); fclose(fp); } }
-                MF_GL_LOGI("gles: wet suppressed for blend/no-depth-write pass (src=%d dst=%d)", g_blend_src, g_blend_dst);
+            if (!wet_ndw_logged) {
+                wet_ndw_logged = 1;
+                { FILE *fp = fopen("/storage/emulated/0/Download/mf_wet_diag.txt", "a"); if (fp) { fprintf(fp, "wet suppressed no-depth-write: blend=%d src=%d dst=%d dw=%d\n", g_blend_on, g_blend_src, g_blend_dst, (int)g_depth_write_state); fclose(fp); } }
+                MF_GL_LOGI("gles: wet suppressed no-depth-write (blend=%d src=%d dst=%d)", g_blend_on, g_blend_src, g_blend_dst);
             }
         } else if (g_blend_on && (g_blend_dst == 2 || g_blend_src == 2)) {
             /* Additive-like blend (ONE involved) even if depth write is on. */
