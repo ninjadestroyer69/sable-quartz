@@ -1839,7 +1839,7 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uWet >= 0) {
         float w[4];
         w[0] = g_wet[0]; w[1] = g_wet[1]; w[2] = g_wet[2]; w[3] = g_wet[3];
-        if (g_blend_on != 0) { w[0] = 0.0f; w[1] = 0.0f; }
+        if (glIsEnabled(GL_BLEND)) { w[0] = 0.0f; w[1] = 0.0f; }
         glUniform4fv(p->uWet, 1, w);
     }
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
