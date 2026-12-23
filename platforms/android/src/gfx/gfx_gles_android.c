@@ -1658,6 +1658,19 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       vec3 skyRef = vec3(0.62, 0.70, 0.80);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.60);\n");
     sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.42 + pmask * 0.45) * skyRef;\n");
+    sb_add(&fsw, "       /* Organic non-grid raindrop ripples/splash ticks on road (no floor() grid). */\n");
+    sb_add(&fsw, "       float rt = uWet.z;\n");
+    sb_add(&fsw, "       vec2 rp = vWPos.xz * 1.35;\n");
+    sb_add(&fsw, "       vec2 dw = vec2(sin(rp.y * 2.3 + rt * 0.7), cos(rp.x * 2.1 - rt * 0.6)) * 0.35;\n");
+    sb_add(&fsw, "       vec2 p = rp + dw;\n");
+    sb_add(&fsw, "       float r1 = sin(p.x * 4.8 + sin(p.y * 3.7 + rt * 1.1) * 1.4);\n");
+    sb_add(&fsw, "       float r2 = sin(p.y * 5.6 - sin(p.x * 4.1 - rt * 0.9) * 1.2 + rt * 0.4);\n");
+    sb_add(&fsw, "       float r3 = sin((p.x + p.y) * 3.9 + rt * 1.3 + 1.7);\n");
+    sb_add(&fsw, "       float r4 = sin(p.x * 7.2 - p.y * 2.8 - rt * 1.6 + 0.8);\n");
+    sb_add(&fsw, "       float ring = smoothstep(0.74, 0.98, r1 * r2);\n");
+    sb_add(&fsw, "       float tick = smoothstep(0.84, 0.995, r3 * 0.62 + r4 * 0.38);\n");
+    sb_add(&fsw, "       float ripple = (ring * 0.16 + tick * 0.32) * roadWet * (0.35 + 0.65 * up);\n");
+    sb_add(&fsw, "       o.rgb += ripple * vec3(0.84, 0.92, 1.0) * (0.70 + 0.50 * spec);\n");
 
     sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.68) * wetEff;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
@@ -1679,7 +1692,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float p2 = fract(w3 * 0.61 - w4 * 0.39 + t * 0.23 + 0.43);\n");
     sb_add(&fsw, "       float d1 = smoothstep(0.88, 0.98, w1 * 0.62 + w2 * 0.38) * smoothstep(1.0, 0.15, p1);\n");
     sb_add(&fsw, "       float d2 = smoothstep(0.90, 0.99, w3 * 0.55 + w4 * 0.45) * smoothstep(1.0, 0.20, p2);\n");
-    sb_add(&fsw, "       float dropMask = (d1 * 0.75 + d2 * 0.55) * (0.55 + 0.45 * max(abs(Nv.y), 0.15)) * windWipe;\n");
+    sb_add(&fsw, "       float dropMask = (d1 * 1.15 + d2 * 0.95) * (0.55 + 0.45 * max(abs(Nv.y), 0.15)) * windWipe;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.72, cw * 0.45);\n");
     sb_add(&fsw, "       vec3 wetRef = vec3(0.75, 0.82, 0.92);\n");
     sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 1.20;\n");

@@ -2967,13 +2967,15 @@ void sky_lite_prof_line(char *out, size_t cap) {
    gives, lit by the scene's ambient and sun and a lightning's flash, faded by the scene's fog at the cylinder's
    distance. The game's drops (the TDF's Reaction=rain) are then not drawn. */
 
-#define RAIN_SEG 64
-#define RAIN_CAP (RAIN_SEG * 6 + RAIN_SEG * 3)
+#define RAIN_LON 48
+#define RAIN_LAT 16
+#define RAIN_VERTS ((RAIN_LAT + 1) * RAIN_LON)
+#define RAIN_IDXS (RAIN_LAT * RAIN_LON * 6)
 
 static struct {
     int tried, ok;
     unsigned buf;
-    uint16_t idx[RAIN_CAP];
+    uint16_t idx[RAIN_IDXS];
     int idx_count;
     float last_eye[3], cam_v[3];
     float last_ax[9], cam_w[3]; /* the eye's axes (right, up, back) at the last frame; its turn (rad/s, world) */
@@ -2987,51 +2989,42 @@ int sky_rain_streaks_on(void) {
     return port_on(PORT_RAIN_STREAKS) && g_rn.ok >= 0;
 }
 
-/* The unit cylinder (radius 1, z -1..1) in the sky programs' layout. */
+/* Smooth closed unit sphere (radius 1, poles at z = ±1) in the sky programs' layout. */
 static unsigned rain_mesh(void) {
-    static float v[RAIN_SEG * 2 + 1][9];
-    int i;
+    static float v[RAIN_VERTS][9];
+    int lat, lon;
     uint32_t white = 0xFFFFFFFFu;
-    for (i = 0; i < RAIN_SEG; i++) {
-        float a = 6.2831853f * (float)i / (float)RAIN_SEG;
-        int k;
-        for (k = 0; k < 2; k++) {
-            float *q = v[i * 2 + k];
+    for (lat = 0; lat <= RAIN_LAT; lat++) {
+        float vlat = -1.5707963f + 3.14159265f * (float)lat / (float)RAIN_LAT;
+        float cz = sinf(vlat);
+        float r = cosf(vlat);
+        for (lon = 0; lon < RAIN_LON; lon++) {
+            float a = 6.2831853f * (float)lon / (float)RAIN_LON;
+            float *q = v[lat * RAIN_LON + lon];
             memset(q, 0, 9 * sizeof(float));
-            q[0] = cosf(a);
-            q[1] = sinf(a);
-            q[2] = k ? 1.0f : -1.0f;
+            q[0] = cosf(a) * r;
+            q[1] = sinf(a) * r;
+            q[2] = cz;
             q[5] = 1.0f;
             memcpy(&q[6], &white, 4);
         }
-        {
-            int a0 = i * 2, a1 = i * 2 + 1, b0 = ((i + 1) % RAIN_SEG) * 2, b1 = b0 + 1;
-            uint16_t *t = g_rn.idx + i * 6;
+    }
+    for (lat = 0; lat < RAIN_LAT; lat++) {
+        for (lon = 0; lon < RAIN_LON; lon++) {
+            int lon2 = (lon + 1) % RAIN_LON;
+            int a0 = lat * RAIN_LON + lon;
+            int a1 = lat * RAIN_LON + lon2;
+            int b0 = (lat + 1) * RAIN_LON + lon;
+            int b1 = (lat + 1) * RAIN_LON + lon2;
+            uint16_t *t = g_rn.idx + (lat * RAIN_LON + lon) * 6;
             t[0] = (uint16_t)a0; t[1] = (uint16_t)b0; t[2] = (uint16_t)b1;
             t[3] = (uint16_t)a0; t[4] = (uint16_t)b1; t[5] = (uint16_t)a1;
         }
     }
-    /* Forward-end cap (z = +1): center vertex + triangle fan to close the open mouth. */
-    {
-        float *c = v[RAIN_SEG * 2];
-        int center = RAIN_SEG * 2;
-        memset(c, 0, 9 * sizeof(float));
-        c[2] = 1.0f;
-        c[5] = 1.0f;
-        memcpy(&c[6], &white, 4);
-        for (i = 0; i < RAIN_SEG; i++) {
-            int b1 = i * 2 + 1;
-            int n1 = ((i + 1) % RAIN_SEG) * 2 + 1;
-            uint16_t *t = g_rn.idx + RAIN_SEG * 6 + i * 3;
-            t[0] = (uint16_t)center;
-            t[1] = (uint16_t)b1;
-            t[2] = (uint16_t)n1;
-        }
-        g_rn.idx_count = RAIN_SEG * 6 + RAIN_SEG * 3;
-    }
+    g_rn.idx_count = RAIN_IDXS;
     {
         unsigned b = gfx_buf_new();
-        if (b && !gfx_buf_data(b, GFX_VERTICES, sizeof(v), v, 0, "rain cylinder")) gfx_buf_free(&b);
+        if (b && !gfx_buf_data(b, GFX_VERTICES, sizeof(v), v, 0, "rain sphere")) gfx_buf_free(&b);
         return b;
     }
 }
@@ -3206,7 +3199,7 @@ void sky_rain_draw(const float eye[3], const float view[16], const float ambient
         shader_modelview(mv);
         gfx_bind_vertices(g_rn.buf);
         shader_sky_arrays(&l);
-        gfx_draw_indexed_client(g_rn.idx, g_rn.idx_count > 0 ? g_rn.idx_count : RAIN_SEG * 6);
+        gfx_draw_indexed_client(g_rn.idx, g_rn.idx_count > 0 ? g_rn.idx_count : RAIN_IDXS);
     }
     gfx_bind_vertices(0);
     shader_unbind();
