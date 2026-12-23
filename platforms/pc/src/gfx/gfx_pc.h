@@ -96,6 +96,7 @@
     X(void, sun_cascade_scissor, (const int *rect), (rect)) \
     X(void, sun_cascade_end, (void), ()) \
     X(void, sun_shadow_set, (const GfxSunShadow *s), (s)) \
+    X(void, car_wet_pass, (int on), (on)) \
     X(void, scene_light_set, (const GfxSceneLight *l), (l)) \
     X(int, car_cover_make, (int k, int side), (k, side)) \
     X(void, car_cover_begin, (int k, const float proj[16]), (k, proj)) \

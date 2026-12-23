@@ -834,6 +834,7 @@ typedef struct GfxSunShadow {
     unsigned dry_tex;
 } GfxSunShadow;
 void gfx_sun_shadow_set(const GfxSunShadow *s);
+void gfx_car_wet_pass(int on);
 /* ~Directional Light (game/sky.h sky_dir_light): the light every view's lit programs take from it (the port's families,
    not a mod's shader), set before a view is drawn. on: its weight (0 the game's light exactly: the night, the choice
    off; 1 the port's; between, at dawn and dusk, the mix of the two). sun: the factor of the sun's light in linear light

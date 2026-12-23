@@ -11947,7 +11947,9 @@ static void draw_posed(const float pos[3], const float rot[9], const SpinWheels 
     }
     {
         uint64_t t0 = prof_now();
+        gfx_car_wet_pass(1);
         spin_draw_car(pos, rot, wheels, ghost);
+        gfx_car_wet_pass(0);
         prof_add(PROF_DRAW_CARS, prof_now() - t0);
         prof_count(PROFC_CARS, 1);
     }

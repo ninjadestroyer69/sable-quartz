@@ -465,6 +465,10 @@ static unsigned n_car_cover_tex(int k) {
     return 0;
 }
 
+static void n_car_wet_pass(int on) {
+    (void)on;
+}
+
 static unsigned n_screen_copy(void) {
     return 0;
 }

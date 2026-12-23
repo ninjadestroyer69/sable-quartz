@@ -1264,35 +1264,29 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float groundFade = smoothstep(0.6, 2.5, vDist);\n"
             "  float clock = uSky[22].z;\n"
             "  float a = 0.0;\n"
-            "  if (shp > 7.5 && shp < 8.5) {\n"
-            "    /* ~Spray Drops: parcel of a few drops (desktop case 8) */\n"
-            "    vec2 P = vec2((vE.x * 2.0 - 1.0) * vQ.x, (vE.y * 2.0 - 1.0) * vQ.y);\n"
-            "    float px = 0.003;\n"
-            "    float rr = length(P / max(vQ.x, 0.001));\n"
-            "    float soft = pow(1.0 - smoothstep(0.0, 1.0, rr), 1.8);\n"
-            "    for (int i = 0; i < 9; i++) {\n"
-            "      if (float(i) >= N) break;\n"
-            "      vec2 o = (vec2(sp_h(seed, float(i)), sp_h(seed, float(i) + 31.0)) * 2.0 - 1.0) * (1.2 * vQ.z);\n"
-            "      float d = vK.y * (0.85 + 0.3 * sp_h(seed, float(i) + 57.0));\n"
-            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.28 * (1.0 - a);\n"
-            "    }\n"
-            "    a *= (0.65 + 0.35 * soft);\n"
-            "  } else if (shp > 9.5) {\n"
-            "    /* ~Spray Drops mist parcel: soft turbulent mist */\n"
-            "    vec2 P = (vE.xy * 2.0 - 1.0) * vQ.x;\n"
-            "    float px = 0.003;\n"
-            "    float rr = length(P / max(vQ.x, 0.001));\n"
-            "    float soft = pow(1.0 - smoothstep(0.0, 1.0, rr), 1.8);\n"
-            "    float mist = 0.55 + 0.45 * sin(P.x * 18.0 + clock * 2.2 + seed * 9.0) * sin(P.y * 14.0 - clock * 1.7 + seed * 7.0);\n"
-            "    float dens = clamp(vQ.z, 0.0, 12.0);\n"
-            "    for (int i = 0; i < 6; i++) {\n"
-            "      if (float(i) >= dens) break;\n"
-            "      vec2 o = (vec2(sp_h(seed, float(i) * 2.0), sp_h(seed, float(i) * 2.0 + 17.0)) * 2.0 - 1.0) * max(vQ.y, 0.001);\n"
-            "      float d = max(vK.y, 0.0005);\n"
-            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.12 * (1.0 - a);\n"
-            "    }\n"
-            "    a = max(a, soft * 0.10 * mist * clamp(dens * 0.15, 0.0, 1.0));\n"
-            "    a *= (0.70 + 0.30 * soft);\n"
+            "  if (shp > 7.5) {\n"
+            "    /* Tire spray: silky wind-streaked turbulent rooster-tail plume (no round bubbles). */\n"
+            "    vec2 q = vE.xy * 2.0 - 1.0;\n"
+            "    vec2 wv = (abs(vK.z) + abs(vK.w) > 0.0001) ? vK.zw : vec2(0.0, 1.0);\n"
+            "    float wl = length(wv);\n"
+            "    vec2 wake = wv / max(wl, 0.0001);\n"
+            "    vec2 p = vec2(q.x * wake.x + q.y * wake.y, -q.x * wake.y + q.y * wake.x);\n"
+            "    p.x *= 0.42;\n"
+            "    p.y *= 1.9;\n"
+            "    float r2 = dot(p, p);\n"
+            "    float fall = exp(-r2 * 3.2);\n"
+            "    float t = clock * 0.8 + seed * 6.2831853;\n"
+            "    vec2 uvp = p * 2.4;\n"
+            "    float n1 = sin(uvp.x * 3.1 + t) * sin(uvp.y * 2.7 - t * 1.3);\n"
+            "    float n2 = sin((uvp.x + uvp.y) * 4.6 - t * 0.9) * sin((uvp.x - uvp.y) * 3.8 + t * 1.1);\n"
+            "    vec2 warp = uvp + vec2(n1, n2) * 0.35;\n"
+            "    float n3 = sin(warp.x * 7.2 + t * 1.7) * sin(warp.y * 6.4 - t * 0.8);\n"
+            "    float fbm = clamp(0.55 + 0.24 * n1 + 0.14 * n2 + 0.12 * n3, 0.0, 1.0);\n"
+            "    float wisps = smoothstep(0.18, 0.88, fbm) * fall;\n"
+            "    float micro = (0.5 + 0.5 * sin(uvp.x * 18.0 + t * 2.0) * sin(uvp.y * 15.0 - t * 1.6));\n"
+            "    micro *= smoothstep(0.35, 0.80, fbm) * fall;\n"
+            "    a = (wisps * 0.75 + micro * 0.10) * clamp(vC.a, 0.0, 1.0);\n"
+            "    spray = mix(vec3(0.76, 0.82, 0.89), vec3(0.95, 0.98, 1.0), fbm);\n"
             "  } else {\n"
             "    /* Ground impact splash: tiny crisp micro-splash (no big stamped ring). */\n"
             "    vec2 q = vE.xy * 2.0 - 1.0;\n"
@@ -1314,8 +1308,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    }\n"
             "    a = (tick + ring + dots) * life;\n"
             "  }\n"
-            "  if (shp < 7.5) { a *= groundFade; spray = vec3(0.95, 0.98, 1.0); } else { a *= nearFade; spray = mix(spray, vec3(0.84, 0.88, 0.92), 0.35); }\n"
-            "  a = clamp(a, 0.0, 0.65);\n"
+            "  if (shp < 7.5) { a *= groundFade; spray = vec3(0.95, 0.98, 1.0); a = clamp(a, 0.0, 0.65); }\n"
+            "  else { a *= nearFade; a = clamp(a, 0.0, 0.28); }\n"
             "  if (a <= 0.003) discard;\n"
             "  gl_FragColor = vec4(spray, a);\n"
             "}\n");
@@ -1472,22 +1466,21 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float r2 = dot(d,d);\n"
             "  if (r2 > 1.0) discard;\n"
             "  vec2 center = vK.xy * 0.5 + 0.5;\n"
-            "  vec2 refr = d * (0.085 * (1.0 - r2));\n"
+            "  vec2 refr = d * (0.11 * (1.0 - r2));\n"
             "  vec2 uv = center + refr;\n"
             "  uv.y = 1.0 - uv.y;\n" /* glCopyTexImage2D is bottom-up */
             "  uv = clamp(uv, 0.001, 0.999);\n"
             "  vec3 bg = texture2D(uMap0, uv).rgb;\n"
-            "  float edge = smoothstep(0.70, 0.98, r2);\n"
-            "  float rim = smoothstep(0.82, 0.99, r2) * (1.0 - smoothstep(0.99, 1.0, r2));\n"
-            "  vec2 glp = d - vec2(-0.26, 0.30);\n"
-            "  float glint = exp(-dot(glp, glp) * 22.0) * (1.0 - r2 * 0.6);\n"
-            "  float body = (1.0 - r2) * 0.10;\n"
+            "  float edge = smoothstep(0.72, 0.98, r2);\n"
+            "  float rim = smoothstep(0.86, 0.99, r2) * (1.0 - smoothstep(0.99, 1.0, r2));\n"
+            "  vec2 hlp = d - vec2(-0.28, 0.30);\n"
+            "  float hi = pow(exp(-dot(hlp, hlp) * 10.0), 12.0) * 0.45;\n"
+            "  float glint = exp(-dot(hlp, hlp) * 22.0) * (1.0 - r2 * 0.6);\n"
             "  float lens = (1.0 - smoothstep(0.0, 1.0, r2));\n"
-            "  vec3 col = mix(bg, bg * 0.92 + vec3(0.06,0.07,0.08), 0.25 * lens);\n"
-            "  col = mix(col, vec3(0.75, 0.82, 0.90), 0.12 * lens);\n"
-            "  col += vec3(glint * 0.38 + rim * 0.25 + body);\n"
-            "  col = mix(col, bg * 0.94, edge * 0.18);\n"
-            "  float a = clamp((0.42 * lens + rim * 0.20 + glint * 0.20 + edge * 0.08) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
+            "  vec3 col = bg;\n" /* pure refracted background */
+            "  col += vec3(hi + glint * 0.18 + rim * 0.12);\n"
+            "  col = mix(col, bg * 0.98 + vec3(0.02), edge * 0.08);\n"
+            "  float a = clamp((0.30 * lens + rim * 0.16 + hi * 0.35 + glint * 0.12 + edge * 0.06) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -1980,6 +1973,18 @@ static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void
 static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }
 static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
+static int g_car_wet_pass = 0;
+static float g_wet3_saved = 0.0f;
+static void gles_car_wet_pass(int on) {
+    if (on && !g_car_wet_pass) {
+        g_wet3_saved = g_wet[3];
+        g_wet[3] = 0.0f;
+        g_car_wet_pass = 1;
+    } else if (!on && g_car_wet_pass) {
+        g_wet[3] = g_wet3_saved;
+        g_car_wet_pass = 0;
+    }
+}
 static void gles_sun_shadow_set(const GfxSunShadow *s) {
     if (s) {
         g_wet[0] = s->wet[0]; g_wet[1] = s->wet[1]; g_wet[2] = s->wet[2]; g_wet[3] = s->wet[3];
@@ -1987,11 +1992,9 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
         g_wmap[0] = s->wmap[0]; g_wmap[1] = s->wmap[1]; g_wmap[2] = s->wmap[2]; g_wmap[3] = s->wmap[3];
         g_wmap2[0] = s->wmap2[0]; g_wmap2[1] = s->wmap2[1]; g_wmap2[2] = s->wmap2[2]; g_wmap2[3] = s->wmap2[3];
         g_water_tex[0] = s->water_tex[0]; g_water_tex[1] = s->water_tex[1];
+        if (g_car_wet_pass) { g_wet3_saved = g_wet[3]; g_wet[3] = 0.0f; }
     } else {
-        /* Keep wetness/rain for car draws; clear only the road-wet-pass flag. */
-        g_wet[3] = 0.0f;
-        g_puddle[0] = 0.0f;
-        g_water_tex[0] = g_water_tex[1] = 0u;
+        /* Keep wet/puddle/road state for mirror+main road passes; car draws toggle via gfx_car_wet_pass(). */
     }
 }
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }

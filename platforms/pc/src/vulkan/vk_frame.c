@@ -4031,6 +4031,10 @@ static void vkg_car_cover_end(void) {
     vkg_gpu_zone(SUN.zone_was);
 }
 
+static void vkg_car_wet_pass(int on) {
+    (void)on;
+}
+
 static unsigned vkg_car_cover_tex(int k) {
     return k >= 0 && k < GFX_COVER_MAPS && COVS[k].image ? COVS[k].tex : 0;
 }

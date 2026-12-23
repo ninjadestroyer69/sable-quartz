@@ -170,6 +170,7 @@ void gfx_sun_cascade_clear(const int *rects, int n) { G->sun_cascade_clear(rects
 void gfx_sun_cascade_scissor(const int *rect) { G->sun_cascade_scissor(rect); }
 void gfx_sun_cascade_end(void) { G->sun_cascade_end(); }
 void gfx_sun_shadow_set(const GfxSunShadow *s) { G->sun_shadow_set(s); }
+void gfx_car_wet_pass(int on) { G->car_wet_pass(on); }
 void gfx_scene_light_set(const GfxSceneLight *l) { G->scene_light_set(l); }
 int gfx_car_cover_make(int k, int side) { return G->car_cover_make(k, side); }
 void gfx_car_cover_begin(int k, const float proj[16]) { G->car_cover_begin(k, proj); }

@@ -14275,7 +14275,9 @@ static void sun_view_params(const float view[16]) {
     glview_projection(g_hist.proj);
     g_hist.have = 1;
     if (!g_sun.on && !have_cloud && !wet) {
-        gfx_sun_shadow_set(0);
+        GfxSunShadow z;
+        memset(&z, 0, sizeof(z));
+        gfx_sun_shadow_set(&z);
         return;
     }
     memset(&s, 0, sizeof(s));
