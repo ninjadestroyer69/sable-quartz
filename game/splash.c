@@ -2103,6 +2103,9 @@ void splash_draw(const SplashIn *in) {
         if (port_on(PORT_RAIN_SPLASH_VEIL)) veil_draw(&f);
         tc_check();
         n = splash_field(&f, in->clock);
+#if defined(__ANDROID__)
+        if (n > 24) n = 24;
+#endif
         g_sp.s_bud_sum += f.s_bud;
         g_sp.dc_sum += f.dc;
     }

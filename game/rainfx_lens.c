@@ -22,8 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define LENS_CAP 512                /* the most drops on the lens */
-#define LENS_BUDGET 420             /* past this rank they age 20 times faster (the spec's 12.0 budget) */
+#define LENS_CAP 650                /* the most drops on the lens */
+#define LENS_BUDGET 560             /* past this rank they age 20 times faster (the spec's 12.0 budget) */
 #define LENS_STEP (1.0f / 120.0f)   /* the emission's step: the spec's quantities are per 1/120 s */
 #define LENS_SPRAY 64               /* the spray's parcels read about the lens */
 #define LENS_VF 9                   /* floats a vertex: position, normal, colour, uv */
@@ -208,6 +208,12 @@ static void lens_step(const RainLensIn *in) {
         if (in->outside && lens_under_car(in, p)) e = 0.0f;
         x = sx + 0.1f * slip;
         c = e * sat(0.2f - 2.0f * cth) * fl * (0.1f + 0.9f * x * x) * (0.33f + 0.67f * sx * sx);
+#if defined(__ANDROID__)
+        {
+            float spd = sqrtf(dot3(L.vel, L.vel));
+            c *= (1.0f + spd * 0.045f);
+        }
+#endif
         while (c >= 1.0f) {
             lens_born(in, sx + 0.02f * (lens_rnd() - 0.5f), sy + 0.02f * (lens_rnd() - 0.5f));
             c -= 1.0f;

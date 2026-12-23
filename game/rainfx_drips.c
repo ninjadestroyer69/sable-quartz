@@ -91,6 +91,7 @@ static struct {
     int vcap;
     uint64_t us;
     unsigned frames, born, rings_born, drawn, from_glass;
+    unsigned born_frame;
 } D = {.rng = 0x7D1C3A95u};
 
 static float sat(float x) {
@@ -443,6 +444,9 @@ static Drip *dr_new(const DripSlot *s, const float p[3], const float v[3], float
     Drip *q;
     int k;
     if (D.n >= DR_CAP) return 0;
+#if defined(__ANDROID__)
+    if (D.born_frame >= 16) return 0;
+#endif
     q = &D.d[D.n++];
     memcpy(q->p, p, sizeof(q->p));
     memcpy(q->v, v, sizeof(q->v));
@@ -456,6 +460,7 @@ static Drip *dr_new(const DripSlot *s, const float p[3], const float v[3], float
     q->r = 0.001f + 0.001f * dr_rnd();
     q->seed = dr_rnd();
     D.born++;
+    D.born_frame++;
     return q;
 }
 
@@ -541,6 +546,7 @@ static void dr_step(void) {
     float wheel[32][4];
     int nnear = 0, nwheel = 0;
     if (dt <= 0.0f) return;
+    D.born_frame = 0;
     cap = lim >= (float)DR_CAP ? DR_CAP : lim > 0.0f ? (int)lim : 0;
     budget = 0.75f * (float)cap;
     sky_ground_wind(wind2);
