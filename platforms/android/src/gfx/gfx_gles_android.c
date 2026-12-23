@@ -1449,10 +1449,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  vec2 glp = d - vec2(-0.26, 0.30);\n"
             "  float hi = exp(-dot(glp, glp) * 18.0) * (1.0 - r2 * 0.5);\n"
             "  float lens = (1.0 - smoothstep(0.0, 1.0, r2));\n"
-            "  vec3 col = mix(bg, vec3(0.76, 0.84, 0.92), 0.25 * lens);\n"
-            "  col += vec3(hi + rim * 0.35);\n"
-            "  col = mix(col, bg * 0.96, edge * 0.15);\n"
-            "  float a = clamp((0.38 * lens + rim * 0.20 + hi * 0.28 + edge * 0.08) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
+            "  vec3 col = mix(bg, vec3(0.78, 0.85, 0.94), 0.14) + vec3(hi * 1.3 + rim * 0.30);\n"
+            "  float a = clamp((0.14 + rim * 0.34 + hi * 0.28) * clamp(max(vK.w, 0.20), 0.20, 1.0), 0.0, 0.42);\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -1607,7 +1605,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o * clamp(fTint, 0.0, 1.2), 0.0, 1.0);\n");
     /* Minimal Android wet-look (GLES2): road wet/puddle sheen when wet pass active (uWet.w),
-       and car/body wet clearcoat when track wetness exists but not in road-wet pass. */
+       and car/body wet clearcoat when track wetness exists but not in road-wet pass.
+       Only on primary base lighting pass: additive omni/headlight passes must not add skyRef/ripple. */
+    if (k->f.light == 1 && !k->f.omni) {
     sb_add(&fsw, " { float wetBase = clamp(uWet.x, 0.0, 1.0);\n");
     sb_add(&fsw, "   float wetEff = clamp(uWet.x * 1.55, 0.0, 1.0);\n");
     sb_add(&fsw, "   float roadWet = wetEff * step(0.5, uWet.w);\n");
@@ -1628,7 +1628,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     float spec = pow(max(dot(Nv, Hv), 0.0), 28.0);\n");
     sb_add(&fsw, "     float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.0);\n");
     sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n");
-    sb_add(&fsw, "     if (roadWet > 0.001) {\n");
+    sb_add(&fsw, "     if (roadWet > 0.001 && o.a > 0.92) {\n");
     sb_add(&fsw, "       float puddle = smoothstep(0.20, 0.90, roadWet) * (0.35 + 0.65 * up);\n");
     sb_add(&fsw, "       if (uPuddle.x > 0.001 && uWmap2.z > 0.5 && uWmap2.w > 0.5) {\n");
     sb_add(&fsw, "         vec2 g = (vWPos.xz - uWmap.xy) * uWmap.z;\n");
@@ -1670,12 +1670,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float ring = smoothstep(0.74, 0.98, r1 * r2);\n");
     sb_add(&fsw, "       float tick = smoothstep(0.84, 0.995, r3 * 0.62 + r4 * 0.38);\n");
     sb_add(&fsw, "       float ripple = (ring * 0.16 + tick * 0.32) * roadWet * (0.35 + 0.65 * up);\n");
-    sb_add(&fsw, "       o.rgb += ripple * vec3(0.84, 0.92, 1.0) * (0.70 + 0.50 * spec);\n");
+    sb_add(&fsw, "       o.rgb += ripple * 1.65 * vec3(0.88, 0.94, 1.0);\n");
 
     sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.68) * wetEff;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
     sb_add(&fsw, "     }\n");
-    sb_add(&fsw, "     if (carPass > 0.5 && carWet > 0.01) {\n");
+    sb_add(&fsw, "     if (carPass > 0.5 && carWet > 0.01 && o.a > 0.92) {\n");
     sb_add(&fsw, "       float carEff = clamp(uWet.x * 2.4, 0.0, 1.0);\n");
     sb_add(&fsw, "       float cw = max(carEff, carWet);\n");
     sb_add(&fsw, "       float coat = 0.18 + 0.82 * pow(max(dot(Nv, Hv), 0.0), 64.0);\n");
@@ -1696,10 +1696,11 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.72, cw * 0.45);\n");
     sb_add(&fsw, "       vec3 wetRef = vec3(0.75, 0.82, 0.92);\n");
     sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 1.20;\n");
-    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.35 + 1.35 * pow(max(dot(Nv, Hv), 0.0), 20.0)) * vec3(0.94,0.97,1.0);\n");
+    sb_add(&fsw, "       o.rgb += dropMask * cw * 1.15 * vec3(0.92, 0.96, 1.0);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.18);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
+    }
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
