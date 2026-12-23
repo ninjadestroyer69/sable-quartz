@@ -1611,9 +1611,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o * clamp(fTint, 0.0, 1.2), 0.0, 1.0);\n");
     /* Minimal Android wet-look (GLES2): road wet/puddle sheen when wet pass active (uWet.w),
-       and car/body wet clearcoat when track wetness exists but not in road-wet pass.
-       Only on primary base lighting pass: additive/omni light passes must not add skyRef/ripple/fog. */
-    if (k->f.light == 1 && !k->f.omni) {
+       and car/body wet clearcoat when track wetness exists but not in road-wet pass. */
     sb_add(&fsw, " { float wetBase = clamp(uWet.x, 0.0, 1.0);\n");
     sb_add(&fsw, "   float wetEff = clamp(uWet.x * 1.55, 0.0, 1.0);\n");
     sb_add(&fsw, "   float roadWet = wetEff * step(0.5, uWet.w);\n");
@@ -1706,7 +1704,6 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.18);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
-    }
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
