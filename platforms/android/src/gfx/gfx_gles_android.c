@@ -986,6 +986,15 @@ static float g_puddle[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static float g_wmap[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static float g_wmap2[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 static unsigned g_water_tex[2] = {0u, 0u};
+static int g_car_wet_pass = 0;
+static float g_wet3_saved = 0.0f;
+static float g_wet_clock = 0.0f;
+static float g_wet_last_src = -999.0f;
+static float g_car_speed_est = 0.0f;
+static float g_car_last_x = 0.0f;
+static float g_car_last_y = 0.0f;
+static float g_car_last_z = 0.0f;
+static int g_car_last_pos_ok = 0;
 static GfxFrameParams g_frame_par;
 static unsigned g_maps_tex[RS_COUNT];
 static int g_maps_unit[RS_COUNT];
@@ -1154,7 +1163,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    }\n"
             "  }\n"
             "  vec3 lit = mix(uSky[0].rgb, vec3(0.90, 0.95, 1.0), 0.55);\n"
-            "  float alpha = clamp(a * max(uSky[0].a, 0.30) * 0.45, 0.0, 0.38);\n"
+            "  float tubeFeather = smoothstep(0.04, 0.28, length(vE.xy));\n"
+            "  float alpha = clamp(a * max(uSky[0].a, 0.30) * 0.45, 0.0, 0.38) * tubeFeather;\n"
             "  if (alpha <= 0.0015) discard;\n"
             "  gl_FragColor = vec4(lit, alpha);\n"
             "}\n");
@@ -1603,7 +1613,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, " { float wetBase = clamp(uWet.x, 0.0, 1.0);\n");
     sb_add(&fsw, "   float wetEff = clamp(uWet.x * 1.55, 0.0, 1.0);\n");
     sb_add(&fsw, "   float roadWet = wetEff * step(0.5, uWet.w);\n");
-    sb_add(&fsw, "   float carWet = wetEff * (1.0 - step(0.5, uWet.w));\n");
+    sb_add(&fsw, "   float carPass = step(uWet.w, -0.5);\n");
+    sb_add(&fsw, "   float carSpeed = clamp((-uWet.w - 1.0) * 100.0, 0.0, 100.0);\n");
+    sb_add(&fsw, "   float carWet = wetEff * carPass;\n");
     sb_add(&fsw, "   if (roadWet > 0.001 || carWet > 0.01) {\n");
     sb_add(&fsw, "     vec3 Nv = oN.xyz;\n");
     sb_add(&fsw, "     float nlen = length(Nv);\n");
@@ -1618,7 +1630,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     float spec = pow(max(dot(Nv, Hv), 0.0), 28.0);\n");
     sb_add(&fsw, "     float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.0);\n");
     sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n");
-    sb_add(&fsw, "     if (roadWet > 0.001) {\n");
+    sb_add(&fsw, "     if (roadWet > 0.001 && uATFunc == 0 && up > 0.65) {\n");
     sb_add(&fsw, "       float puddle = smoothstep(0.20, 0.90, roadWet) * (0.35 + 0.65 * up);\n");
     sb_add(&fsw, "       if (uPuddle.x > 0.001 && uWmap2.z > 0.5 && uWmap2.w > 0.5) {\n");
     sb_add(&fsw, "         vec2 g = (vWPos.xz - uWmap.xy) * uWmap.z;\n");
@@ -1649,43 +1661,41 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       vec3 skyRef = vec3(0.62, 0.70, 0.80);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.55);\n");
     sb_add(&fsw, "       o.rgb += (0.05 + 0.55 * spec) * fres * (roadWet * 0.28 + pmask * 0.38) * skyRef;\n");
-    sb_add(&fsw, "       /* Irregular organic animated raindrop splash rings and glistening impacts. */\n");
-    sb_add(&fsw, "       float rt = uWet.z * 3.5;\n");
-    sb_add(&fsw, "       vec2 rp = vWPos.xz;\n");
-    sb_add(&fsw, "       vec2 dw = vec2(sin(rp.y * 0.37 + rt * 0.23), cos(rp.x * 0.41 - rt * 0.19));\n");
-    sb_add(&fsw, "       vec2 rp2 = rp + dw * 0.85;\n");
-    sb_add(&fsw, "       float phase = fract(sin(dot(floor(rp2 * 0.45), vec2(12.9898,78.233))) * 43758.5453 + rt * 0.35);\n");
-    sb_add(&fsw, "       vec2 cell = fract(rp2 * 0.45) - 0.5;\n");
-    sb_add(&fsw, "       float rr = length(cell + dw * 0.08);\n");
-    sb_add(&fsw, "       float ringR = 0.08 + 0.28 * phase;\n");
-    sb_add(&fsw, "       float ring = exp(-pow((rr - ringR) * 9.0, 2.0)) * smoothstep(1.0, 0.12, phase);\n");
-    sb_add(&fsw, "       float center = exp(-rr * rr * 38.0) * smoothstep(0.30, 0.0, phase);\n");
-    sb_add(&fsw, "       float microW = sin(rp.x * 9.0 + rt * 2.8 + sin(rp.y * 4.0 + rt) * 1.6) * sin(rp.y * 8.2 - rt * 2.4 + sin(rp.x * 3.5) * 1.4);\n");
-    sb_add(&fsw, "       float micro = smoothstep(0.78, 0.96, microW);\n");
-    sb_add(&fsw, "       float splashM = (ring * 0.55 + center * 0.35 + micro * 0.45) * roadWet * (0.40 + 0.60 * up);\n");
-    sb_add(&fsw, "       o.rgb += splashM * vec3(0.88, 0.93, 0.98) * (0.65 + 0.55 * spec);\n");
     sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.68) * wetEff;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
     sb_add(&fsw, "     }\n");
-    sb_add(&fsw, "     if (uWet.w < 0.5 && (uWet.x > 0.01 || uWet.y > 0.01)) {\n");
+    sb_add(&fsw, "     if (carPass > 0.5 && (uWet.x > 0.01 || uWet.y > 0.01)) {\n");
     sb_add(&fsw, "       float carEff = clamp(uWet.x * 2.4, 0.0, 1.0);\n");
     sb_add(&fsw, "       float cw = max(carEff, carWet);\n");
     sb_add(&fsw, "       float coat = 0.18 + 0.82 * pow(max(dot(Nv, Hv), 0.0), 64.0);\n");
     sb_add(&fsw, "       float gloss = (0.16 + 1.05 * spec + 1.10 * coat) * fres;\n");
-    sb_add(&fsw, "       float t = uWet.z * 3.8;\n");
-    sb_add(&fsw, "       vec3 wp = vWPos * 3.2;\n");
-    sb_add(&fsw, "       float w1 = sin(wp.x * 2.6 + sin(wp.z * 1.9 + t * 0.45) * 1.5 + t * 0.22);\n");
-    sb_add(&fsw, "       float w2 = sin(wp.z * 3.3 + sin(wp.x * 2.3 - t * 0.35) * 1.3 + wp.y * 1.4);\n");
-    sb_add(&fsw, "       float w3 = sin((wp.x + wp.z) * 4.6 + sin(wp.y * 4.2 + t * 0.55) * 1.0);\n");
-    sb_add(&fsw, "       float w4 = sin(wp.x * 7.5 - t * 1.6 + sin(wp.z * 5.8 + t * 0.7) * 0.9);\n");
-    sb_add(&fsw, "       float drop = smoothstep(0.58, 0.94, w1 * w2 * 0.82 + w3 * 0.42);\n");
-    sb_add(&fsw, "       float micro = smoothstep(0.68, 0.96, w4 * 0.68 + w2 * 0.40);\n");
-    sb_add(&fsw, "       float run = smoothstep(0.45, 0.90, sin(wp.x * 1.7 + sin(wp.z * 0.9) * 2.0) * sin(wp.y * 9.0 - t * 2.2 + sin(wp.x * 2.2) * 0.8));\n");
-    sb_add(&fsw, "       float dropMask = (drop * 0.75 + micro * 0.40 + run * 0.50) * (0.45 + 0.55 * max(abs(Nv.y), 0.15));\n");
+    sb_add(&fsw, "       float windWipe = 1.0 - smoothstep(10.0, 50.0, carSpeed);\n");
+    sb_add(&fsw, "       /* Fine car-scale raindrop impacts (like sky5 ground splashes), wiped by wind. */\n");
+    sb_add(&fsw, "       vec2 rp = vWPos.xz * 7.5;\n");
+    sb_add(&fsw, "       vec2 cid = floor(rp);\n");
+    sb_add(&fsw, "       vec2 f = fract(rp) - 0.5;\n");
+    sb_add(&fsw, "       float h = fract(sin(dot(cid, vec2(12.9898,78.233))) * 43758.5453);\n");
+    sb_add(&fsw, "       vec2 jitter = (vec2(h, fract(h * 17.0)) - 0.5) * 0.35;\n");
+    sb_add(&fsw, "       vec2 q = f - jitter;\n");
+    sb_add(&fsw, "       float rr = length(q);\n");
+    sb_add(&fsw, "       float phase = fract(h * 3.7 + uWet.z * 1.8);\n");
+    sb_add(&fsw, "       float fade = smoothstep(1.0, 0.08, phase);\n");
+    sb_add(&fsw, "       float ringR = 0.05 + 0.22 * phase;\n");
+    sb_add(&fsw, "       float centerDot = exp(-rr * rr * 55.0) * 0.95 * fade;\n");
+    sb_add(&fsw, "       float ring = exp(-pow((rr - ringR) * 14.0, 2.0)) * 0.35 * fade;\n");
+    sb_add(&fsw, "       float dots = 0.0;\n");
+    sb_add(&fsw, "       for (int di = 0; di < 4; di++) {\n");
+    sb_add(&fsw, "         float fi = float(di);\n");
+    sb_add(&fsw, "         float ang = fi * 1.5707963 + h * 6.2831853;\n");
+    sb_add(&fsw, "         float rad = (0.04 + 0.10 * phase) * (0.75 + 0.25 * fract(h * 9.0 + fi * 2.7));\n");
+    sb_add(&fsw, "         vec2 p = vec2(cos(ang), sin(ang)) * rad;\n");
+    sb_add(&fsw, "         dots += exp(-dot(q - p, q - p) * 220.0) * 0.30 * fade;\n");
+    sb_add(&fsw, "       }\n");
+    sb_add(&fsw, "       float dropMask = (centerDot + ring + dots) * windWipe * (0.55 + 0.45 * max(abs(Nv.y), 0.15));\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.62, cw * 0.60);\n");
     sb_add(&fsw, "       vec3 wetRef = vec3(0.75, 0.82, 0.92);\n");
     sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 1.20;\n");
-    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.35 + 1.35 * pow(max(dot(Nv, Hv), 0.0), 20.0)) * vec3(0.94,0.97,1.0);\n");
+    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.35 + 1.35 * pow(max(dot(Nv, Hv), 0.0), 20.0)) * vec3(0.95, 0.98, 1.0);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.18);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
@@ -1810,6 +1820,18 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uKk >= 0) glUniform1f(p->uKk, g_mat.kk);
     if (p->uKz >= 0) glUniform1f(p->uKz, g_mat.kz);
     if (p->uTint >= 0) glUniform4fv(p->uTint, 1, g_mat.tint);
+    if (g_car_wet_pass) {
+        float cx = g_mv[12], cy = g_mv[13], cz = g_mv[14];
+        if (g_car_last_pos_ok) {
+            float dx = cx - g_car_last_x, dy = cy - g_car_last_y, dz = cz - g_car_last_z;
+            float inst = sqrtf(dx * dx + dy * dy + dz * dz) * 60.0f;
+            g_car_speed_est += (inst - g_car_speed_est) * 0.15f;
+            if (g_car_speed_est < 0.0f) g_car_speed_est = 0.0f;
+            if (g_car_speed_est > 100.0f) g_car_speed_est = 100.0f;
+        }
+        g_car_last_x = cx; g_car_last_y = cy; g_car_last_z = cz; g_car_last_pos_ok = 1;
+        g_wet[3] = -1.0f - (g_car_speed_est / 100.0f);
+    }
     if (p->uWet >= 0) glUniform4fv(p->uWet, 1, g_wet);
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
     if (p->uWmap >= 0) glUniform4fv(p->uWmap, 1, g_wmap);
@@ -1953,18 +1975,15 @@ static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void
 static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }
 static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
-static int g_car_wet_pass = 0;
-static float g_wet3_saved = 0.0f;
-static float g_wet_clock = 0.0f;
-static float g_wet_last_src = -999.0f;
 static void gles_car_wet_pass(int on) {
     if (on && !g_car_wet_pass) {
         g_wet3_saved = g_wet[3];
-        g_wet[3] = 0.0f;
+        g_wet[3] = -1.0f - (g_car_speed_est > 100.0f ? 1.0f : g_car_speed_est / 100.0f);
         g_car_wet_pass = 1;
     } else if (!on && g_car_wet_pass) {
         g_wet[3] = g_wet3_saved;
         g_car_wet_pass = 0;
+        g_car_last_pos_ok = 0;
     }
 }
 static void gles_sun_shadow_set(const GfxSunShadow *s) {
@@ -1983,7 +2002,7 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
                 g_wet_clock += 0.008f;
                 g_wet[2] = g_wet_clock;
             }
-            if (g_car_wet_pass) { g_wet3_saved = g_wet[3]; g_wet[3] = 0.0f; }
+            if (g_car_wet_pass) { g_wet3_saved = g_wet[3]; g_wet[3] = -1.0f - (g_car_speed_est > 100.0f ? 1.0f : g_car_speed_est / 100.0f); }
         } else {
             g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
             g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
