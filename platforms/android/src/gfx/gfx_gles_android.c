@@ -1611,7 +1611,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "%s", body);
     sb_add(&fsw, " o = clamp(o * clamp(fTint, 0.0, 1.2), 0.0, 1.0);\n");
     /* Minimal Android wet-look (GLES2): road wet/puddle sheen when wet pass active (uWet.w),
-       and car/body wet clearcoat when track wetness exists but not in road-wet pass. */
+       and car/body wet clearcoat when track wetness exists but not in road-wet pass.
+       Only on primary base lighting pass: additive/omni light passes must not add skyRef/ripple/fog. */
+    if (k->f.light == 1 && !k->f.omni) {
     sb_add(&fsw, " { float wetBase = clamp(uWet.x, 0.0, 1.0);\n");
     sb_add(&fsw, "   float wetEff = clamp(uWet.x * 1.55, 0.0, 1.0);\n");
     sb_add(&fsw, "   float roadWet = wetEff * step(0.5, uWet.w);\n");
@@ -1704,6 +1706,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.18);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
+    }
     /* the alpha cut of this program: its own test flag and the material's reference
        (a sticky global function is what hid the whole world once) */
     /* the cutout test on the base map's alpha (the vertex colour's alpha is baked lighting) */
@@ -1841,7 +1844,20 @@ static void prog_set_uniforms(GfxProg *p) {
         float w[4];
         w[0] = g_wet[0]; w[1] = g_wet[1]; w[2] = g_wet[2]; w[3] = g_wet[3];
         /* Additive headlight/beam passes (dst ONE) must not receive wet skyRef/fog. */
-        if (g_blend_on && g_blend_dst == 2) { w[0] = 0.0f; w[1] = 0.0f; }
+        if (g_blend_on && g_blend_dst == 2) {
+            static int wet_additive_logged = 0;
+            w[0] = 0.0f; w[1] = 0.0f;
+            if (!wet_additive_logged) {
+                wet_additive_logged = 1;
+                MF_GL_LOGI("gles: wet suppressed for additive pass (blend src=%d dst=%d)", g_blend_src, g_blend_dst);
+            }
+        } else if (w[0] > 0.001f) {
+            static int wet_active_logged = 0;
+            if (!wet_active_logged) {
+                wet_active_logged = 1;
+                MF_GL_LOGI("gles: wet active on base pass (wet=%.3f blend=%d src=%d dst=%d)", w[0], g_blend_on, g_blend_src, g_blend_dst);
+            }
+        }
         glUniform4fv(p->uWet, 1, w);
     }
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
