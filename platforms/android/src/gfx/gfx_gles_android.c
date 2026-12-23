@@ -1120,8 +1120,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float a = 0.0;\n"
             "  float rCap = clamp(0.10 + uSky[23].w * 0.22, 0.14, 0.65);\n"
             "  float useAng = smoothstep(0.01, rCap, rxy);\n"
+            "  vec3 edir = normalize(vE);\n"
             "  float rCenter = length(vNdc);\n"
-            "  float centerMask = 1.0 - smoothstep(0.02, 0.55, rCenter);\n"
+            "  float centerMask = 1.0 - smoothstep(0.0, 0.60, rCenter);\n"
             "  for (int i = 0; i < 2; i++) {\n"
             "    float fi = float(i);\n"
             "    float ci = floor(sx / colw - fi * 0.5) + fi * 0.5;\n"
@@ -1161,8 +1162,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  }\n"
             "  /* Forward-rushing center streaks so accelerating drives through rain in front view. */\n"
             "  if (centerMask > 0.001) {\n"
-            "    float csx = vViewDir.x * 2.5;\n"
-            "    float csv = vViewDir.y * 2.0;\n"
+            "    vec2 cdir = normalize(edir.xy + vec2(0.0001, 0.0));\n"
+            "    float csx = (vNdc.x * cdir.x + vNdc.y * cdir.y) * 3.0;\n"
+            "    float csv = (vNdc.y * cdir.x - vNdc.x * cdir.y) * 2.0 + vNdc.y * 1.5;\n"
             "    for (int k = 0; k < 2; k++) {\n"
             "      float fk = float(k);\n"
             "      float ck = floor(csx / colw - fk * 0.5) + fk * 0.5;\n"
@@ -1173,10 +1175,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "      if (sk_hash(vec2(ck + 5.13, cellk)) > rain * share) continue;\n"
             "      float xk = (ck + 0.2 + 0.6 * sk_hash(vec2(cellk, ck + 1.7))) * colw;\n"
             "      float dxk = abs(csx - xk);\n"
-            "      float covk = (1.0 - smoothstep(0.20 * fw, 0.90 * fw, dxk)) * 0.75;\n"
+            "      float covk = (1.0 - smoothstep(0.20 * fw, 1.0 * fw, dxk)) * 0.85;\n"
             "      float alongk = (vvk - cellk * perk) / max(slen, 0.08);\n"
             "      covk *= smoothstep(0.0, 0.10, alongk) * (1.0 - smoothstep(0.45, 1.0, alongk));\n"
-            "      a = max(a, covk * centerMask * 0.85);\n"
+            "      a = max(a, covk * centerMask);\n"
             "    }\n"
             "  }\n"
             "  vec3 lit = mix(uSky[0].rgb, vec3(0.90, 0.95, 1.0), 0.55);\n"
@@ -1260,45 +1262,59 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  spray = mix(spray, vec3(0.82, 0.86, 0.92), 0.20);\n"
             "  float nearFade = smoothstep(0.3, 1.5, vDist);\n"
             "  float groundFade = smoothstep(0.6, 2.5, vDist);\n"
+            "  float clock = uSky[22].z;\n"
             "  float a = 0.0;\n"
             "  if (shp > 7.5 && shp < 8.5) {\n"
             "    /* ~Spray Drops: parcel of a few drops (desktop case 8) */\n"
             "    vec2 P = vec2((vE.x * 2.0 - 1.0) * vQ.x, (vE.y * 2.0 - 1.0) * vQ.y);\n"
             "    float px = 0.003;\n"
+            "    float rr = length(P / max(vQ.x, 0.001));\n"
+            "    float soft = pow(1.0 - smoothstep(0.0, 1.0, rr), 1.8);\n"
             "    for (int i = 0; i < 9; i++) {\n"
             "      if (float(i) >= N) break;\n"
             "      vec2 o = (vec2(sp_h(seed, float(i)), sp_h(seed, float(i) + 31.0)) * 2.0 - 1.0) * (1.2 * vQ.z);\n"
             "      float d = vK.y * (0.85 + 0.3 * sp_h(seed, float(i) + 57.0));\n"
-            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.30 * (1.0 - a);\n"
+            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.28 * (1.0 - a);\n"
             "    }\n"
+            "    a *= (0.65 + 0.35 * soft);\n"
             "  } else if (shp > 9.5) {\n"
-            "    /* ~Spray Drops mist parcel: approximate as soft streak field */\n"
+            "    /* ~Spray Drops mist parcel: soft turbulent mist */\n"
             "    vec2 P = (vE.xy * 2.0 - 1.0) * vQ.x;\n"
             "    float px = 0.003;\n"
+            "    float rr = length(P / max(vQ.x, 0.001));\n"
+            "    float soft = pow(1.0 - smoothstep(0.0, 1.0, rr), 1.8);\n"
+            "    float mist = 0.55 + 0.45 * sin(P.x * 18.0 + clock * 2.2 + seed * 9.0) * sin(P.y * 14.0 - clock * 1.7 + seed * 7.0);\n"
             "    float dens = clamp(vQ.z, 0.0, 12.0);\n"
             "    for (int i = 0; i < 6; i++) {\n"
             "      if (float(i) >= dens) break;\n"
             "      vec2 o = (vec2(sp_h(seed, float(i) * 2.0), sp_h(seed, float(i) * 2.0 + 17.0)) * 2.0 - 1.0) * max(vQ.y, 0.001);\n"
             "      float d = max(vK.y, 0.0005);\n"
-            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.14 * (1.0 - a);\n"
+            "      a += sp_seg(P, o - 0.5 * vK.zw, o + 0.5 * vK.zw, d * 0.5, px) * 0.12 * (1.0 - a);\n"
             "    }\n"
+            "    a = max(a, soft * 0.10 * mist * clamp(dens * 0.15, 0.0, 1.0));\n"
+            "    a *= (0.70 + 0.30 * soft);\n"
             "  } else {\n"
             "    /* Ground impact splash: tiny crisp micro-splash (no big stamped ring). */\n"
             "    vec2 q = vE.xy * 2.0 - 1.0;\n"
             "    float rr = length(q);\n"
-            "    float tick = exp(-rr * rr * 900.0) * 0.85;\n"
+            "    float life = clamp(vC.a, 0.0, 1.0);\n"
+            "    float phase = fract(seed * 11.37 + life * 0.73);\n"
+            "    float grow = 0.35 + 0.65 * phase;\n"
+            "    float fade = smoothstep(1.0, 0.15, phase);\n"
+            "    float tick = exp(-rr * rr * (900.0 / (grow * grow))) * 0.75 * fade;\n"
+            "    float ring = exp(-pow(abs(rr - 0.18 * grow) * 14.0, 2.0)) * 0.35 * fade;\n"
             "    float dots = 0.0;\n"
             "    for (int di = 0; di < 4; di++) {\n"
             "      float fi = float(di);\n"
             "      float ang = fi * 1.5707963 + seed * 6.2831853;\n"
-            "      float rad = 0.015 + 0.02 * fract(sin(fi * 12.7 + seed * 41.3) * 43758.5453);\n"
+            "      float rad = (0.012 + 0.045 * phase) * (0.75 + 0.25 * fract(sin(fi * 12.7 + seed * 41.3) * 43758.5453));\n"
             "      vec2 p = vec2(cos(ang), sin(ang)) * rad;\n"
             "      float d2d = length(q - p);\n"
-            "      dots += exp(-d2d * d2d * 1400.0) * 0.35;\n"
+            "      dots += exp(-d2d * d2d * (1200.0 / grow)) * 0.35 * fade;\n"
             "    }\n"
-            "    a = (tick + dots) * clamp(vC.a, 0.0, 1.0);\n"
+            "    a = (tick + ring + dots) * life;\n"
             "  }\n"
-            "  if (shp < 7.5) { a *= groundFade; spray = vec3(0.95, 0.98, 1.0); } else { a *= nearFade; }\n"
+            "  if (shp < 7.5) { a *= groundFade; spray = vec3(0.95, 0.98, 1.0); } else { a *= nearFade; spray = mix(spray, vec3(0.84, 0.88, 0.92), 0.35); }\n"
             "  a = clamp(a, 0.0, 0.65);\n"
             "  if (a <= 0.003) discard;\n"
             "  gl_FragColor = vec4(spray, a);\n"
@@ -1377,24 +1393,28 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    float rad = 1.0 + 0.12 * (mix(n0, n1, fa * fa * (3.0 - 2.0 * fa)) - 0.5);\n"
             "    float d = length(q) / max(rad, 0.001);\n"
             "    float cov = 1.0 - smoothstep(0.75, 1.0, d);\n"
-            "    if (cov <= 0.002) discard;\n"
+            "    if (cov <= 0.01) discard;\n"
             "    float nz = sqrt(clamp(1.0 - d * d, 0.0, 1.0));\n"
             "    float fr = 0.02 + 0.98 * pow(1.0 - nz, 5.0);\n"
             "    vec2 g = vC.xy * 2.0 - 1.0;\n"
             "    vec2 dg = q / max(rad, 0.001) - g;\n"
             "    float gl = exp(-dot(dg, dg) * 30.0);\n"
             "    col = mix(kT.rgb, kE.rgb, fr) + kS.rgb * gl;\n"
-            "    al = cov * vK.z;\n"
+            "    col = max(col, vec3(0.45, 0.52, 0.60));\n"
+            "    al = cov * vK.z * 0.85;\n"
             "  } else {\n"
             "    float r = length(u);\n"
             "    float wd = 0.2 * max(vK.y, 0.001);\n"
             "    float ring = 1.0 - smoothstep(0.0, wd, abs(r - vK.y));\n"
-            "    if (ring <= 0.002) discard;\n"
-            "    col = mix(kE.rgb, vec3(0.92, 0.96, 1.0), 0.35);\n"
-            "    al = ring * vK.z * 0.85;\n"
+            "    if (ring <= 0.01) discard;\n"
+            "    col = mix(kE.rgb, vec3(0.92, 0.96, 1.0), 0.55);\n"
+            "    col = max(col, vec3(0.55, 0.62, 0.70));\n"
+            "    al = ring * vK.z * 0.75;\n"
             "  }\n"
             "  col = mix(kF.rgb, col, vC.z);\n"
-            "  gl_FragColor = vec4(col, clamp(al, 0.0, 1.0));\n"
+            "  al *= smoothstep(0.0, 0.08, vC.z);\n"
+            "  if (al <= 0.01) discard;\n"
+            "  gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(al, 0.0, 1.0));\n"
             "}\n");
         prog11 = prog_compile(svs, sfs, "sky11-drips");
         if (!prog11) return 0;
@@ -1464,9 +1484,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float body = (1.0 - r2) * 0.10;\n"
             "  float lens = (1.0 - smoothstep(0.0, 1.0, r2));\n"
             "  vec3 col = mix(bg, bg * 0.92 + vec3(0.06,0.07,0.08), 0.25 * lens);\n"
-            "  col += vec3(glint * 0.38 + rim * 0.16 + body);\n"
+            "  col = mix(col, vec3(0.75, 0.82, 0.90), 0.12 * lens);\n"
+            "  col += vec3(glint * 0.38 + rim * 0.25 + body);\n"
             "  col = mix(col, bg * 0.94, edge * 0.18);\n"
-            "  float a = clamp((0.42 * lens + rim * 0.18 + glint * 0.18 + edge * 0.08) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.70);\n"
+            "  float a = clamp((0.42 * lens + rim * 0.20 + glint * 0.20 + edge * 0.08) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -1665,36 +1686,34 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       }\n");
     sb_add(&fsw, "       float pmask = clamp(puddle, 0.0, 1.0);\n");
     sb_add(&fsw, "       float graze = pow(1.0 - ndv, 3.5);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.34, roadWet * (0.65 + 0.35 * up));\n");
+    sb_add(&fsw, "       float rv = 0.92 + 0.08 * sin(vWPos.x * 0.18 + vWPos.z * 0.21) * cos(vWPos.z * 0.11 - vWPos.x * 0.07);\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * (0.34 * rv), roadWet * (0.65 + 0.35 * up));\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.14, pmask);\n");
     sb_add(&fsw, "       vec3 skyRef = vec3(0.58, 0.66, 0.78);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.62);\n");
     sb_add(&fsw, "       o.rgb += (0.05 + 0.45 * spec) * fres * (roadWet * 0.25 + pmask * 0.35) * skyRef;\n");
     sb_add(&fsw, "     }\n");
-    sb_add(&fsw, "     if (carWet > 0.01 || wetBase > 0.01) {\n");
+    sb_add(&fsw, "     /* Car wet only outside road-wet pass to avoid stamping beads onto track/ground. */\n");
+    sb_add(&fsw, "     if (uWet.w < 0.5 && (uWet.x > 0.01 || uWet.y > 0.01)) {\n");
     sb_add(&fsw, "       float cw = clamp(max(uWet.x, uWet.y) * 2.2, 0.0, 1.0);\n");
-    sb_add(&fsw, "       cw = max(cw, carWet);\n");
     sb_add(&fsw, "       float coat = 0.14 + 0.86 * pow(max(dot(Nv, Hv), 0.0), 72.0);\n");
     sb_add(&fsw, "       float gloss = (0.10 + 0.85 * spec + 0.85 * coat) * fres;\n");
-    sb_add(&fsw, "       /* Multi-scale water beads (world-space) visible on stationary and moving car. */\n");
-    sb_add(&fsw, "       vec2 uvA = vWPos.xz / 0.09 + vWPos.yx * 1.5;\n");
-    sb_add(&fsw, "       vec2 cA = floor(uvA); vec2 fA = fract(uvA) - 0.5;\n");
-    sb_add(&fsw, "       float hA = fract(sin(dot(cA, vec2(12.9898,78.233))) * 43758.5453);\n");
-    sb_add(&fsw, "       vec2 oA = vec2(hA - 0.5, fract(hA * 17.0) - 0.5) * 0.35;\n");
-    sb_add(&fsw, "       float dA = length(fA - oA);\n");
-    sb_add(&fsw, "       float beadA = smoothstep(0.22, 0.03, dA) * step(0.34, hA);\n");
-    sb_add(&fsw, "       float rimA = smoothstep(0.26, 0.18, dA) * (1.0 - smoothstep(0.18, 0.10, dA));\n");
-    sb_add(&fsw, "       vec2 uvB = vWPos.xz / 0.05 + vWPos.yz * 2.0;\n");
-    sb_add(&fsw, "       vec2 cB = floor(uvB); vec2 fB = fract(uvB) - 0.5;\n");
-    sb_add(&fsw, "       float hB = fract(sin(dot(cB, vec2(41.12,17.93))) * 43758.5453);\n");
-    sb_add(&fsw, "       vec2 oB = vec2(hB - 0.5, fract(hB * 29.0) - 0.5) * 0.30;\n");
-    sb_add(&fsw, "       float dB = length(fB - oB);\n");
-    sb_add(&fsw, "       float beadB = smoothstep(0.18, 0.02, dB) * step(0.42, hB);\n");
-    sb_add(&fsw, "       float rimB = smoothstep(0.22, 0.15, dB) * (1.0 - smoothstep(0.15, 0.08, dB));\n");
-    sb_add(&fsw, "       float dropMask = (beadA * 0.55 + rimA * 0.30 + beadB * 0.40 + rimB * 0.20) * (0.45 + 0.55 * max(abs(Nv.y), 0.0));\n");
+    sb_add(&fsw, "       /* Animated water beads/streaks (no square floor grid), driven by uWet.z time. */\n");
+    sb_add(&fsw, "       float t = uWet.z;\n");
+    sb_add(&fsw, "       vec3 wp = vWPos * 3.2;\n");
+    sb_add(&fsw, "       float w1 = sin(wp.x * 2.1 + sin(wp.z * 1.7 + t * 0.35) * 1.6 + t * 0.25);\n");
+    sb_add(&fsw, "       float w2 = sin(wp.z * 2.8 + sin(wp.x * 2.3 - t * 0.28) * 1.4 + wp.y * 1.5);\n");
+    sb_add(&fsw, "       float w3 = sin((wp.x + wp.z) * 3.9 + sin(wp.y * 4.2 + t * 0.50) * 0.8);\n");
+    sb_add(&fsw, "       float w4 = sin(wp.x * 7.3 - t * 1.2 + sin(wp.z * 5.1 + t * 0.4) * 0.9);\n");
+    sb_add(&fsw, "       float drop = smoothstep(0.72, 0.96, w1 * w2 * 0.75 + w3 * 0.35);\n");
+    sb_add(&fsw, "       float micro = smoothstep(0.78, 0.98, w4 * 0.6 + w2 * 0.4);\n");
+    sb_add(&fsw, "       float streak = smoothstep(0.58, 0.94, sin(wp.x * 1.4 + sin(wp.z * 0.9) * 2.0) * sin(wp.y * 9.0 - t * 1.8 + sin(wp.x * 2.4) * 0.7));\n");
+    sb_add(&fsw, "       float dropMask = (drop * 0.55 + micro * 0.25 + streak * 0.20) * (0.45 + 0.55 * max(abs(Nv.y), 0.15));\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.68, cw * 0.65);\n");
-    sb_add(&fsw, "       o.rgb += gloss * cw * vec3(0.72,0.79,0.88) * 0.95;\n");
-    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.20 + 0.90 * pow(max(dot(Nv, Hv), 0.0), 28.0)) * vec3(0.88,0.93,0.98);\n");
+    sb_add(&fsw, "       vec3 wetRef = vec3(0.72, 0.79, 0.88);\n");
+    sb_add(&fsw, "       o.rgb += gloss * cw * wetRef * 0.95;\n");
+    sb_add(&fsw, "       o.rgb += dropMask * cw * (0.18 + 0.90 * pow(max(dot(Nv, Hv), 0.0), 28.0)) * vec3(0.88,0.93,0.98);\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, wetRef, fres * cw * 0.10);\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
@@ -1994,8 +2013,14 @@ static int g_scr_copy_w = 0, g_scr_copy_h = 0;
 static unsigned gles_screen_copy(void) {
     GLint vp[4];
     GLint prev_tex = 0;
+    GLint fbo = 0;
     if (!g_inited) return 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
     glGetIntegerv(GL_VIEWPORT, vp);
+    /* Don't overwrite scene copy from offscreen mirror/cockpit FBOs or tiny viewports. */
+    if (fbo != 0 || vp[2] < 800 || vp[3] < 600) {
+        return (g_scr_copy_tex && g_scr_copy_w > 0 && g_scr_copy_h > 0) ? (unsigned)g_scr_copy_tex : 0;
+    }
     if (vp[2] <= 0 || vp[3] <= 0) return 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
     if (!g_scr_copy_tex) glGenTextures(1, &g_scr_copy_tex);
