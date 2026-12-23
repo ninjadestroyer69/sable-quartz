@@ -972,6 +972,7 @@ struct GfxProg {
     int sky_kind;
     GLint uSky;
     GLint uWet;
+    GLint uPuddle, uWmap, uWmap2, uWaterTable, uWaterAtlas;
     int cube_unit;
     GLint uBone;
     GLint uW0, uW1, uW2;
@@ -981,6 +982,10 @@ static GfxProg g_prog_stub; /* for a mod's shader: no GL program, the basic path
 /* The last per-material values, set as uniforms at the draw. */
 static GfxMatParams g_mat;
 static float g_wet[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+static float g_puddle[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+static float g_wmap[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+static float g_wmap2[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+static unsigned g_water_tex[2] = {0u, 0u};
 static GfxFrameParams g_frame_par;
 static unsigned g_maps_tex[RS_COUNT];
 static int g_maps_unit[RS_COUNT];
@@ -1103,7 +1108,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  float ang = atan(vE.y, vE.x);\n"
             "  float sx = ang * R;\n"
             "  float sv = vE.z * max(uSky[22].y, 0.001);\n"
-            "  float fw = 0.0045;\n"
+            "  float fw = 0.0055;\n"
             "  float colw = 0.07 + 0.035 * layer;\n"
             "  float a = 0.0;\n"
             "  for (int i = 0; i < 2; i++) {\n"
@@ -1115,15 +1120,15 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "    float cell = floor(vv / per);\n"
             "    if (sk_hash(vec2(ci + 0.71, cell)) > rain * share) continue;\n"
             "    float x0 = (ci + 0.15 + 0.7 * sk_hash(vec2(cell, ci + 3.3))) * colw;\n"
-            "    float wid = max(0.0022, fw);\n"
+            "    float wid = max(0.0030, fw);\n"
             "    float dx = abs(sx - x0);\n"
-            "    float cover = (1.0 - smoothstep(0.22 * wid, 0.70 * wid, dx)) * (0.0018 / wid);\n"
+            "    float cover = (1.0 - smoothstep(0.30 * wid, 0.85 * wid, dx)) * 0.85;\n"
             "    float along = (vv - cell * per) / slen;\n"
-            "    cover *= smoothstep(0.0, 0.12, along) * (1.0 - smoothstep(0.50, 1.0, along));\n"
+            "    cover *= smoothstep(0.0, 0.10, along) * (1.0 - smoothstep(0.45, 1.0, along));\n"
             "    a = max(a, cover);\n"
             "  }\n"
-            "  vec3 lit = mix(uSky[0].rgb, vec3(0.88, 0.93, 0.98), 0.5);\n"
-            "  float alpha = clamp(a * uSky[0].a * 0.90, 0.0, 0.60);\n"
+            "  vec3 lit = mix(uSky[0].rgb, vec3(0.90, 0.95, 1.0), 0.55);\n"
+            "  float alpha = clamp(a * max(uSky[0].a, 0.35) * 1.10, 0.0, 0.75);\n"
             "  if (alpha <= 0.0015) discard;\n"
             "  gl_FragColor = vec4(lit, alpha);\n"
             "}\n");
@@ -1293,13 +1298,15 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "  vec2 d = vUv;\n"
             "  float r2 = dot(d,d);\n"
             "  if (r2 > 1.0) discard;\n"
-            "  float edge = smoothstep(1.0, 0.55, r2);\n"
             "  vec2 center = vK.xy * 0.5 + 0.5;\n"
-            "  vec2 uv = clamp(center + d * 0.03, 0.001, 0.999);\n"
+            "  vec2 uv = center + d * 0.035;\n"
+            "  uv.y = 1.0 - uv.y;\n" /* glCopyTexImage2D is bottom-up */
+            "  uv = clamp(uv, 0.001, 0.999);\n"
             "  vec3 bg = texture2D(uMap0, uv).rgb;\n"
-            "  float hi = pow(max(0.0, 1.0 - r2), 6.0) * 0.25;\n"
-            "  vec3 col = bg * (0.92 + 0.08 * edge) + vec3(hi);\n"
-            "  float a = clamp(edge * (0.18 + 0.35 * max(vK.w, 0.0)), 0.0, 0.55);\n"
+            "  float rim = smoothstep(0.78, 1.0, r2) * (1.0 - smoothstep(0.98, 1.0, r2));\n"
+            "  float hi = pow(max(0.0, 1.0 - r2), 8.0) * 0.10;\n"
+            "  vec3 col = bg + vec3(hi + rim * 0.10);\n"
+            "  float a = clamp((0.04 + rim * 0.20 + hi * 0.15) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.28);\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -1312,6 +1319,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             p9->uFog = -1; p9->uFogM = -1; p9->uFogColor = -1; p9->uOn = -1;
             p9->uAtFunc = -1; p9->uAtRef = -1; p9->uTestOn = -1; p9->uRef = -1;
             p9->uBone = -1; p9->uW0 = -1; p9->uW1 = -1; p9->uW2 = -1; p9->uSky = -1; p9->uWet = -1;
+            p9->uPuddle = -1; p9->uWmap = -1; p9->uWmap2 = -1; p9->uWaterTable = -1; p9->uWaterAtlas = -1;
             for (_i = 0; _i < RS_COUNT; _i++) p9->uMap[_i] = -1;
             for (_i = 0; _i < GFX_OMNI_MAX; _i++) { p9->uOp[_i] = -1; p9->uOc[_i] = -1; }
         }
@@ -1349,7 +1357,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&vsw, "attribute vec4 aCol;\n");
     for (i = 0; i < n_uv; i++) sb_add(&vsw, "attribute vec2 aUV%d;\n", i);
     if (k->tangents) sb_add(&vsw, "attribute vec3 aTan; attribute vec3 aBin;\n");
-    sb_add(&vsw, "uniform mat4 uMVP; uniform mat4 uMV;\n");
+    sb_add(&vsw, "uniform mat4 uMVP; uniform mat4 uMV; uniform mat4 uModel;\n");
     sb_add(&vsw, "uniform vec3 vSun; uniform vec4 vAmb; uniform vec3 vDif; uniform vec4 vSpc;\n");
     sb_add(&vsw, "uniform vec4 vFog; uniform float vFogM;\n");
     if (k->f.omni) {
@@ -1362,6 +1370,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         sb_add(&vsw, "uniform vec4 vBone[192];\n#define SKIN_ROW(j) int((j) * 3.0)\n");
     }
     sb_add(&vsw, "varying vec4 oCol;\nvarying vec4 oN;\n");
+    sb_add(&vsw, "varying vec3 vWPos;\nvarying vec3 vVPos;\n");
     if (nd.e) sb_add(&vsw, "varying vec3 oE;\n");
     { int use5 = nd.tframe || nd.tlight || nd.vh || nd.vs || k->f.spec || k->f.bump;
       int use6 = nd.tframe || nd.et || nd.vr || k->f.bump;
@@ -1384,6 +1393,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     else sb_add(&vsw, " vec3 tg = vec3(0.0);\n vec3 bn = vec3(0.0);\n");
     sb_add(&vsw, " vec4 col = aCol;\n");
     for (i = 0; i < n_uv; i++) sb_add(&vsw, " vUV%d = aUV%d;\n", i, i);
+    sb_add(&vsw, " vWPos = (uModel * vec4(%s, 1.0)).xyz;\n", k->skin ? "sp" : "aPos");
+    sb_add(&vsw, " vVPos = pe.xyz;\n");
     sb_add(&vsw, " gl_Position = uMVP * vec4(%s, 1.0);\n", k->skin ? "sp" : "aPos");
     body[0] = 0;
     shader_vertex_body(k, body, sizeof(body));
@@ -1395,6 +1406,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n");
     sb_cg_defs(&fsw);
     sb_add(&fsw, "varying vec4 oCol;\nvarying vec4 oN;\n");
+    sb_add(&fsw, "varying vec3 vWPos;\nvarying vec3 vVPos;\n");
     if (nd.e) sb_add(&fsw, "varying vec3 oE;\n");
     if (use5_o) sb_add(&fsw, "varying vec3 o5;\n");
     if (use6_o) sb_add(&fsw, "varying vec3 o6;\n");
@@ -1407,6 +1419,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
     sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
     sb_add(&fsw, "uniform vec4 uWet;\n");
+    sb_add(&fsw, "uniform vec4 uPuddle; uniform vec4 uWmap; uniform vec4 uWmap2;\n");
+    sb_add(&fsw, "uniform sampler2D uWaterTable; uniform sampler2D uWaterAtlas;\n");
     if (k->f.omni) {
         sb_add(&fsw, "uniform float vOn;\n");
         for (i = 0; i < GFX_OMNI_MAX; i++)
@@ -1458,7 +1472,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     vec3 sunv = fSun;\n");
     sb_add(&fsw, "     float sl = length(sunv);\n");
     sb_add(&fsw, "     sunv = (sl > 0.0001) ? (sunv / sl) : vec3(0.0, 1.0, 0.0);\n");
-    sb_add(&fsw, "     vec3 Vv = vec3(0.0, 0.0, 1.0);\n");
+    sb_add(&fsw, "     float vVlen = length(vVPos);\n");
+    sb_add(&fsw, "     vec3 Vv = (vVlen > 0.0001) ? (-vVPos / vVlen) : vec3(0.0, 0.0, 1.0);\n");
     sb_add(&fsw, "     vec3 Hv = normalize(Vv + sunv);\n");
     sb_add(&fsw, "     float ndv = max(dot(Nv, Vv), 0.0);\n");
     sb_add(&fsw, "     float spec = pow(max(dot(Nv, Hv), 0.0), 28.0);\n");
@@ -1466,8 +1481,31 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     float up = clamp(abs(Nv.y), 0.0, 1.0);\n");
     sb_add(&fsw, "     if (roadWet > 0.001) {\n");
     sb_add(&fsw, "       float puddle = smoothstep(0.35, 0.95, roadWet) * (0.35 + 0.65 * up);\n");
-    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * 0.42, roadWet * (0.65 + 0.35 * up));\n");
-    sb_add(&fsw, "       o.rgb += (0.08 + 0.55 * spec) * fres * (roadWet * 0.55 + puddle * 0.75) * vec3(0.60,0.66,0.74);\n");
+    sb_add(&fsw, "       if (uPuddle.x > 0.001 && uWmap2.z > 0.5 && uWmap2.w > 0.5) {\n");
+    sb_add(&fsw, "         vec2 g = (vWPos.xz - uWmap.xy) * uWmap.z;\n");
+    sb_add(&fsw, "         vec2 tf = floor(g * 0.0625);\n");
+    sb_add(&fsw, "         if (tf.x >= 0.0 && tf.y >= 0.0 && tf.x < uWmap2.z && tf.y < uWmap2.w) {\n");
+    sb_add(&fsw, "           vec2 tuv = (tf + 0.5) / uWmap2.zw;\n");
+    sb_add(&fsw, "           vec4 e = texture2D(uWaterTable, tuv);\n");
+    sb_add(&fsw, "           if (e.a > 0.5) {\n");
+    sb_add(&fsw, "             vec4 b = floor(e * 255.0 + 0.5);\n");
+    sb_add(&fsw, "             vec2 slot = vec2(b.x + mod(b.z, 16.0) * 256.0, b.y + floor(b.z / 16.0) * 256.0);\n");
+    sb_add(&fsw, "             vec2 auv = (slot * 18.0 + 1.0 + (g - tf * 16.0)) / uWmap2.xy;\n");
+    sb_add(&fsw, "             vec4 a = texture2D(uWaterAtlas, auv);\n");
+    sb_add(&fsw, "             float d = a.r * 25.5;\n");
+    sb_add(&fsw, "             if (d > 0.001) {\n");
+    sb_add(&fsw, "               float n1 = fract(sin(dot(floor(vWPos.xz / max(uPuddle.w,0.001)), vec2(12.9898,78.233))) * 43758.5453);\n");
+    sb_add(&fsw, "               float edge = d - uPuddle.y + uPuddle.z * (2.0 * n1 - 1.0);\n");
+    sb_add(&fsw, "               float pdepth = smoothstep(0.0, 0.4, edge);\n");
+    sb_add(&fsw, "               puddle = max(puddle, pdepth);\n");
+    sb_add(&fsw, "             }\n");
+    sb_add(&fsw, "           }\n");
+    sb_add(&fsw, "         }\n");
+    sb_add(&fsw, "       }\n");
+    sb_add(&fsw, "       float pmask = clamp(puddle, 0.0, 1.0);\n");
+    sb_add(&fsw, "       o.rgb = mix(o.rgb, o.rgb * mix(0.55, 0.22, pmask), roadWet * (0.55 + 0.45 * up));\n");
+    sb_add(&fsw, "       vec3 skyRef = vec3(0.76, 0.81, 0.89);\n");
+    sb_add(&fsw, "       o.rgb += fres * (0.10 + 0.75 * spec) * (roadWet * 0.35 + pmask * 1.10) * skyRef;\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "     if (carWet > 0.01) {\n");
     sb_add(&fsw, "       float coat = 0.10 + 0.90 * pow(max(dot(Nv, Hv), 0.0), 80.0);\n");
@@ -1540,6 +1578,11 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW1 = glGetUniformLocation(prog, "fW1");
     p->uW2 = glGetUniformLocation(prog, "fW2");
     p->uWet = glGetUniformLocation(prog, "uWet");
+    p->uPuddle = glGetUniformLocation(prog, "uPuddle");
+    p->uWmap = glGetUniformLocation(prog, "uWmap");
+    p->uWmap2 = glGetUniformLocation(prog, "uWmap2");
+    p->uWaterTable = glGetUniformLocation(prog, "uWaterTable");
+    p->uWaterAtlas = glGetUniformLocation(prog, "uWaterAtlas");
     p->n_maps = 0;
     p->cube_unit = (k->f.cube && unit[RS_CUBE] >= 0) ? unit[RS_CUBE] : -1;
     if (k->f.light == 0 && k->f.combo[0] == 'k') p->is_sky = 1;
@@ -1593,6 +1636,20 @@ static void prog_set_uniforms(GfxProg *p) {
     if (p->uKz >= 0) glUniform1f(p->uKz, g_mat.kz);
     if (p->uTint >= 0) glUniform4fv(p->uTint, 1, g_mat.tint);
     if (p->uWet >= 0) glUniform4fv(p->uWet, 1, g_wet);
+    if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
+    if (p->uWmap >= 0) glUniform4fv(p->uWmap, 1, g_wmap);
+    if (p->uWmap2 >= 0) glUniform4fv(p->uWmap2, 1, g_wmap2);
+    if (p->uWaterTable >= 0) {
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, (g_water_tex[0] && g_puddle[0] > 0.001f) ? g_water_tex[0] : 0);
+        glUniform1i(p->uWaterTable, 6);
+    }
+    if (p->uWaterAtlas >= 0) {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, (g_water_tex[1] && g_puddle[0] > 0.001f) ? g_water_tex[1] : 0);
+        glUniform1i(p->uWaterAtlas, 7);
+    }
+    if ((p->uWaterTable >= 0 || p->uWaterAtlas >= 0)) glActiveTexture(GL_TEXTURE0);
     gl_check("u:m4");
     gl_check("u:mat");
     if (p->uSun >= 0) {
@@ -1711,12 +1768,16 @@ static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
 static void gles_sun_shadow_set(const GfxSunShadow *s) {
     if (s) {
-        g_wet[0] = s->wet[0];
-        g_wet[1] = s->wet[1];
-        g_wet[2] = s->wet[2];
-        g_wet[3] = s->wet[3];
+        g_wet[0] = s->wet[0]; g_wet[1] = s->wet[1]; g_wet[2] = s->wet[2]; g_wet[3] = s->wet[3];
+        g_puddle[0] = s->puddle[0]; g_puddle[1] = s->puddle[1]; g_puddle[2] = s->puddle[2]; g_puddle[3] = s->puddle[3];
+        g_wmap[0] = s->wmap[0]; g_wmap[1] = s->wmap[1]; g_wmap[2] = s->wmap[2]; g_wmap[3] = s->wmap[3];
+        g_wmap2[0] = s->wmap2[0]; g_wmap2[1] = s->wmap2[1]; g_wmap2[2] = s->wmap2[2]; g_wmap2[3] = s->wmap2[3];
+        g_water_tex[0] = s->water_tex[0]; g_water_tex[1] = s->water_tex[1];
     } else {
-        g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
+        /* Keep wetness/rain for car draws; clear only the road-wet-pass flag. */
+        g_wet[3] = 0.0f;
+        g_puddle[0] = 0.0f;
+        g_water_tex[0] = g_water_tex[1] = 0u;
     }
 }
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }
