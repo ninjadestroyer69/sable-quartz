@@ -2112,7 +2112,17 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_wet_last_src = -999.0f;
         }
     } else {
-        /* Keep wet state latched during rain; car draws use gfx_car_wet_pass(). */
+        /* No sun shadow payload: clear wet/reflection state to avoid leaking into showroom/menus. */
+        g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
+        g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
+        g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
+        g_wmap2[0] = g_wmap2[1] = g_wmap2[2] = g_wmap2[3] = 0.0f;
+        g_water_tex[0] = g_water_tex[1] = 0u;
+        g_wet3_saved = 0.0f;
+        g_wet_last_src = -999.0f;
+        g_mf_refl_ready = 0;
+        g_mf_refl_mode = 0;
+        g_mf_refl_tex = 0;
     }
 }
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }
