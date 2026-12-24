@@ -2172,10 +2172,10 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_water_tex[0] = g_water_tex[1] = 0u;
             g_wet3_saved = 0.0f;
             g_wet_last_src = -999.0f;
+            g_mf_refl_ready = 0;
+            g_mf_refl_mode = 0;
+            g_mf_refl_tex = 0;
         }
-        g_mf_refl_ready = 0;
-        g_mf_refl_mode = 0;
-        g_mf_refl_tex = 0;
     }
 }
 static void gles_scene_light_set(const GfxSceneLight *l) { (void)l; }
