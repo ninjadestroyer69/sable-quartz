@@ -1692,9 +1692,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "           vec2 ruv = rc.xy / rc.w * 0.5 + 0.5;\n");
     sb_add(&fsw, "           ruv += (1.0 - pmask) * 0.003 * vec2(sin(vWPos.x * 9.0 + vWPos.z * 4.0), cos(vWPos.z * 8.0 - vWPos.x * 3.0));\n");
     sb_add(&fsw, "           if (ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) {\n");
-    sb_add(&fsw, "             float rk = clamp((0.20 + 0.80 * pow(1.0 - ndv, 2.0)) * (0.55 + 0.45 * pmask), 0.0, 0.85);\n");
-    sb_add(&fsw, "             /* only mapped road puddle areas for now (no grass/gravel/buildings) */\n");
-    sb_add(&fsw, "             o.rgb = mix(o.rgb, texture2D(uRefl, ruv).rgb, rk * roadWet * roadMask * smoothstep(0.02, 0.20, pmapMask));\n");
+    sb_add(&fsw, "             float rk = clamp((0.10 + 0.45 * pow(1.0 - ndv, 2.0)) * (0.35 + 0.65 * pmask), 0.0, 0.40);\n");
+    sb_add(&fsw, "             /* only mapped road puddle/wet areas for now (no grass/gravel/buildings), subtle so tarmac shows */\n");
+    sb_add(&fsw, "             o.rgb = mix(o.rgb, texture2D(uRefl, ruv).rgb, rk * roadWet * roadMask * smoothstep(0.05, 0.35, pmapMask));\n");
     sb_add(&fsw, "           }\n");
     sb_add(&fsw, "         }\n");
     sb_add(&fsw, "       }\n");
