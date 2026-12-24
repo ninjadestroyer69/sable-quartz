@@ -311,6 +311,9 @@ int rainfx_lens_draw(const RainLensIn *in) {
         int k;
         /* near: a soft bump of radius 0.07 of the view's height, twice as large at its birth; far: 0.03 */
         R = in->mode == 1 ? 0.032f * (1.0f + expf(-q->age / 0.1f)) : 0.014f;
+#ifdef __ANDROID__
+        R *= 0.6f; /* smaller drops on a tablet screen */
+#endif
         for (k = 0; k < 4; k++) {
             uint32_t white = 0xFFFFFFFFu;
             float *o = v + k * LENS_VF;
