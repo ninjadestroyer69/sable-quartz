@@ -307,6 +307,7 @@ public class MFactorActivity extends SDLActivity {
 
     /** MENU / SHOT / EDIT stacked on the left edge (large tap targets). */
     private void addChips() {
+        if (true) return; // SimControls draws its own buttons
         try {
             FrameLayout root = (FrameLayout) getWindow().getDecorView();
             LinearLayout col = new LinearLayout(this);
@@ -460,6 +461,15 @@ public class MFactorActivity extends SDLActivity {
     }
 
     private void addControls() {
+        if (true) { // the sim-racing layout replaces the old one below
+            SimControls.add(this, new SimControls.Input() {
+                @Override public void key(int sc, boolean down) { nativeKey(sc, down); }
+                @Override public void steer(float v) { nativeSteer(v); }
+                @Override public void look(float x, float y) { nativeLook(x, y); }
+                @Override public void menu() { showManagePage(); }
+            });
+            return;
+        }
         try {
             LookPad look = new LookPad(this);
             FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(dp(120), dp(120));

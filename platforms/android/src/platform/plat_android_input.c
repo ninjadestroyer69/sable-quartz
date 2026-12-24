@@ -126,6 +126,15 @@ JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeSteer(
     (void)env; (void)cls;
     g_touch_steer = v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v;
     g_touch_steer_set = 1;
+    {   /* also press the arrow keys, so the game can map the stick as keys and steer with it */
+        static int held; /* -1 left, 1 right */
+        int now = g_touch_steer < -0.3f ? -1 : g_touch_steer > 0.3f ? 1 : 0;
+        if (now != held) {
+            if (held) Java_com_mfactor_openrfactor_MFactorActivity_nativeKey(env, cls, held < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT, 0);
+            if (now) Java_com_mfactor_openrfactor_MFactorActivity_nativeKey(env, cls, now < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT, 1);
+            held = now;
+        }
+    }
 }
 JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeLook(JNIEnv *env, jclass cls, jfloat x, jfloat y) {
     (void)env; (void)cls;
