@@ -994,6 +994,7 @@ struct GfxProg {
     int sky_kind;
     GLint uSky;
     GLint uWet; GLint uClip, uRefl, uReflM, uReflOn;
+    GLint uDim; /* rain darkening of the scenery */
     GLint uPuddle, uWmap, uWmap2, uWaterTable, uWaterAtlas;
     int cube_unit;
     GLint uBone;
@@ -1091,6 +1092,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog = prog_compile(svs, sfs, "sky");
         if (!prog) return &g_prog_stub;
         p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
+    if (p) p->uDim = -1;
         if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
         p->prog = prog;
         p->is_sky = 1;
@@ -1191,6 +1193,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog4 = prog_compile(svs, sfs, "sky4-rain");
         if (!prog4) return 0;
         p4 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p4) p4->uClip = p4->uRefl = p4->uReflM = p4->uReflOn = -1;
+    if (p4) p4->uDim = -1;
         if (!p4) { glDeleteProgram(prog4); return 0; }
         {
             int _i;
@@ -1315,6 +1318,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog5 = prog_compile(svs, sfs, "sky5-spray");
         if (!prog5) return 0;
         p5 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p5) p5->uClip = p5->uRefl = p5->uReflM = p5->uReflOn = -1;
+    if (p5) p5->uDim = -1;
         if (!p5) { glDeleteProgram(prog5); return 0; }
         {
             int _i;
@@ -1408,6 +1412,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog11 = prog_compile(svs, sfs, "sky11-drips");
         if (!prog11) return 0;
         p11 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p11) p11->uClip = p11->uRefl = p11->uReflM = p11->uReflOn = -1;
+    if (p11) p11->uDim = -1;
         if (!p11) { glDeleteProgram(prog11); return 0; }
         {
             int _i;
@@ -1489,6 +1494,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog9 = prog_compile(svs, sfs, name);
         if (!prog9) return 0;
         p9 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p9) p9->uClip = p9->uRefl = p9->uReflM = p9->uReflOn = -1;
+    if (p9) p9->uDim = -1;
         if (!p9) { glDeleteProgram(prog9); return 0; }
         {
             int _i;
@@ -1597,6 +1603,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
     sb_add(&fsw, "uniform vec4 uWet;\n");
     sb_add(&fsw, "uniform vec4 uClip; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn;\n");
+    sb_add(&fsw, "uniform float uDim;\n");
     sb_add(&fsw, "uniform vec4 uPuddle; uniform vec4 uWmap; uniform vec4 uWmap2;\n");
     sb_add(&fsw, "uniform sampler2D uWaterTable; uniform sampler2D uWaterAtlas;\n");
     if (k->f.omni) {
@@ -1788,6 +1795,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
         /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        /* rain: the lift above keeps scenery at full brightness, so darken it after */
+        sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb *= 1.0 - 0.38 * uDim;\n");
         #ifdef MF_RECOVER_BLACK_TEXELS
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         #endif
@@ -1799,6 +1808,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!prog) return &g_prog_stub;
 
     p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
+    if (p) p->uDim = -1;
     if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
     p->prog = prog;
     p->uMVP = glGetUniformLocation(prog, "uMVP");
@@ -1843,6 +1853,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW2 = glGetUniformLocation(prog, "fW2");
     p->uWet = glGetUniformLocation(prog, "uWet");
     p->uClip = glGetUniformLocation(prog, "uClip");
+    p->uDim = glGetUniformLocation(prog, "uDim");
     p->uRefl = glGetUniformLocation(prog, "uRefl");
     p->uReflM = glGetUniformLocation(prog, "uReflM");
     p->uReflOn = glGetUniformLocation(prog, "uReflOn");
@@ -1952,6 +1963,12 @@ static void prog_set_uniforms(GfxProg *p) {
             }
         }
         glUniform4fv(p->uWet, 1, w);
+    }
+    /* from the weather itself, so fences and other passes with no wet road effect darken too */
+    if (p->uDim >= 0) {
+        float dim = g_wet[0] * 3.0f;
+        if (g_blend_on && (g_blend_dst == 2 || g_blend_src == 2)) dim = 0.0f; /* lamps and glows stay */
+        glUniform1f(p->uDim, dim > 1.0f ? 1.0f : dim < 0.0f ? 0.0f : dim);
     }
     if (p->uClip >= 0) {
         static const float keep_all[4] = {0.0f, 0.0f, 0.0f, 1.0f};
