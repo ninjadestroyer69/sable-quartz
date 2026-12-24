@@ -1655,6 +1655,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "     if (roadWet > 0.001) {\n");
     sb_add(&fsw, "       float roadMask = smoothstep(0.15, 0.55, up);\n");
     sb_add(&fsw, "       float puddle = smoothstep(0.20, 0.90, roadWet) * (0.35 + 0.65 * up) * roadMask;\n");
+    sb_add(&fsw, "       float pmapMask = 0.0;\n");
     sb_add(&fsw, "       if (uPuddle.x > 0.001 && uWmap2.z > 0.5 && uWmap2.w > 0.5) {\n");
     sb_add(&fsw, "         vec2 g = (vWPos.xz - uWmap.xy) * uWmap.z;\n");
     sb_add(&fsw, "         vec2 tf = floor(g * 0.0625);\n");
@@ -1673,6 +1674,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "               float edge = d - uPuddle.y + uPuddle.z * (2.0 * nedge - 1.0);\n");
     sb_add(&fsw, "               float pdepth = smoothstep(-0.10, 0.35, edge);\n");
     sb_add(&fsw, "               puddle = max(puddle, pdepth);\n");
+    sb_add(&fsw, "               pmapMask = max(pmapMask, pdepth);\n");
     sb_add(&fsw, "             }\n");
     sb_add(&fsw, "           }\n");
     sb_add(&fsw, "         }\n");
@@ -1691,7 +1693,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "           ruv += (1.0 - pmask) * 0.003 * vec2(sin(vWPos.x * 9.0 + vWPos.z * 4.0), cos(vWPos.z * 8.0 - vWPos.x * 3.0));\n");
     sb_add(&fsw, "           if (ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) {\n");
     sb_add(&fsw, "             float rk = clamp((0.20 + 0.80 * pow(1.0 - ndv, 2.0)) * (0.55 + 0.45 * pmask), 0.0, 0.85);\n");
-    sb_add(&fsw, "             o.rgb = mix(o.rgb, texture2D(uRefl, ruv).rgb, rk * roadWet * roadMask);\n");
+    sb_add(&fsw, "             /* only mapped road puddle areas for now (no grass/gravel/buildings) */\n");
+    sb_add(&fsw, "             o.rgb = mix(o.rgb, texture2D(uRefl, ruv).rgb, rk * roadWet * roadMask * smoothstep(0.02, 0.20, pmapMask));\n");
     sb_add(&fsw, "           }\n");
     sb_add(&fsw, "         }\n");
     sb_add(&fsw, "       }\n");
