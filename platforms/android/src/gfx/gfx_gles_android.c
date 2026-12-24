@@ -2181,7 +2181,7 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
     } else {
         /* NULL sun shadow: keep wet latched during race/mirror passes, but clear
            when outside active reflection/car-pass to avoid showroom/menu leak. */
-        if (!g_car_wet_pass && g_mf_refl_mode == 0 && !g_mf_refl_ready) {
+        if (!g_car_wet_pass && g_mf_refl_mode == 0) {
             g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
             g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
             g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
