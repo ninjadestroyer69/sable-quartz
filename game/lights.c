@@ -704,6 +704,11 @@ int lights_view_pass(const float eye[3], const float view[16], int in_mirror) {
         glview_projection(air->proj);
     }
     if (!g_ncar || (in_mirror && !g_mirror_beams)) return 0;
+#ifdef __ANDROID__
+    /* Android GLES has no headlight projector implementation (gles_prog_projector is empty),
+       so skip the projector pass to avoid white scenery in rain races with AI cars. */
+    return 0;
+#endif
     t0 = prof_now();
     for (i = 0; i < g_ncar; i++) {
         const Car *c = &g_car[i];
