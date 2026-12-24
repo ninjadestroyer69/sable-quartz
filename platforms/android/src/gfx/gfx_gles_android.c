@@ -1769,13 +1769,13 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float kh = fract(sin(dot(floor(kq), vec2(39.346, 11.135))) * 43758.5453);\n");
     sb_add(&fsw, "       float kl = fract(uWet.z * 1.8 + kh * 5.0);\n");
     sb_add(&fsw, "       float kr = 1.0 - smoothstep(0.03, 0.10, abs(length(fract(kq) - 0.5) - kl * 0.35));\n");
-    sb_add(&fsw, "       o.rgb += kr * max(1.0 - kl * 2.2, 0.0) * step(0.82, kh) * top * cw * 0.12;\n");
+    sb_add(&fsw, "       o.rgb += kr * max(1.0 - kl * 2.2, 0.0) * step(0.82, kh) * top * cw * 0.06;\n");
     /* splash rings on the car's top, spreading and fading */
     sb_add(&fsw, "       vec2 zq = vWPos.xz * 16.0 + 1.3;\n");
     sb_add(&fsw, "       float zh = fract(sin(dot(floor(zq), vec2(27.619, 57.583))) * 43758.5453);\n");
     sb_add(&fsw, "       float zl = fract(uWet.z * 1.6 + zh * 11.0);\n");
     sb_add(&fsw, "       float zr = 1.0 - smoothstep(0.03, 0.09, abs(length(fract(zq) - 0.5) - 0.08 - zl * 0.32));\n");
-    sb_add(&fsw, "       o.rgb += zr * (1.0 - zl) * step(0.55, zh) * top * cw * 0.30;\n");
+    sb_add(&fsw, "       o.rgb += zr * (1.0 - zl) * step(0.55, zh) * top * cw * 0.12;\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
@@ -2162,8 +2162,17 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_wet_last_src = -999.0f;
         }
     } else {
-        /* Keep wet state latched during rain; car draws use gfx_car_wet_pass().
-           Clear reflection capture state only to avoid stale reflection leaking. */
+        /* NULL sun shadow: keep wet latched during race/mirror passes, but clear
+           when outside active reflection/car-pass to avoid showroom/menu leak. */
+        if (!g_car_wet_pass && g_mf_refl_mode == 0 && !g_mf_refl_ready) {
+            g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
+            g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
+            g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
+            g_wmap2[0] = g_wmap2[1] = g_wmap2[2] = g_wmap2[3] = 0.0f;
+            g_water_tex[0] = g_water_tex[1] = 0u;
+            g_wet3_saved = 0.0f;
+            g_wet_last_src = -999.0f;
+        }
         g_mf_refl_ready = 0;
         g_mf_refl_mode = 0;
         g_mf_refl_tex = 0;
