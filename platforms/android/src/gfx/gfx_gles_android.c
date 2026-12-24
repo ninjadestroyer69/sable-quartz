@@ -1681,7 +1681,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "             if (d > 0.001) {\n");
     sb_add(&fsw, "               float nedge = 0.5 + 0.25 * sin(vWPos.x * 0.45) * cos(vWPos.z * 0.45) + 0.15 * sin(vWPos.x * 0.13 + vWPos.z * 0.17) + 0.10 * cos(vWPos.x * 0.07 - vWPos.z * 0.11);\n");
     sb_add(&fsw, "               float edge = d - uPuddle.y + uPuddle.z * (2.0 * nedge - 1.0);\n");
-    sb_add(&fsw, "               float pdepth = smoothstep(-0.10, 0.35, edge);\n");
+    sb_add(&fsw, "               float pdepth = smoothstep(-0.18, 0.45, edge);\n");
+    sb_add(&fsw, "               vec2 lf = fract(g * 0.0625);\n");
+    sb_add(&fsw, "               float edgeFade = smoothstep(0.0, 0.12, lf.x) * smoothstep(0.0, 0.12, lf.y) * smoothstep(0.0, 0.12, 1.0 - lf.x) * smoothstep(0.0, 0.12, 1.0 - lf.y);\n");
+    sb_add(&fsw, "               pdepth *= edgeFade;\n");
     sb_add(&fsw, "               puddle = max(puddle, pdepth);\n");
     sb_add(&fsw, "               pmapMask = max(pmapMask, pdepth);\n");
     sb_add(&fsw, "             }\n");
@@ -1713,10 +1716,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       if (vVlen < 30.0) {\n");
     sb_add(&fsw, "         vec2 rq = vWPos.xz * 4.0;\n");
     sb_add(&fsw, "         float rh = fract(sin(dot(floor(rq), vec2(12.9898, 78.233))) * 43758.5453);\n");
-    sb_add(&fsw, "         float rl = fract(uWet.z * 1.6 + rh * 9.0);\n");
+    sb_add(&fsw, "         float rl = fract(uWet.z * 1.2 + rh * 9.0);\n");
     sb_add(&fsw, "         vec2 rc2 = fract(rq) - 0.5 - (vec2(fract(rh * 17.0), fract(rh * 31.0)) - 0.5) * 0.3;\n");
-    sb_add(&fsw, "         float rg = 1.0 - smoothstep(0.015, 0.06, abs(length(rc2) - rl * 0.33));\n");
-    sb_add(&fsw, "         o.rgb += rg * (1.0 - rl) * step(0.4, rh) * roadWet * roadMask * (1.0 - vVlen / 30.0) * 0.28;\n");
+    sb_add(&fsw, "         float rg = 1.0 - smoothstep(0.015, 0.05, abs(length(rc2) - rl * 0.30));\n");
+    sb_add(&fsw, "         o.rgb += rg * (1.0 - rl) * step(0.72, rh) * roadWet * roadMask * (1.0 - vVlen / 30.0) * 0.10;\n");
     sb_add(&fsw, "       }\n");
     sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.35) * wetEff * roadMask;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
@@ -1735,12 +1738,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       mfNoLift = 1.0;\n");
     sb_add(&fsw, "       float up = Nv.y;\n");
     sb_add(&fsw, "       float top = clamp((abs(up) - 0.4) * 2.5, 0.0, 1.0);\n");
-    /* drops on the top: domes that land, sit and dry */
+    /* drops on the top: domes that land, sit and dry (subtle) */
     sb_add(&fsw, "       vec2 tg = vWPos.xz * 24.0;\n");
     sb_add(&fsw, "       float th = fract(sin(dot(floor(tg), vec2(12.9898, 78.233))) * 43758.5453);\n");
-    sb_add(&fsw, "       float life = fract(uWet.z * 0.6 + th * 7.0);\n");
+    sb_add(&fsw, "       float life = fract(uWet.z * 0.45 + th * 7.0);\n");
     sb_add(&fsw, "       vec2 td = (fract(tg) - 0.5 - (vec2(fract(th * 13.0), fract(th * 29.0)) - 0.5) * 0.4) / 0.28;\n");
-    sb_add(&fsw, "       float tm = (1.0 - smoothstep(0.6, 1.0, length(td))) * step(0.45, th) * (1.0 - smoothstep(0.7, 1.0, life)) * top;\n");
+    sb_add(&fsw, "       float tm = (1.0 - smoothstep(0.6, 1.0, length(td))) * step(0.72, th) * (1.0 - smoothstep(0.7, 1.0, life)) * top;\n");
     /* streaks on the sides, running down and, with speed, back */
     sb_add(&fsw, "       vec2 sq = vec2(vWPos.x + vWPos.z, -vWPos.y);\n");
     sb_add(&fsw, "       sq.x += sq.y * clamp(carSpeed / 40.0, 0.0, 1.5);\n");
@@ -1748,7 +1751,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float ch = fract(sin(col_ * 91.345) * 47453.32);\n");
     sb_add(&fsw, "       float run = fract(sq.y * 3.0 - uWet.z * (0.35 + ch * 0.7 + carSpeed * 0.02) + ch);\n");
     sb_add(&fsw, "       float across = (fract(sq.x * 30.0) - 0.5) / 0.22;\n");
-    sb_add(&fsw, "       float sm = (1.0 - smoothstep(0.4, 1.0, abs(across))) * smoothstep(0.45, 0.95, run) * step(0.6, ch) * (1.0 - top);\n");
+    sb_add(&fsw, "       float sm = (1.0 - smoothstep(0.4, 1.0, abs(across))) * smoothstep(0.45, 0.95, run) * step(0.78, ch) * (1.0 - top);\n");
     sb_add(&fsw, "       float m = clamp(tm + sm, 0.0, 1.0);\n");
     sb_add(&fsw, "       vec2 dn = td * tm + vec2(across, 0.0) * sm;\n");
     sb_add(&fsw, "       vec3 nf = normalize(Nv + vec3(dn, 0.0) * 0.6 * m);\n");
@@ -1758,14 +1761,14 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       vec3 env = mix(vec3(0.04, 0.045, 0.05), vec3(0.45, 0.49, 0.55), smoothstep(-0.15, 0.35, rv.y));\n");
     sb_add(&fsw, "       o.rgb = mfPaint * (1.0 - 0.35 * cw) * (1.0 - F * cw) + env * F * cw;\n");
     sb_add(&fsw, "       float hl = max(dot(nf, Hv), 0.0);\n");
-    sb_add(&fsw, "       o.rgb += mix(pow(hl, 80.0) * 0.35, pow(hl, 250.0) * 1.2, m) * cw;\n");
-    sb_add(&fsw, "       o.rgb += m * cw * env * 0.18;\n");
+    sb_add(&fsw, "       o.rgb += mix(pow(hl, 80.0) * 0.20, pow(hl, 250.0) * 0.45, m) * cw;\n");
+    sb_add(&fsw, "       o.rgb += m * cw * env * 0.08;\n");
     /* splashes where drops hit the car's top: a short bright crown */
     sb_add(&fsw, "       vec2 kq = vWPos.xz * 11.0 + 3.7;\n");
     sb_add(&fsw, "       float kh = fract(sin(dot(floor(kq), vec2(39.346, 11.135))) * 43758.5453);\n");
-    sb_add(&fsw, "       float kl = fract(uWet.z * 2.5 + kh * 5.0);\n");
-    sb_add(&fsw, "       float kr = 1.0 - smoothstep(0.03, 0.12, abs(length(fract(kq) - 0.5) - kl * 0.4));\n");
-    sb_add(&fsw, "       o.rgb += kr * max(1.0 - kl * 2.0, 0.0) * step(0.6, kh) * top * cw * 0.5;\n");
+    sb_add(&fsw, "       float kl = fract(uWet.z * 1.8 + kh * 5.0);\n");
+    sb_add(&fsw, "       float kr = 1.0 - smoothstep(0.03, 0.10, abs(length(fract(kq) - 0.5) - kl * 0.35));\n");
+    sb_add(&fsw, "       o.rgb += kr * max(1.0 - kl * 2.2, 0.0) * step(0.82, kh) * top * cw * 0.12;\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
