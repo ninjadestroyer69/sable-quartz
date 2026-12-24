@@ -13046,7 +13046,8 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
         }
         shader_frame(&rf);
 #ifdef __ANDROID__
-        mf_refl_view(g_wet_view ? 1 : (!g_in_mirror && !g_refl_draw) ? 2 : 0, rf.view, g_wv.plane);
+        /* allow wet reflections in mirror too (not during reflection capture pass) */
+        mf_refl_view(g_wet_view ? 1 : (!g_refl_draw ? 2 : 0), rf.view, g_wv.plane);
 #endif
         /* The scene's omni lights in this view's eye space; the groups' lists are taken again (spec_eclairage 2.2). */
         omni_view(m);
