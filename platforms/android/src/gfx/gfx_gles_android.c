@@ -1744,6 +1744,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float life = fract(uWet.z * 0.45 + th * 7.0);\n");
     sb_add(&fsw, "       vec2 td = (fract(tg) - 0.5 - (vec2(fract(th * 13.0), fract(th * 29.0)) - 0.5) * 0.4) / 0.28;\n");
     sb_add(&fsw, "       float tm = (1.0 - smoothstep(0.6, 1.0, length(td))) * step(0.72, th) * (1.0 - smoothstep(0.7, 1.0, life)) * top;\n");
+    sb_add(&fsw, "       tm = 0.0;\n"); /* no filled dots: the splash rings below take their place */
     /* streaks on the sides, running down and, with speed, back */
     sb_add(&fsw, "       vec2 sq = vec2(vWPos.x + vWPos.z, -vWPos.y);\n");
     sb_add(&fsw, "       sq.x += sq.y * clamp(carSpeed / 40.0, 0.0, 1.5);\n");
@@ -1769,6 +1770,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float kl = fract(uWet.z * 1.8 + kh * 5.0);\n");
     sb_add(&fsw, "       float kr = 1.0 - smoothstep(0.03, 0.10, abs(length(fract(kq) - 0.5) - kl * 0.35));\n");
     sb_add(&fsw, "       o.rgb += kr * max(1.0 - kl * 2.2, 0.0) * step(0.82, kh) * top * cw * 0.12;\n");
+    /* splash rings on the car's top, spreading and fading */
+    sb_add(&fsw, "       vec2 zq = vWPos.xz * 16.0 + 1.3;\n");
+    sb_add(&fsw, "       float zh = fract(sin(dot(floor(zq), vec2(27.619, 57.583))) * 43758.5453);\n");
+    sb_add(&fsw, "       float zl = fract(uWet.z * 1.6 + zh * 11.0);\n");
+    sb_add(&fsw, "       float zr = 1.0 - smoothstep(0.03, 0.09, abs(length(fract(zq) - 0.5) - 0.08 - zl * 0.32));\n");
+    sb_add(&fsw, "       o.rgb += zr * (1.0 - zl) * step(0.55, zh) * top * cw * 0.30;\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
     /* the alpha cut of this program: its own test flag and the material's reference
