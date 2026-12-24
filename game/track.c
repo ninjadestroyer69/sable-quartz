@@ -1843,6 +1843,11 @@ static void banim_make(Batch *b, const GmtMaterial *m, const MeshReq *req) {
    target's turn of the rows included), its picture's and its depth's textures; the main view's eye (its scene's
    groups); the plane's height; its count and its time on the processor for the "wet:" line. */
 static int g_wet_view;
+#ifdef __ANDROID__
+/* gfx_gles_android.c */
+void mf_refl_view(int mode, const float view[16], float plane_y);
+void mf_refl_picture(unsigned tex);
+#endif
 static struct {
     GlTarget t;
     int on;
@@ -13040,6 +13045,9 @@ void track_draw(float x, float y, float w, float h, const float eye[3], const fl
             memcpy(g_wv.proj, rf.proj, sizeof(g_wv.proj));
         }
         shader_frame(&rf);
+#ifdef __ANDROID__
+        mf_refl_view(g_wet_view ? 1 : (!g_in_mirror && !g_refl_draw) ? 2 : 0, rf.view, g_wv.plane);
+#endif
         /* The scene's omni lights in this view's eye space; the groups' lists are taken again (spec_eclairage 2.2). */
         omni_view(m);
         g_omni_view++;
@@ -14505,7 +14513,13 @@ int track_wet_view(const float eye[3], const float target[3], const float *up, f
     int tw, th, zone;
     uint64_t t0;
     g_wv.on = 0;
+#ifdef __ANDROID__
+    /* the GLES wet road does not depend on the PC's wet options */
+    mf_refl_picture(0);
+    if (!g_loaded) return 0;
+#else
     if (!g_loaded || !port_on(PORT_WET_MIRROR_VIEW) || !port_on(PORT_WET_REFLECTIONS) || !port_on(PORT_WET_TRACK_LOOK)) return 0;
+#endif
     if (!(weather_wet_on() > 0.01f || weather_rain() > 0.0f || (port_on(PORT_PUDDLES) && water_any()))) return 0;
     plane = wet_view_plane(eye, target, fallback);
     if (eye[1] - plane < 0.05f || w < 32.0f || h < 32.0f) return 0;
@@ -14550,6 +14564,11 @@ int track_wet_view(const float eye[3], const float target[3], const float *up, f
     glview_target_bind(0, 0);
     gfx_gpu_zone(zone);
     g_wv.us += prof_now() - t0;
+#ifdef __ANDROID__
+    /* GLES2 has no depth copy here: the colour picture alone is the reflection */
+    mf_refl_picture(g_wv.color);
+    return 1;
+#endif
     if (!g_wv.depth) {
         g_wv.fails++;
         return 0;

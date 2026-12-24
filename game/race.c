@@ -14668,7 +14668,9 @@ static void wet_view_cars(void *ctx) {
 /* The wet ground's own view before the main view (~Wet Mirror View): from the main camera (c: the centre's picture of
    three, the last), its plane the ground it looks at (under the watched car where no ground answers). */
 static void wet_view_exec(const MainView *c) {
+#ifndef __ANDROID__
     if (!port_on(PORT_WET_MIRROR_VIEW) || !port_on(PORT_WET_REFLECTIONS)) return;
+#endif
     if (g_dp.cockpit_view) spin_set_view(SPIN_VIEW_COCKPIT);
     /* the cars' LODs from the main camera (draw_posed) */
     g_x_eye = g_dp.eye;

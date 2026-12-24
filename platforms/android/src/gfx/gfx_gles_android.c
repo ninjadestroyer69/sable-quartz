@@ -532,6 +532,24 @@ static void gles_clear(unsigned what, const float rgba[4]) {
     if (g_fbo_bound) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 }
 static float g_proj[16], g_mv[16];
+/* Wet road reflection: the mirrored view's picture, sampled by the main view's road.
+   Mode 0 other views, 1 drawing the mirrored view, 2 drawing the main view. */
+static int g_mf_refl_mode, g_mf_refl_ready;
+static unsigned g_mf_refl_tex;
+static float g_mf_refl_view[16], g_mf_refl_vp[16], g_mf_main_view[16], g_mf_refl_plane[4];
+void mf_refl_view(int mode, const float view[16], float plane_y) {
+    g_mf_refl_mode = mode;
+    if (mode == 1) {
+        const float *v = view;
+        memcpy(g_mf_refl_view, v, sizeof(g_mf_refl_view));
+        /* keep only what is above the road (in eye space): culling is off here, the ground would hide all */
+        g_mf_refl_plane[0] = v[4]; g_mf_refl_plane[1] = v[5]; g_mf_refl_plane[2] = v[6];
+        g_mf_refl_plane[3] = -(v[4]*v[12] + v[5]*v[13] + v[6]*v[14]) - (plane_y + 0.1f);
+    } else if (mode == 2) {
+        memcpy(g_mf_main_view, view, sizeof(g_mf_main_view));
+    }
+}
+void mf_refl_picture(unsigned tex) { g_mf_refl_tex = tex; g_mf_refl_ready = tex != 0; g_mf_refl_mode = 0; }
 static int g_blend_on = 0;
 static int g_blend_src = 2; /* GFX_ONE */
 static int g_blend_dst = 1; /* GFX_ZERO */
@@ -975,7 +993,7 @@ struct GfxProg {
     int is_sky;
     int sky_kind;
     GLint uSky;
-    GLint uWet;
+    GLint uWet; GLint uClip, uRefl, uReflM, uReflOn;
     GLint uPuddle, uWmap, uWmap2, uWaterTable, uWaterAtlas;
     int cube_unit;
     GLint uBone;
@@ -1072,7 +1090,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         prog = prog_compile(svs, sfs, "sky");
         if (!prog) return &g_prog_stub;
-        p = (GfxProg *)calloc(1, sizeof(GfxProg));
+        p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
         if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
         p->prog = prog;
         p->is_sky = 1;
@@ -1172,7 +1190,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         prog4 = prog_compile(svs, sfs, "sky4-rain");
         if (!prog4) return 0;
-        p4 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        p4 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p4) p4->uClip = p4->uRefl = p4->uReflM = p4->uReflOn = -1;
         if (!p4) { glDeleteProgram(prog4); return 0; }
         {
             int _i;
@@ -1296,7 +1314,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         prog5 = prog_compile(svs, sfs, "sky5-spray");
         if (!prog5) return 0;
-        p5 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        p5 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p5) p5->uClip = p5->uRefl = p5->uReflM = p5->uReflOn = -1;
         if (!p5) { glDeleteProgram(prog5); return 0; }
         {
             int _i;
@@ -1389,7 +1407,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         prog11 = prog_compile(svs, sfs, "sky11-drips");
         if (!prog11) return 0;
-        p11 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        p11 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p11) p11->uClip = p11->uRefl = p11->uReflM = p11->uReflOn = -1;
         if (!p11) { glDeleteProgram(prog11); return 0; }
         {
             int _i;
@@ -1461,7 +1479,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
         if (!prog9) return 0;
-        p9 = (GfxProg *)calloc(1, sizeof(GfxProg));
+        p9 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p9) p9->uClip = p9->uRefl = p9->uReflM = p9->uReflOn = -1;
         if (!p9) { glDeleteProgram(prog9); return 0; }
         {
             int _i;
@@ -1569,6 +1587,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform vec3 fW0; uniform vec3 fW1; uniform vec3 fW2;\n");
     sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
     sb_add(&fsw, "uniform vec4 uWet;\n");
+    sb_add(&fsw, "uniform vec4 uClip; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn;\n");
     sb_add(&fsw, "uniform vec4 uPuddle; uniform vec4 uWmap; uniform vec4 uWmap2;\n");
     sb_add(&fsw, "uniform sampler2D uWaterTable; uniform sampler2D uWaterAtlas;\n");
     if (k->f.omni) {
@@ -1586,6 +1605,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (use5_o) sb_add(&fsw, "#define vS o5\n#define vH o5\n#define vL o5\n#define vT o5\n");
 
     sb_add(&fsw, "void main() {\n");
+    sb_add(&fsw, " if (dot(vec4(vVPos, 1.0), uClip) < 0.0) discard;\n float mfNoLift = 0.0;\n");
     for (i = 0; i < RS_COUNT; i++) {
         int uvi = k->uv[i];
         if (i == RS_CUBE) continue;
@@ -1663,6 +1683,18 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       vec3 skyRef = vec3(0.62, 0.70, 0.80);\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, skyRef, graze * pmask * 0.28 * roadMask);\n");
     sb_add(&fsw, "       o.rgb += (0.05 + 0.60 * spec) * fres * (roadWet * 0.22 + pmask * 0.20) * roadMask * skyRef;\n");
+    sb_add(&fsw, "       mfNoLift = step(0.05, roadWet * roadMask);\n");
+    sb_add(&fsw, "       if (uReflOn > 0.5) {\n");
+    sb_add(&fsw, "         vec4 rc = uReflM * vec4(vVPos, 1.0);\n");
+    sb_add(&fsw, "         if (rc.w > 0.0) {\n");
+    sb_add(&fsw, "           vec2 ruv = rc.xy / rc.w * 0.5 + 0.5;\n");
+    sb_add(&fsw, "           ruv += (1.0 - pmask) * 0.003 * vec2(sin(vWPos.x * 9.0 + vWPos.z * 4.0), cos(vWPos.z * 8.0 - vWPos.x * 3.0));\n");
+    sb_add(&fsw, "           if (ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) {\n");
+    sb_add(&fsw, "             float rk = clamp((0.20 + 0.80 * pow(1.0 - ndv, 2.0)) * (0.55 + 0.45 * pmask), 0.0, 0.85);\n");
+    sb_add(&fsw, "             o.rgb = mix(o.rgb, texture2D(uRefl, ruv).rgb, rk * roadWet * roadMask);\n");
+    sb_add(&fsw, "           }\n");
+    sb_add(&fsw, "         }\n");
+    sb_add(&fsw, "       }\n");
     sb_add(&fsw, "       /* Organic non-grid raindrop ripples/splash ticks on road (no floor() grid). */\n");
     sb_add(&fsw, "       float rt = uWet.z;\n");
     sb_add(&fsw, "       vec2 rp = vWPos.xz * 1.35;\n");
@@ -1714,7 +1746,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     }
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
         /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
-        sb_add(&fsw, " o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         #ifdef MF_RECOVER_BLACK_TEXELS
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         #endif
@@ -1725,7 +1757,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     prog = prog_compile(vs, fs, what);
     if (!prog) return &g_prog_stub;
 
-    p = (GfxProg *)calloc(1, sizeof(GfxProg));
+    p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
     if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
     p->prog = prog;
     p->uMVP = glGetUniformLocation(prog, "uMVP");
@@ -1769,6 +1801,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW1 = glGetUniformLocation(prog, "fW1");
     p->uW2 = glGetUniformLocation(prog, "fW2");
     p->uWet = glGetUniformLocation(prog, "uWet");
+    p->uClip = glGetUniformLocation(prog, "uClip");
+    p->uRefl = glGetUniformLocation(prog, "uRefl");
+    p->uReflM = glGetUniformLocation(prog, "uReflM");
+    p->uReflOn = glGetUniformLocation(prog, "uReflOn");
     p->uPuddle = glGetUniformLocation(prog, "uPuddle");
     p->uWmap = glGetUniformLocation(prog, "uWmap");
     p->uWmap2 = glGetUniformLocation(prog, "uWmap2");
@@ -1875,6 +1911,33 @@ static void prog_set_uniforms(GfxProg *p) {
             }
         }
         glUniform4fv(p->uWet, 1, w);
+    }
+    if (p->uClip >= 0) {
+        static const float keep_all[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        glUniform4fv(p->uClip, 1, g_mf_refl_mode == 1 ? g_mf_refl_plane : keep_all);
+        if (g_mf_refl_mode == 1) mat_mul(g_mf_refl_vp, g_proj, g_mf_refl_view);
+    }
+    {
+        int on = g_mf_refl_mode == 2 && g_mf_refl_ready;
+        if (p->uReflOn >= 0) glUniform1f(p->uReflOn, on ? 1.0f : 0.0f);
+        /* its own unit always, so the sampler never shares one with a cube map */
+        if (p->uRefl >= 0) glUniform1i(p->uRefl, 8);
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, on ? (GLuint)g_mf_refl_tex : 0);
+        glActiveTexture(GL_TEXTURE0);
+        if (on && p->uReflM >= 0) {
+            float inv[16], m[16];
+            const float *v = g_mf_main_view;
+            int i, j;
+            memset(inv, 0, sizeof(inv));
+            for (i = 0; i < 3; i++) {
+                for (j = 0; j < 3; j++) inv[j*4+i] = v[i*4+j];
+                inv[12+i] = -(v[i*4]*v[12] + v[i*4+1]*v[13] + v[i*4+2]*v[14]);
+            }
+            inv[15] = 1.0f;
+            mat_mul(m, g_mf_refl_vp, inv);
+            glUniformMatrix4fv(p->uReflM, 1, GL_FALSE, m);
+        }
     }
     if (p->uPuddle >= 0) glUniform4fv(p->uPuddle, 1, g_puddle);
     if (p->uWmap >= 0) glUniform4fv(p->uWmap, 1, g_wmap);
