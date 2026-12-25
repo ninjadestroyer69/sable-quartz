@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - ams1-gmt
+      - cht-compatibility
     paths:
       - '.github/workflows/android-apk.yml'
       - 'platforms/android-app/**'
