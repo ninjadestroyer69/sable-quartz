@@ -14287,6 +14287,8 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
         feel_begin();
         piece_begin();
     }
+    {
+        int miss_logged = 0;
     for (i = 0; i < g_ld_reqs.n; i++) {
         uint8_t *owned = 0;
         size_t bytes_size = 0;
@@ -14296,7 +14298,15 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
         /* Port load peak: a big GMT is read into the block the track keeps for it (track_scratch_alloc), and the file
            goes as soon as it is parsed, before its meshes join the model. */
         owned = mas_search_read_alloc(&g_search, r->file, &bytes_size, track_scratch_alloc, track_scratch_free);
-        if (owned || pull_named(r->file, &owned, &bytes_size)) {
+        if (!owned && !pull_named(r->file, &owned, &bytes_size)) {
+            if (miss_logged < 8) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "spin miss: %s", r->file);
+                glview_log(msg);
+                miss_logged++;
+            }
+        }
+        if (owned) {
             /* A file of the track's block stays whole; one of the heap may be cut as it is read (~Mesh File Shrink:
                RallyWorld's safety car body, 25.6 MiB, at the start of a race). */
             int parsed, hull = hull_wanted(r), scratch = track_scratch_holds(owned), light = LIGHT_NONE;
