@@ -693,6 +693,8 @@ typedef struct SpinModel {
     float flow_center[3];
     float steer_pivot[3];
     int steer_pivot_found;
+    float helmet_pivot[3];
+    int helmet_pivot_found;
     char activate[24], deactivate[24];
     /* The pieces that can come off, by PHYS_GONE_* bit (spin_part_model, spin_piece_shape). */
     SpinPiece piece[PHYS_GONE_N];
@@ -3662,6 +3664,7 @@ static void clear_model(void) {
         g_m->piece[i].inst = -1;
     }
     g_steer_pivot_found = 0;
+    g_m->helmet_pivot_found = 0;
     g_activate[0] = g_deactivate[0] = 0;
     /* g7: display modes and wipers (spec_retros_cockpit 3, 5). */
     g_m->disp_roles_ok = 0;
@@ -11802,6 +11805,30 @@ static void steering_pivot(const GmtMesh *mesh, int first) {
     }
 }
 
+static void helmet_pivot(const GmtMesh *mesh, int first) {
+    float mn[3] = {1e9f, 1e9f, 1e9f}, mx[3] = {-1e9f, -1e9f, -1e9f};
+    int p, v, k;
+    if (g_m->helmet_pivot_found) return;
+    if (mesh->origin[0] != 0.0f || mesh->origin[1] != 0.0f || mesh->origin[2] != 0.0f) {
+        memcpy(g_m->helmet_pivot, mesh->origin, sizeof(g_m->helmet_pivot));
+        g_m->helmet_pivot_found = 1;
+        return;
+    }
+    for (p = first; p < g_part_count; p++) {
+        for (v = 0; v < g_parts[p].vcount; v++) {
+            for (k = 0; k < 3; k++) {
+                float s = g_parts[p].verts[(size_t)v * 8 + k];
+                if (s < mn[k]) mn[k] = s;
+                if (s > mx[k]) mx[k] = s;
+            }
+        }
+    }
+    if (mx[0] >= mn[0]) {
+        for (k = 0; k < 3; k++) g_m->helmet_pivot[k] = (mn[k] + mx[k]) * 0.5f;
+        g_m->helmet_pivot_found = 1;
+    }
+}
+
 /* g7: a wiper turns about its instance's origin (sub_5D2E50, as the steering wheel): its first mesh's object origin,
    else that mesh's box centre (spec_retros_cockpit 5, 9.2). A blade in a posed instance below the root (the wiper
    tool's export: gen_poses composes its pose with that instance's) turns about that instance's y axis through the blade
@@ -14418,6 +14445,9 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
                 }
                 if (r->inst >= 0 && strcasecmp(g_inst[r->inst].name, "WHEEL") == 0 && !g_steer_pivot_found) {
                     steering_pivot(&mesh, first);
+                }
+                if (r->inst >= 0 && strcasecmp(g_inst[r->inst].name, "HELMET") == 0 && !g_m->helmet_pivot_found) {
+                    helmet_pivot(&mesh, first);
                 }
                 if (r->inst >= 0) wiper_pivot(&mesh, first, r->inst, r->blk);
             }
@@ -17603,6 +17633,19 @@ static int wheels_carried(const SpinWheels *w) {
     return w->carry_n[0] > 0 || w->carry_n[1] > 0 || w->carry_n[2] > 0 || w->carry_n[3] > 0;
 }
 
+typedef struct HelmetSpring {
+    float prev_pos[3];
+    float prev_vel[3];
+    float acc_l[3];
+    float disp[3];
+    float dvel[3];
+    float ang[3];
+    float avel[3];
+    float last_t;
+    int has;
+} HelmetSpring;
+static HelmetSpring g_helmet_spring[RAIN_SLOTS];
+
 void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *wheels, int ghost) {
     static const SpinWheels parked;
     float m[16], car_mv[16], part_mv[16];
@@ -17669,6 +17712,125 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
         if (!(range > 0)) range = 270.0f;
         steer_deg = in_cockpit && mode == 1 ? 0.0f : s * range * 0.5f;
         no_wheel = in_cockpit && mode == 2;
+    }
+    {
+        HelmetSpring *hs;
+        int hs_slot;
+        float hp_scale;
+        hs_slot = g_draw_id + 2;
+        if (hs_slot < 0) hs_slot = 0;
+        if (hs_slot >= RAIN_SLOTS) hs_slot = RAIN_SLOTS - 1;
+        hs = &g_helmet_spring[hs_slot];
+        hp_scale = settings_value("Head Physics", 1.0f);
+        if (hp_scale < 0.0f) hp_scale = 0.0f;
+        if (hp_scale > 2.0f) hp_scale = 2.0f;
+        if (hp_scale <= 0.0f || g_piece_only >= 0) {
+            hs->has = 0;
+            hs->disp[0] = hs->disp[1] = hs->disp[2] = 0.0f;
+            hs->dvel[0] = hs->dvel[1] = hs->dvel[2] = 0.0f;
+            hs->ang[0] = hs->ang[1] = hs->ang[2] = 0.0f;
+            hs->avel[0] = hs->avel[1] = hs->avel[2] = 0.0f;
+            hs->acc_l[0] = hs->acc_l[1] = hs->acc_l[2] = 0.0f;
+            hs->prev_pos[0] = pos[0]; hs->prev_pos[1] = pos[1]; hs->prev_pos[2] = pos[2];
+            hs->prev_vel[0] = hs->prev_vel[1] = hs->prev_vel[2] = 0.0f;
+            hs->last_t = 0.0f;
+        } else {
+            float dt;
+            uint64_t now_us;
+            float now_s;
+            float vel_w[3];
+            float dv[3];
+            float acc_w[3];
+            float acc_l[3];
+            float speed;
+            int iacc;
+            dt = 1.0f / 60.0f;
+            now_us = prof_now();
+            now_s = (float)((double)now_us / 1000000.0);
+            if (hs->has && hs->last_t > 0.0f) {
+                dt = now_s - hs->last_t;
+                if (dt < 1.0f / 240.0f) dt = 1.0f / 240.0f;
+                if (dt > 0.1f) dt = 0.1f;
+            }
+            vel_w[0] = (pos[0] - hs->prev_pos[0]) / dt;
+            vel_w[1] = (pos[1] - hs->prev_pos[1]) / dt;
+            vel_w[2] = (pos[2] - hs->prev_pos[2]) / dt;
+            dv[0] = vel_w[0] - hs->prev_vel[0];
+            dv[1] = vel_w[1] - hs->prev_vel[1];
+            dv[2] = vel_w[2] - hs->prev_vel[2];
+            speed = sqrtf(vel_w[0] * vel_w[0] + vel_w[1] * vel_w[1] + vel_w[2] * vel_w[2]);
+            if (!hs->has || speed > 200.0f) {
+                hs->has = 1;
+                hs->prev_pos[0] = pos[0]; hs->prev_pos[1] = pos[1]; hs->prev_pos[2] = pos[2];
+                hs->prev_vel[0] = vel_w[0]; hs->prev_vel[1] = vel_w[1]; hs->prev_vel[2] = vel_w[2];
+                hs->acc_l[0] = hs->acc_l[1] = hs->acc_l[2] = 0.0f;
+                hs->disp[0] = hs->disp[1] = hs->disp[2] = 0.0f;
+                hs->dvel[0] = hs->dvel[1] = hs->dvel[2] = 0.0f;
+                hs->ang[0] = hs->ang[1] = hs->ang[2] = 0.0f;
+                hs->avel[0] = hs->avel[1] = hs->avel[2] = 0.0f;
+                hs->last_t = now_s;
+            } else {
+                acc_w[0] = dv[0] / dt;
+                acc_w[1] = dv[1] / dt;
+                acc_w[2] = dv[2] / dt;
+                acc_l[0] = rot[0] * acc_w[0] + rot[1] * acc_w[1] + rot[2] * acc_w[2];
+                acc_l[1] = rot[3] * acc_w[0] + rot[4] * acc_w[1] + rot[5] * acc_w[2];
+                acc_l[2] = rot[6] * acc_w[0] + rot[7] * acc_w[1] + rot[8] * acc_w[2];
+                for (iacc = 0; iacc < 3; iacc++) {
+                    float lim;
+                    lim = (iacc == 1) ? 25.0f : 18.0f;
+                    if (acc_l[iacc] > lim) acc_l[iacc] = lim;
+                    if (acc_l[iacc] < -lim) acc_l[iacc] = -lim;
+                    hs->acc_l[iacc] += (acc_l[iacc] - hs->acc_l[iacc]) * 0.18f;
+                }
+                {
+                    float target_roll;
+                    float target_pitch;
+                    float vib;
+                    float k_ang;
+                    float d_ang;
+                    float k_lin;
+                    float d_lin;
+                    k_ang = 55.0f;
+                    d_ang = 10.0f;
+                    k_lin = 70.0f;
+                    d_lin = 12.0f;
+                    target_roll = (-hs->acc_l[0] * 0.010f + (steer_deg * 0.00035f)) * hp_scale;
+                    target_pitch = (-hs->acc_l[2] * 0.0045f) * hp_scale;
+                    if (target_roll > 0.18f) target_roll = 0.18f;
+                    if (target_roll < -0.18f) target_roll = -0.18f;
+                    if (target_pitch > 0.12f) target_pitch = 0.12f;
+                    if (target_pitch < -0.12f) target_pitch = -0.12f;
+                    hs->avel[2] += ((target_roll - hs->ang[2]) * k_ang - hs->avel[2] * d_ang) * dt;
+                    hs->ang[2] += hs->avel[2] * dt;
+                    hs->avel[0] += ((target_pitch - hs->ang[0]) * k_ang - hs->avel[0] * d_ang) * dt;
+                    hs->ang[0] += hs->avel[0] * dt;
+                    vib = 0.0f;
+                    if (fabsf(vel_w[0]) + fabsf(vel_w[1]) + fabsf(vel_w[2]) > 1.0f) {
+                        vib = (sinf(now_s * 28.0f) * 0.0008f + sinf(now_s * 47.0f) * 0.0004f) * hp_scale;
+                    }
+                    {
+                        float tx;
+                        float ty;
+                        tx = (-hs->acc_l[0] * 0.0012f) * hp_scale;
+                        ty = (-hs->acc_l[1] * 0.0015f + vib) * hp_scale;
+                        if (tx > 0.03f) tx = 0.03f;
+                        if (tx < -0.03f) tx = -0.03f;
+                        if (ty > 0.03f) ty = 0.03f;
+                        if (ty < -0.03f) ty = -0.03f;
+                        hs->dvel[0] += ((tx - hs->disp[0]) * k_lin - hs->dvel[0] * d_lin) * dt;
+                        hs->disp[0] += hs->dvel[0] * dt;
+                        hs->dvel[1] += ((ty - hs->disp[1]) * k_lin - hs->dvel[1] * d_lin) * dt;
+                        hs->disp[1] += hs->dvel[1] * dt;
+                        hs->dvel[2] += ((0.0f - hs->disp[2]) * k_lin - hs->dvel[2] * d_lin) * dt;
+                        hs->disp[2] += hs->dvel[2] * dt;
+                    }
+                }
+                hs->prev_pos[0] = pos[0]; hs->prev_pos[1] = pos[1]; hs->prev_pos[2] = pos[2];
+                hs->prev_vel[0] = vel_w[0]; hs->prev_vel[1] = vel_w[1]; hs->prev_vel[2] = vel_w[2];
+                hs->last_t = now_s;
+            }
+        }
     }
     {
         /* spec_objets_etat 2 (sub_588A70): each wheel's band of spin. An AI car changes it only within 400 m of the
@@ -18194,6 +18356,23 @@ void spin_draw_car(const float pos[3], const float rot[9], const SpinWheels *whe
                     part_out_r(part, tex, alpha, &dc, bright, pass);
                     g_cur_mv = car_mv;
                 }
+            } else if (part->instance >= 0 && strcasecmp(g_inst[part->instance].name, "HELMET") == 0 && g_m->helmet_pivot_found) {
+                int hs_slot2;
+                HelmetSpring *hs2;
+                hs_slot2 = g_draw_id + 2;
+                if (hs_slot2 < 0) hs_slot2 = 0;
+                if (hs_slot2 >= RAIN_SLOTS) hs_slot2 = RAIN_SLOTS - 1;
+                hs2 = &g_helmet_spring[hs_slot2];
+                memcpy(part_mv, car_mv, sizeof(part_mv));
+                gfx_mat_translate(part_mv, g_m->helmet_pivot[0], g_m->helmet_pivot[1], g_m->helmet_pivot[2]);
+                gfx_mat_translate(part_mv, hs2->disp[0], hs2->disp[1], hs2->disp[2]);
+                gfx_mat_rotate(part_mv, hs2->ang[2] * 57.2957795f, 0.0f, 0.0f, 1.0f);
+                gfx_mat_rotate(part_mv, hs2->ang[0] * 57.2957795f, 1.0f, 0.0f, 0.0f);
+                gfx_mat_rotate(part_mv, hs2->ang[1] * 57.2957795f, 0.0f, 1.0f, 0.0f);
+                gfx_mat_translate(part_mv, -g_m->helmet_pivot[0], -g_m->helmet_pivot[1], -g_m->helmet_pivot[2]);
+                g_cur_mv = part_mv;
+                part_out_r(part, tex, alpha, &dc, bright, pass);
+                g_cur_mv = car_mv;
             } else {
                 part_out_r(part, tex, alpha, &dc, bright, pass);
             }
