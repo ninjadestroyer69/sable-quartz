@@ -42,13 +42,13 @@ final class SimControls {
     private boolean edit;
     private boolean resize_mode = false;
     private Control resizing_control = null;
+    private float button_size = 1.0f;
 
     private SimControls(Activity a, Input i) {
         act = a;
         in = i;
         root = (FrameLayout) a.getWindow().getDecorView();
         prefs = a.getSharedPreferences("pref_sim_layout", Context.MODE_PRIVATE);
-        button_size = 1.0f;
     }
 
     static void add(Activity a, Input i) {
