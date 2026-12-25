@@ -126,15 +126,6 @@ JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeSteer(
     (void)env; (void)cls;
     g_touch_steer = v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v;
     g_touch_steer_set = 1;
-    {   /* also press the arrow keys, so the game can map the stick as keys and steer with it */
-        static int held; /* -1 left, 1 right */
-        int now = g_touch_steer < -0.3f ? -1 : g_touch_steer > 0.3f ? 1 : 0;
-        if (now != held) {
-            if (held) Java_com_mfactor_openrfactor_MFactorActivity_nativeKey(env, cls, held < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT, 0);
-            if (now) Java_com_mfactor_openrfactor_MFactorActivity_nativeKey(env, cls, now < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT, 1);
-            held = now;
-        }
-    }
 }
 JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeLook(JNIEnv *env, jclass cls, jfloat x, jfloat y) {
     (void)env; (void)cls;
@@ -244,7 +235,7 @@ void plat_pad_read(PlatPad *out) {
     }
     /* TASK035: the on-screen steering pad (analog axis, and the d-pad buttons
        for controller files that bind steering to buttons) */
-    if (g_touch_steer_set && g_touch_steer != 0.0f) {
+    if (g_touch_steer_set) {
         out->lx = (unsigned char)(128 + (int)(g_touch_steer * 127.0f));
         /* Controller files bind steering to different pad buttons: the d-pad
            and the stick clicks (R3/L3) are all offered at once. */
@@ -345,11 +336,52 @@ void plat_text_cancel(void) {
     if (g_win) SDL_StopTextInput(g_win);
 }
 
-void plat_joy_enumerate(void) { /* no hotplug enumeration in termux milestone */ }
-int plat_joy_info(int slot, PlatJoyInfo *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); return 0; }
-int plat_joy_state(int slot, PlatJoyState *out) { (void)slot; if(out) memset(out,0,sizeof(*out)); if(out){ for(int i=0;i<PLAT_JOY_HATS;i++) out->hat[i]=PLAT_HAT_CENTRED; } return 0; }
+void plat_joy_enumerate(void) { /* virtual touch controller exposed as slot 0 */ }
+int plat_joy_info(int slot, PlatJoyInfo *out) {
+    int i;
+    if (out) memset(out, 0, sizeof(*out));
+    if (slot != 0 || !out) return 0;
+    snprintf(out->name, sizeof(out->name), "%s", "Android Touch");
+    out->buttons = 16;
+    out->hats = 1;
+    out->axes = (1u << PLAT_AXIS_X) | (1u << PLAT_AXIS_Y) | (1u << PLAT_AXIS_RX) | (1u << PLAT_AXIS_RY);
+    for (i = 0; i < PLAT_JOY_AXES; i++) { out->range_min[i] = 0; out->range_max[i] = 65535; }
+    out->ffb = 0;
+    out->actuators = 0;
+    return 1;
+}
+int plat_joy_state(int slot, PlatJoyState *out) {
+    int i;
+    if (out) memset(out, 0, sizeof(*out));
+    if (slot != 0 || !out) return 0;
+    for (i = 0; i < PLAT_JOY_HATS; i++) out->hat[i] = PLAT_HAT_CENTRED;
+    for (i = 0; i < PLAT_JOY_AXES; i++) out->axis[i] = 32768;
+    /* proportional steering from touch wheel/slider */
+    if (g_touch_steer_set) {
+        int v = 32768 + (int)(g_touch_steer * 32767.0f);
+        if (v < 1) v = 1; /* 0 means "axis missing" in controls.c */
+        if (v > 65535) v = 65535;
+        out->axis[PLAT_AXIS_X] = v;
+    }
+    /* optional analog from mapped axes */
+    if (g_axis_set[1]) {
+        int v = 32768 - (int)(g_axis[1] * 32767.0f); /* up = accelerate */
+        if (v < 1) v = 1; if (v > 65535) v = 65535;
+        out->axis[PLAT_AXIS_Y] = v;
+    }
+    if (g_touch_look_set) {
+        int rx = 32768 + (int)(g_touch_look_x * 32767.0f);
+        int ry = 32768 + (int)(g_touch_look_y * 32767.0f);
+        if (rx < 1) rx = 1; if (rx > 65535) rx = 65535;
+        if (ry < 1) ry = 1; if (ry > 65535) ry = 65535;
+        out->axis[PLAT_AXIS_RX] = rx;
+        out->axis[PLAT_AXIS_RY] = ry;
+    }
+    out->buttons = 0;
+    return 1;
+}
 int plat_joy_sample(int slot, PlatJoyState *out) { return plat_joy_state(slot,out); }
-int plat_joy_can_sample(void) { return 0; }
+int plat_joy_can_sample(void) { return 1; }
 int plat_joy_xpad(int slot, PlatJoyState *rest) { (void)slot; if(rest){ memset(rest,0,sizeof(*rest)); for(int i=0;i<PLAT_JOY_HATS;i++) rest->hat[i]=PLAT_HAT_CENTRED; rest->axis[0]=rest->axis[1]=rest->axis[2]=rest->axis[3]=32767; } return 0; }
 int plat_joy_memory(const char *path) { (void)path; return 1; }
 void plat_joy_memory_save(void) { }

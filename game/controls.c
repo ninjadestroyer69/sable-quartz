@@ -1016,6 +1016,15 @@ void controls_sample(const int *cmds, int n, float *value, unsigned char *down) 
                 v = (e->index == 0 || e->index < g_ji[s].hats) && st[s].hat[e->index] == 9000 * e->sub ? 1.0f : 0;
             }
         }
+#ifdef __ANDROID__
+        /* Proportional touch steering: if steer is keyboard-bound (default), also read
+           the virtual joystick X axis so slight wheel movement = slight steering. */
+        if (g_game && (c == CTL_STEER_LEFT || c == CTL_STEER_RIGHT) && g_jon[0]) {
+            float ax = x[0][PLAT_AXIS_X];
+            float av = (c == CTL_STEER_LEFT) ? (ax < 0 ? -ax : 0) : (ax > 0 ? ax : 0);
+            if (av > v) v = av;
+        }
+#endif
         if (g_test[c] > v) v = g_test[c];
         value[i] = v;
         down[i] = (unsigned char)(v > 0.5f);
