@@ -1726,7 +1726,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "         float rl = fract(uWet.z * 1.2 + rh * 9.0);\n");
     sb_add(&fsw, "         vec2 rc2 = fract(rq) - 0.5 - (vec2(fract(rh * 17.0), fract(rh * 31.0)) - 0.5) * 0.3;\n");
     sb_add(&fsw, "         float rg = 1.0 - smoothstep(0.015, 0.05, abs(length(rc2) - rl * 0.30));\n");
-    sb_add(&fsw, "         o.rgb += rg * (1.0 - rl) * step(0.72, rh) * roadWet * roadMask * (1.0 - vVlen / 30.0) * 0.10;\n");
+    sb_add(&fsw, "         o.rgb += rg * (1.0 - rl) * step(0.72, rh) * roadWet * roadMask * (1.0 - vVlen / 30.0) * 0.0;\n");
     sb_add(&fsw, "       }\n");
     sb_add(&fsw, "       float distFog = clamp((vVlen - 35.0) / 380.0, 0.0, 0.35) * wetEff * roadMask;\n");
     sb_add(&fsw, "       o.rgb = mix(o.rgb, vec3(0.44, 0.49, 0.56), distFog);\n");
@@ -2179,9 +2179,9 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_wet_last_src = -999.0f;
         }
     } else {
-        /* NULL sun shadow: keep wet latched during reflection capture/car pass,
-           but clear otherwise to avoid showroom/menu leak after wet race. */
-        if (!g_car_wet_pass && g_mf_refl_mode != 1) {
+        /* NULL sun shadow: keep wet latched during reflection capture/main-view passes,
+           but clear in showroom/menu (mode 0, no car pass) to avoid wet leak. */
+        if (!g_car_wet_pass && g_mf_refl_mode == 0) {
             g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
             g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
             g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
