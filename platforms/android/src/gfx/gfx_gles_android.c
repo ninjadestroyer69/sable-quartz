@@ -332,7 +332,13 @@ static uint64_t g_last_swap_ns = 0;
 static uint64_t g_fps_accum_ns = 0;
 static unsigned g_fps_frames = 0;
 
+/* Wet state lasts only while frames keep setting it: the showroom and menus never call
+   gles_sun_shadow_set, so without this the last race's rain stays on their car. */
+static int g_wet_seen;
+static void gles_wet_forget(void);
 static void gles_frame_end(int system_dialog) {
+    if (!g_wet_seen) gles_wet_forget();
+    g_wet_seen = 0;
     (void)system_dialog;
     if (!g_inited) return;
     /* TASK035: no debug overlay: the game's own picture only.
@@ -2142,6 +2148,18 @@ static void gles_sun_cascade_end(void) {}
 static float g_wet_clock = 0.0f;
 static float g_wet_last_src = -999.0f;
 static int g_wet_null_count = 0;
+static void gles_wet_forget(void) {
+    memset(g_wet, 0, sizeof(g_wet));
+    memset(g_puddle, 0, sizeof(g_puddle));
+    memset(g_wmap, 0, sizeof(g_wmap));
+    memset(g_wmap2, 0, sizeof(g_wmap2));
+    g_water_tex[0] = g_water_tex[1] = 0u;
+    g_wet3_saved = 0.0f;
+    g_wet_last_src = -999.0f;
+    g_car_wet_pass = 0;
+    g_mf_refl_ready = 0;
+    g_mf_refl_mode = 0;
+}
 static void gles_car_wet_pass(int on) {
     if (on && !g_car_wet_pass) {
         g_wet3_saved = g_wet[3];
@@ -2155,6 +2173,7 @@ static void gles_car_wet_pass(int on) {
 }
 static void gles_sun_shadow_set(const GfxSunShadow *s) {
     if (s) {
+        g_wet_seen = 1;
         if (s->wet[0] > 0.001f || s->puddle[0] > 0.001f) {
             g_wet_null_count = 0;
             g_wet[0] = s->wet[0]; g_wet[1] = s->wet[1]; g_wet[2] = s->wet[2]; g_wet[3] = s->wet[3];
