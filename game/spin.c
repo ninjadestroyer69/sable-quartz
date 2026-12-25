@@ -13290,6 +13290,11 @@ static void open_window(const GenDirs *list, int variant) {
         snprintf(rel, sizeof(rel), "%scmaps.mas", vrel);
         mas_search_mas(&g_search, rel);
     }
+    {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "spin window: dirs=%d mas=%d win_full=%d (dir0=%d dir1=%d mas0=%d mas1=%d)", g_search.dir_count, g_search.mas_count, g_win_full, g_win_dir0, g_win_dir1, g_win_mas0, g_win_mas1);
+        glview_log(msg);
+    }
 }
 
 /* ---- partsurvey (port tool, spin.h SpinPartSurvey; apps.c apps_part_survey) ----
@@ -14557,14 +14562,18 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
             bind_wants();
             bind_pending(0);
             late_kept_line();
+            if (car_parts <= 0) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "spinner: no mesh (reqs=%d parts=%d mas=%d dirs=%d win_full=%d)", g_ld_reqs.n, car_parts, g_search.mas_count, g_search.dir_count, g_win_full);
+                glview_log(msg);
+            }
             mas_search_free(&g_search);
         }
     }
     g_tex_skip = 0;
     if (!g_body_load) g_player_set.body_known = 1;
     if (car_parts <= 0) {
-        snprintf(g_status, sizeof(g_status), "spinner: no mesh (reqs=%d parts=%d mas=%d dirs=%d win_full=%d)", g_ld_reqs.n, car_parts, g_search.mas_count, g_search.dir_count, g_win_full);
-        glview_log(g_status);
+        snprintf(g_status, sizeof(g_status), "spinner: no mesh (reqs=%d parts=%d win_full=%d)", g_ld_reqs.n, car_parts, g_win_full);
         return 0;
     }
     if (variant == VARIANT_RACE) {
