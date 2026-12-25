@@ -543,7 +543,24 @@ static float g_proj[16], g_mv[16];
 static int g_mf_refl_mode, g_mf_refl_ready;
 static unsigned g_mf_refl_tex;
 static float g_mf_refl_view[16], g_mf_refl_vp[16], g_mf_main_view[16], g_mf_refl_plane[4];
+/* The viewer's speed (m/s), from how far the main view's eye moves: in the driving cameras it is the car's. */
+static float g_mf_speed;
+static void mf_speed_update(const float *v) {
+    static float last[3];
+    static unsigned long long last_ms;
+    unsigned long long now = (unsigned long long)SDL_GetTicks();
+    float e[3], d[3], dt, inst;
+    int i;
+    for (i = 0; i < 3; i++) e[i] = -(v[i*4]*v[12] + v[i*4+1]*v[13] + v[i*4+2]*v[14]);
+    if (now - last_ms < 30) return;
+    dt = (float)(now - last_ms) * 0.001f;
+    for (i = 0; i < 3; i++) { d[i] = e[i] - last[i]; last[i] = e[i]; }
+    last_ms = now;
+    inst = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]) / dt;
+    if (dt < 0.5f && inst < 150.0f) g_mf_speed += (inst - g_mf_speed) * 0.25f; /* camera cuts are left out */
+}
 void mf_refl_view(int mode, const float view[16], float plane_y) {
+    if (mode == 2) mf_speed_update(view);
     g_mf_refl_mode = mode;
     if (mode == 1) {
         const float *v = view;
@@ -1000,6 +1017,7 @@ struct GfxProg {
     int sky_kind;
     GLint uSky;
     GLint uWet; GLint uClip, uRefl, uReflM, uReflOn;
+    GLint uStill; /* car splashes fade with speed */
     GLint uDim; /* rain darkening of the scenery */
     GLint uPuddle, uWmap, uWmap2, uWaterTable, uWaterAtlas;
     int cube_unit;
@@ -1098,6 +1116,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog = prog_compile(svs, sfs, "sky");
         if (!prog) return &g_prog_stub;
         p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
+    if (p) p->uStill = -1;
     if (p) p->uDim = -1;
         if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
         p->prog = prog;
@@ -1199,6 +1218,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog4 = prog_compile(svs, sfs, "sky4-rain");
         if (!prog4) return 0;
         p4 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p4) p4->uClip = p4->uRefl = p4->uReflM = p4->uReflOn = -1;
+    if (p4) p4->uStill = -1;
     if (p4) p4->uDim = -1;
         if (!p4) { glDeleteProgram(prog4); return 0; }
         {
@@ -1324,6 +1344,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog5 = prog_compile(svs, sfs, "sky5-spray");
         if (!prog5) return 0;
         p5 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p5) p5->uClip = p5->uRefl = p5->uReflM = p5->uReflOn = -1;
+    if (p5) p5->uStill = -1;
     if (p5) p5->uDim = -1;
         if (!p5) { glDeleteProgram(prog5); return 0; }
         {
@@ -1418,6 +1439,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog11 = prog_compile(svs, sfs, "sky11-drips");
         if (!prog11) return 0;
         p11 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p11) p11->uClip = p11->uRefl = p11->uReflM = p11->uReflOn = -1;
+    if (p11) p11->uStill = -1;
     if (p11) p11->uDim = -1;
         if (!p11) { glDeleteProgram(prog11); return 0; }
         {
@@ -1500,6 +1522,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog9 = prog_compile(svs, sfs, name);
         if (!prog9) return 0;
         p9 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p9) p9->uClip = p9->uRefl = p9->uReflM = p9->uReflOn = -1;
+    if (p9) p9->uStill = -1;
     if (p9) p9->uDim = -1;
         if (!p9) { glDeleteProgram(prog9); return 0; }
         {
@@ -1609,6 +1632,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "uniform vec4 fTint;\nuniform int uATFunc;\nuniform float uATRef;\nuniform vec4 vFogColor;\nuniform int uTestOn;\nuniform float fRef;\n");
     sb_add(&fsw, "uniform vec4 uWet;\n");
     sb_add(&fsw, "uniform vec4 uClip; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn;\n");
+    sb_add(&fsw, "uniform float uStill;\n");
     sb_add(&fsw, "uniform float uDim;\n");
     sb_add(&fsw, "uniform vec4 uPuddle; uniform vec4 uWmap; uniform vec4 uWmap2;\n");
     sb_add(&fsw, "uniform sampler2D uWaterTable; uniform sampler2D uWaterAtlas;\n");
@@ -1782,12 +1806,14 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, "       float kh = fract(sin(dot(floor(kq), vec2(39.346, 11.135))) * 43758.5453);\n");
     sb_add(&fsw, "       float kl = fract(uWet.z * 1.8 + kh * 5.0);\n");
     sb_add(&fsw, "       float kr = 1.0 - smoothstep(0.03, 0.10, abs(length(fract(kq) - 0.5) - kl * 0.35));\n");
+    sb_add(&fsw, "       kr *= uStill;\n"); /* gone once the car is moving */
     sb_add(&fsw, "       o.rgb += kr * max(1.0 - kl * 2.2, 0.0) * step(0.82, kh) * top * cw * 0.06;\n");
     /* splash rings on the car's top, spreading and fading */
     sb_add(&fsw, "       vec2 zq = vWPos.xz * 16.0 + 1.3;\n");
     sb_add(&fsw, "       float zh = fract(sin(dot(floor(zq), vec2(27.619, 57.583))) * 43758.5453);\n");
     sb_add(&fsw, "       float zl = fract(uWet.z * 1.6 + zh * 11.0);\n");
     sb_add(&fsw, "       float zr = 1.0 - smoothstep(0.03, 0.09, abs(length(fract(zq) - 0.5) - 0.08 - zl * 0.32));\n");
+    sb_add(&fsw, "       zr *= uStill;\n");
     sb_add(&fsw, "       o.rgb += zr * (1.0 - zl) * step(0.55, zh) * top * cw * 0.12;\n");
     sb_add(&fsw, "     }\n");
     sb_add(&fsw, "   } }\n");
@@ -1814,6 +1840,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!prog) return &g_prog_stub;
 
     p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
+    if (p) p->uStill = -1;
     if (p) p->uDim = -1;
     if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
     p->prog = prog;
@@ -1859,6 +1886,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uW2 = glGetUniformLocation(prog, "fW2");
     p->uWet = glGetUniformLocation(prog, "uWet");
     p->uClip = glGetUniformLocation(prog, "uClip");
+    p->uStill = glGetUniformLocation(prog, "uStill");
     p->uDim = glGetUniformLocation(prog, "uDim");
     p->uRefl = glGetUniformLocation(prog, "uRefl");
     p->uReflM = glGetUniformLocation(prog, "uReflM");
@@ -1975,6 +2003,10 @@ static void prog_set_uniforms(GfxProg *p) {
         float dim = g_wet[0] * 3.0f;
         if (g_blend_on && (g_blend_dst == 2 || g_blend_src == 2)) dim = 0.0f; /* lamps and glows stay */
         glUniform1f(p->uDim, dim > 1.0f ? 1.0f : dim < 0.0f ? 0.0f : dim);
+    }
+    if (p->uStill >= 0) { /* full below 3 m/s, none above 20 m/s */
+        float st = 1.0f - (g_mf_speed - 3.0f) / 17.0f;
+        glUniform1f(p->uStill, st > 1.0f ? 1.0f : st < 0.0f ? 0.0f : st);
     }
     if (p->uClip >= 0) {
         static const float keep_all[4] = {0.0f, 0.0f, 0.0f, 1.0f};
