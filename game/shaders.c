@@ -804,6 +804,91 @@ static void features_of(const char *shader, int level, ShFeat *f) {
     const ShDef *d = shader_def(shader);
     if (d && d->core && feat_from_block(d, f)) return;
     feat_from_name(shader, level, f);
+#ifdef __ANDROID__
+    if (d && !d->core) {
+        int i;
+        int ndiff = 0;
+        int nspec = 0;
+        int nbump = 0;
+        int ncube = 0;
+        int has_mul = 0;
+        int has_lerp = 0;
+        int has_add = 0;
+        int numtex = 0;
+        int multex = 0;
+        int lerpalpha = 0;
+        int adddef = 0;
+        for (i = 0; i < d->nst && i < 8; i++) {
+            int st = (int)d->stype[i];
+            int op = (int)d->sop[i];
+            if (st == 1 || st == 3) {
+                ndiff++;
+            } else if (st == 2) {
+                nspec++;
+            } else if (st == 9) {
+                if (nspec == 0) nspec = 1;
+            } else if (st == 5) {
+                nbump++;
+            } else if (st == 4 || st == 10 || st == 11) {
+                ncube++;
+            }
+            if (op == 3) has_mul = 1;
+            if (op == 5 || op == 11) has_lerp = 1;
+            if (op == 2 || op == 7 || op == 9) has_add = 1;
+        }
+        if (d->ps_defs) {
+            numtex = def_int(d->ps_defs, "NUMTEX", 0);
+            multex = def_int(d->ps_defs, "MULTEX", 0);
+            lerpalpha = def_int(d->ps_defs, "LERPALPHA", 0);
+            adddef = def_int(d->ps_defs, "ADD", 0) || def_int(d->ps_defs, "ADDALPHA", 0) || def_int(d->ps_defs, "ADDCOLOR", 0);
+        }
+        if (numtex > ndiff) ndiff = numtex;
+        if (ndiff > 4) ndiff = 4;
+        if (ndiff > 1 || nspec > 0 || nbump > 0 || ncube > 0) {
+            char combo[16];
+            int n = 0;
+            combo[0] = 0;
+            if (ndiff <= 1) {
+                combo[n++] = '0';
+                combo[n] = 0;
+            } else {
+                combo[n++] = '0';
+                for (i = 1; i < ndiff && i < 4 && n < (int)sizeof(combo) - 2; i++) {
+                    char opch = '+';
+                    if (multex || (has_mul && !has_add && !has_lerp)) opch = '*';
+                    else if (lerpalpha || has_lerp) opch = '+';
+                    else if (adddef || has_add) opch = '+';
+                    combo[n++] = opch;
+                    combo[n++] = (char)('0' + i);
+                }
+                combo[n] = 0;
+            }
+            if (ndiff > 1) {
+                /* keep a lerp/composite marker from name when present */
+                if (f->combo[0] == 'v' || f->combo[0] == 'k' || f->combo[0] == 'w' || f->combo[0] == 'm' || f->combo[0] == 'a' || f->combo[0] == 'u') {
+                    /* leave name-derived combo */
+                } else {
+                    set_combo(f, combo);
+                }
+            }
+            if (nspec > 0 && f->spec == 0) {
+                /* stage type 2 means a specular map; type 9 is specular power */
+                int has_specmap = 0;
+                for (i = 0; i < d->nst && i < 8; i++) {
+                    if ((int)d->stype[i] == 2) { has_specmap = 1; break; }
+                }
+                f->spec = has_specmap ? 2 : 1;
+            }
+            if (nbump > 0 && f->bump == 0) f->bump = 1;
+            if (ncube > 0 && f->cube == 0) f->cube = 1;
+            if (f->light == 0 && (nspec > 0 || nbump > 0 || ncube > 0)) f->light = (level == 0) ? 1 : 2;
+            if (f->form == SH_UNLIT && ndiff > 1) f->form = SH_LIT;
+            if (ncube && f->form == SH_LIT) f->form = SH_C_LERPK;
+            if (nspec && f->form == SH_LIT) f->form = SH_SPEC;
+            if (nbump && f->form == SH_LIT) f->form = SH_LIT;
+        }
+    }
+#endif
 }
 
 /* The omni lights of a family (spec_eclairage 4, the files of coreshaders.mas read for their behaviour): 0 when its
@@ -1496,13 +1581,22 @@ void shader_resolve(const GmtMaterial *m, RMat *r) {
                the port's basic program (no file installed has it). */
             break;
         }
-        if (def && created(def) && (!def->core || core_as_mod(def->name)) && (def->vs_hlsl || def->vs_asm) && (def->ps_hlsl || def->ps_asm))
+        if (def && created(def) && (!def->core || core_as_mod(def->name)) && (def->vs_hlsl || def->vs_asm) && (def->ps_hlsl || def->ps_asm)) {
+#ifndef __ANDROID__
             key.mod = (int16_t)(def - g_defs);
+#else
+            key.mod = -1;
+#endif
+        }
         features_of(name, lv, &key.f);
         /* DX7: the specular colour per vertex is added by Direct3D only with the state bit 0x400 (FixedSpecMA weighs it
            in its own stage). */
         if (key.f.light == 1 && key.f.vspec && key.f.spec != 2 && !fixed_specular(m, level)) key.f.vspec = 0;
+#ifdef __ANDROID__
+        stages_of(m, level, def ? def : 0, key.f.lerp2, r);
+#else
         stages_of(m, level, def && (def->core || key.mod >= 0) ? def : 0, key.f.lerp2, r);
+#endif
         /* The percentage of the blend stage (c4.w: the cube or the lerp stage) and the bump stage's own float (c4.z,
            1 when the file has 0, gmt.c). */
         r->k = 1.0f;
