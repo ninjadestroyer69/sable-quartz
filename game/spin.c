@@ -14209,34 +14209,63 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
         str_copy(g_status, sizeof(g_status), "spinner: gen not found");
         return 0;
     }
-    str_copy(g_m->graphics, sizeof(g_m->graphics), path);
-    str_copy(g_m->genstring, sizeof(g_m->genstring), g_genstring);
-    if (!read_file(path, &text, &text_size)) {
-        str_copy(g_status, sizeof(g_status), "spinner: gen unreadable");
-        return 0;
-    }
-    ctx.defs = g_ld_defs.v;
-    ctx.def_count = g_ld_defs.n;
-    /* Race models: the local player's car follows "Player Detail" (0..3 = LOW..MAX) with the high-detail dash, an
-       opponent "Opponent Detail" with the low-detail dash (sub_58C300, spec_cameras 5.2.3). Mips skipped on its
-       textures: 3 - the texture level; the showroom keeps the global Texture Detail (spec_cameras 5.2.4). The showroom
-       expands a separate spinner GEN in spin mode; a GEN shared with the race model is in spin mode only when it is
-       written for it (<SPIN>/<NOTSPIN>), else at MAX detail. */
-    if (variant == VARIANT_RACE) {
-        int detail = g_body_load ? (int)settings_value("Opponent Detail", 1.0f) : (int)settings_value("Player Detail", 3.0f);
-        ctx.mode = GEN_LOW + (detail < 0 ? 0 : detail > 3 ? 3 : detail);
-        ctx.dash_high = !g_body_load;
-        g_tex_skip = 3 - (g_body_load ? texture_level("Opponent Detail", "Opponent Texture Override", 1.0f)
-                                      : texture_level("Player Detail", "Player Texture Override", 3.0f));
-    } else {
-        g_tex_skip = settings_texture_skip();
-        if (spinner_own) {
-            ctx.mode = GEN_SPIN;
-        } else {
-            ctx.mode = has_text_ci((char *)text, "<SPIN>") || has_text_ci((char *)text, "<NOTSPIN>") ? GEN_SPIN : GEN_MAX;
+    {
+        char candidates[2][PATH_CAP];
+        int cand_n = 0, cand_i, loaded = 0;
+        str_copy(candidates[cand_n++], sizeof(candidates[0]), path);
+        /* CHT/other mods: spinner GEN may exist but produce no usable meshes on Android/MFactor.
+           Fallback to Graphics.gen in showroom so car can still be shown/selected. */
+        if (variant == VARIANT_SPINNER && spinner_own) {
+            char gpath[PATH_CAP];
+            if (veh_ref(graphics, ".gen", gpath, sizeof(gpath)) && strcmp(gpath, path) != 0) {
+                str_copy(candidates[cand_n++], sizeof(candidates[0]), gpath);
+            }
+        }
+        for (cand_i = 0; cand_i < cand_n && !loaded; cand_i++) {
+            str_copy(g_m->graphics, sizeof(g_m->graphics), candidates[cand_i]);
+            str_copy(g_m->genstring, sizeof(g_m->genstring), g_genstring);
+            if (text) { free(text); text = 0; text_size = 0; }
+            if (!read_file(candidates[cand_i], &text, &text_size)) {
+                if (cand_i + 1 >= cand_n) {
+                    str_copy(g_status, sizeof(g_status), "spinner: gen unreadable");
+                    return 0;
+                }
+                continue;
+            }
+            ctx.defs = g_ld_defs.v;
+            ctx.def_count = g_ld_defs.n;
+            /* Race models: the local player's car follows "Player Detail" (0..3 = LOW..MAX) with the high-detail dash, an
+               opponent "Opponent Detail" with the low-detail dash (sub_58C300, spec_cameras 5.2.3). Mips skipped on its
+               textures: 3 - the texture level; the showroom keeps the global Texture Detail (spec_cameras 5.2.4). The showroom
+               expands a separate spinner GEN in spin mode; a GEN shared with the race model is in spin mode only when it is
+               written for it (<SPIN>/<NOTSPIN>), else at MAX detail. */
+            if (variant == VARIANT_RACE) {
+                int detail = g_body_load ? (int)settings_value("Opponent Detail", 1.0f) : (int)settings_value("Player Detail", 3.0f);
+                ctx.mode = GEN_LOW + (detail < 0 ? 0 : detail > 3 ? 3 : detail);
+                ctx.dash_high = !g_body_load;
+                g_tex_skip = 3 - (g_body_load ? texture_level("Opponent Detail", "Opponent Texture Override", 1.0f)
+                                              : texture_level("Player Detail", "Player Texture Override", 3.0f));
+            } else {
+                g_tex_skip = settings_texture_skip();
+                if (spinner_own && cand_i == 0) {
+                    ctx.mode = GEN_SPIN;
+                } else {
+                    ctx.mode = has_text_ci((char *)text, "<SPIN>") || has_text_ci((char *)text, "<NOTSPIN>") ? GEN_SPIN : GEN_MAX;
+                }
+            }
+            g_ld_reqs.n = 0;
+            g_ld_dirs.n = 0;
+            parse_gen((char *)text, &ctx, &g_ld_reqs, &g_ld_dirs);
+            if (g_ld_reqs.n > 0 || cand_i + 1 >= cand_n) {
+                loaded = 1;
+                if (cand_i > 0) glview_log("spinner: fell back to Graphics.gen");
+            } else {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "spinner: no mesh reqs from %s, trying fallback", candidates[cand_i]);
+                glview_log(msg);
+            }
         }
     }
-    parse_gen((char *)text, &ctx, &g_ld_reqs, &g_ld_dirs);
     /* The model's wiper file (~Wiper Files): read, its instances renamed, before the poses and the meshes. */
     wf_begin();
     g_tk_n = 0;
@@ -14534,7 +14563,8 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
     g_tex_skip = 0;
     if (!g_body_load) g_player_set.body_known = 1;
     if (car_parts <= 0) {
-        str_copy(g_status, sizeof(g_status), "spinner: no mesh");
+        snprintf(g_status, sizeof(g_status), "spinner: no mesh (reqs=%d parts=%d mas=%d dirs=%d win_full=%d)", g_ld_reqs.n, car_parts, g_search.mas_count, g_search.dir_count, g_win_full);
+        glview_log(g_status);
         return 0;
     }
     if (variant == VARIANT_RACE) {
