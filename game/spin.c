@@ -14287,8 +14287,7 @@ static int load_vehicle_run(const char *veh_path, const SpinUpgradePick *picks, 
         feel_begin();
         piece_begin();
     }
-    {
-        int miss_logged = 0;
+    int miss_logged = 0;
     for (i = 0; i < g_ld_reqs.n; i++) {
         uint8_t *owned = 0;
         size_t bytes_size = 0;
