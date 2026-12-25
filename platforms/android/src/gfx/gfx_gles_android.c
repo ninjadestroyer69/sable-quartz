@@ -2179,9 +2179,9 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_wet_last_src = -999.0f;
         }
     } else {
-        /* NULL sun shadow: keep wet latched during reflection capture/main-view passes,
-           but clear in showroom/menu (mode 0, no car pass) to avoid wet leak. */
-        if (!g_car_wet_pass && g_mf_refl_mode == 0) {
+        /* NULL sun shadow: keep wet latched during reflection capture and active
+           main-view reflection passes, but clear in showroom/menu to avoid leak. */
+        if (!g_car_wet_pass && (g_mf_refl_mode == 0 || (g_mf_refl_mode == 2 && !g_mf_refl_ready))) {
             g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
             g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
             g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
