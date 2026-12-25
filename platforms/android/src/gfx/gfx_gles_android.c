@@ -2141,6 +2141,7 @@ static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
 static void gles_sun_cascade_end(void) {}
 static float g_wet_clock = 0.0f;
 static float g_wet_last_src = -999.0f;
+static int g_wet_null_count = 0;
 static void gles_car_wet_pass(int on) {
     if (on && !g_car_wet_pass) {
         g_wet3_saved = g_wet[3];
@@ -2155,6 +2156,7 @@ static void gles_car_wet_pass(int on) {
 static void gles_sun_shadow_set(const GfxSunShadow *s) {
     if (s) {
         if (s->wet[0] > 0.001f || s->puddle[0] > 0.001f) {
+            g_wet_null_count = 0;
             g_wet[0] = s->wet[0]; g_wet[1] = s->wet[1]; g_wet[2] = s->wet[2]; g_wet[3] = s->wet[3];
             g_puddle[0] = s->puddle[0]; g_puddle[1] = s->puddle[1]; g_puddle[2] = s->puddle[2]; g_puddle[3] = s->puddle[3];
             g_wmap[0] = s->wmap[0]; g_wmap[1] = s->wmap[1]; g_wmap[2] = s->wmap[2]; g_wmap[3] = s->wmap[3];
@@ -2170,6 +2172,7 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             }
             if (g_car_wet_pass) { g_wet3_saved = g_wet[3]; g_wet[3] = -1.0f - (g_car_speed_est > 100.0f ? 1.0f : g_car_speed_est / 100.0f); }
         } else {
+            g_wet_null_count = 0;
             g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
             g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
             g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
@@ -2179,19 +2182,22 @@ static void gles_sun_shadow_set(const GfxSunShadow *s) {
             g_wet_last_src = -999.0f;
         }
     } else {
-        /* NULL sun shadow: keep wet latched during reflection capture and active
-           main-view reflection passes, but clear in showroom/menu to avoid leak. */
-        if (!g_car_wet_pass && (g_mf_refl_mode == 0 || (g_mf_refl_mode == 2 && !g_mf_refl_ready))) {
-            g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
-            g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
-            g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
-            g_wmap2[0] = g_wmap2[1] = g_wmap2[2] = g_wmap2[3] = 0.0f;
-            g_water_tex[0] = g_water_tex[1] = 0u;
-            g_wet3_saved = 0.0f;
-            g_wet_last_src = -999.0f;
-            g_mf_refl_ready = 0;
-            g_mf_refl_mode = 0;
-            g_mf_refl_tex = 0;
+        /* NULL sun shadow: keep wet latched briefly for race/mirror passes, but
+           clear after repeated NULLs to avoid showroom/menu leak after wet race. */
+        if (!g_car_wet_pass && g_mf_refl_mode != 1) {
+            g_wet_null_count++;
+            if (g_wet_null_count > 6) {
+                g_wet[0] = g_wet[1] = g_wet[2] = g_wet[3] = 0.0f;
+                g_puddle[0] = g_puddle[1] = g_puddle[2] = g_puddle[3] = 0.0f;
+                g_wmap[0] = g_wmap[1] = g_wmap[2] = g_wmap[3] = 0.0f;
+                g_wmap2[0] = g_wmap2[1] = g_wmap2[2] = g_wmap2[3] = 0.0f;
+                g_water_tex[0] = g_water_tex[1] = 0u;
+                g_wet3_saved = 0.0f;
+                g_wet_last_src = -999.0f;
+                g_mf_refl_ready = 0;
+                g_mf_refl_mode = 0;
+                g_mf_refl_tex = 0;
+            }
         }
     }
 }
