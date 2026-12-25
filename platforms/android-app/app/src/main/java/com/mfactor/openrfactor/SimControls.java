@@ -28,6 +28,7 @@ final class SimControls {
     }
 
     private static final int SC_RETURN = 40, SC_ESCAPE = 41, SC_BACKSPACE = 42;
+    private static final float BUTTON_SIZE_STEP = 0.1f;
     private static final int SC_RIGHT = 79, SC_LEFT = 80, SC_DOWN = 81, SC_UP = 82;
     private static final int SC_LCTRL = 224, SC_LSHIFT = 225;
 
@@ -39,12 +40,15 @@ final class SimControls {
     private final FrameLayout root;
     private final SharedPreferences prefs;
     private boolean edit;
+    private boolean resize_mode = false;
+    private Control resizing_control = null;
 
     private SimControls(Activity a, Input i) {
         act = a;
         in = i;
         root = (FrameLayout) a.getWindow().getDecorView();
         prefs = a.getSharedPreferences("pref_sim_layout", Context.MODE_PRIVATE);
+        button_size = 1.0f;
     }
 
     static void add(Activity a, Input i) {
@@ -57,15 +61,15 @@ final class SimControls {
 
     private void build() {
         /* x, y are fractions of the free space, so nothing can start off screen */
-        place(new Wheel(), "wheel", 250, 250, 0.02f, 0.97f);
-        place(new Pedal("BRAKE", SC_DOWN, RED, 2), "brake", 120, 160, 0.87f, 0.97f);
-        place(new Pedal("GAS", SC_UP, GREEN, 1), "gas", 100, 190, 0.99f, 0.97f);
+        place(new Wheel(), "wheel", 190, 190, 0.02f, 0.97f);
+        place(new Pedal("BRAKE", SC_DOWN, RED, 2), "brake", 88, 132, 0.87f, 0.97f);
+        place(new Pedal("GAS", SC_UP, GREEN, 1), "gas", 80, 168, 0.99f, 0.97f);
         place(new Btn("\u2212", 230 /*SDL_SCANCODE_RALT -> DIK_RMENU default Shift Down*/, ORANGE, null), "down", 84, 60, 0.02f, 0.60f);
         place(new Btn("+", 226 /*SDL_SCANCODE_LALT -> DIK_LMENU default Shift Up*/, ORANGE, null), "up", 84, 60, 0.99f, 0.60f);
         place(new Look(), "look", 96, 96, 0.99f, 0.30f);
 
-        place(new Btn("PAUSE", SC_ESCAPE, WHITE, null), "pause", 90, 55, 0.30f, 0.14f);
-        place(new Btn("CAMERA", SC_BACKSPACE, WHITE, null), "cam", 90, 55, 0.40f, 0.14f);
+        place(new Btn("PAUSE", SC_ESCAPE, WHITE, null), "pause", 76, 40, 0.30f, 0.14f);
+        place(new Btn("CAMERA", SC_BACKSPACE, WHITE, null), "cam", 76, 40, 0.40f, 0.14f);
         place(new Btn("OK", SC_RETURN, GREEN, null), "ok", 60, 40, 0.49f, 0.14f);
         place(new Btn("\u25c0", SC_LEFT, WHITE, null), "left", 48, 40, 0.57f, 0.14f);
         place(new Btn("\u25b6", SC_RIGHT, WHITE, null), "right", 48, 40, 0.63f, 0.14f);
@@ -73,6 +77,8 @@ final class SimControls {
         place(new Btn("MENU", 0, WHITE, in::menu), "menu", 64, 36, 0.01f, 0.22f);
         place(new Btn("SHOT", 0, WHITE, this::shot), "shot", 64, 36, 0.01f, 0.30f);
         place(new Btn("EDIT", 0, ORANGE, () -> {
+    place(new Btn("SIZE+", 0, ORANGE, () -> { button_size = Math.min(3.0f, button_size + BUTTON_SIZE_STEP); toast("Button size: " + String.format("%.1f", button_size)); }), "size_plus", 48, 36, 0.01f, 0.50f);
+    place(new Btn("SIZE-", 0, ORANGE, () -> { button_size = Math.max(0.5f, button_size - BUTTON_SIZE_STEP); toast("Button size: " + String.format("%.1f", button_size)); }), "size_minus", 48, 36, 0.01f, 0.58f);
             edit = !edit;
             toast(edit ? "Drag the controls, then tap EDIT again" : "Layout saved");
         }), "edit", 64, 36, 0.01f, 0.38f);
@@ -375,52 +381,8 @@ final class SimControls {
             return true;
         }
     }
-}
 
-    /* In-game button resizing feature */
-    private boolean resize_mode = false;
-    private Control resizing_control = null;
-    private static final float SIZE_STEP = 0.1f;
-
-    /* Add preferences for button sizes */
-    private static final String KEY_SIZE = "_size";
-
-    @Override
-    public boolean onTouchEvent(MotionEvent e) {
-        if (!edit || "edit".equals(name)) return touch(e);
-
-        if (resize_mode && resizing_control != null) {
-            /* In resize mode: tap + drag to adjust size */
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                /* Start resizing - remember original size */
-                resizing_control.original_w = dp(resizing_control.getWidth());
-                resizing_control.original_h = dp(resizing_control.getHeight());
-            } else if (a == MotionEvent.ACTION_MOVE && resizing_control.original_w > 0) {
-                /* Adjust size based on drag distance */
-                float new_w = resizing_control.original_w + (e.getRawX() - resizing_control.grabX) * 0.5f;
-                float new_h = resizing_control.original_h + (e.getRawY() - resizing_control.grabY) * 0.5f;
-                /* Clamp to reasonable sizes */
-                new_w = Math.max(40, Math.min(200, new_w));
-                new_h = Math.max(40, Math.min(200, new_h));
-                root.post(() -> {
-                    FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) resizing_control.getLayoutParams();
-                    params.width = dp(new_w);
-                    params.height = dp(new_h);
-                    resizing_control.setLayoutParams(params);
-                });
-            } else if (a == MotionEvent.ACTION_UP) {
-                /* Save new size to preferences */
-                prefs.edit().putFloat(resizing_control.name + KEY_SIZE, dp(resizing_control.getWidth())).apply();
-                resize_mode = false;
-                resizing_control = null;
-            }
-            return true;
-        }
-        return super.onTouchEvent(e);
-    }
-
-    /* Add size preference retrieval */
     private float get_button_size(String control_name) {
-        return prefs.getFloat(control_name + KEY_SIZE, 1.0f);
-    }
+        return prefs.getFloat(control_name + "_size", 1.0f);
+}
+}
