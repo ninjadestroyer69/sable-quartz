@@ -23,6 +23,7 @@ final class SimControls {
         void key(int scancode, boolean down);
         void steer(float v);
         void look(float x, float y);
+        void axis(int axis, float value);
         void menu();
     }
 
@@ -57,10 +58,10 @@ final class SimControls {
     private void build() {
         /* x, y are fractions of the free space, so nothing can start off screen */
         place(new Wheel(), "wheel", 190, 190, 0.02f, 0.97f);
-        place(new Pedal("BRAKE", SC_DOWN, RED), "brake", 88, 132, 0.87f, 0.97f);
-        place(new Pedal("GAS", SC_UP, GREEN), "gas", 80, 168, 0.99f, 0.97f);
-        place(new Btn("\u2212", SC_LCTRL, ORANGE, null), "down", 84, 60, 0.02f, 0.60f);
-        place(new Btn("+", SC_LSHIFT, ORANGE, null), "up", 84, 60, 0.99f, 0.60f);
+        place(new Pedal("BRAKE", SC_DOWN, RED, 2), "brake", 88, 132, 0.87f, 0.97f);
+        place(new Pedal("GAS", SC_UP, GREEN, 1), "gas", 80, 168, 0.99f, 0.97f);
+        place(new Btn("\u2212", 230 /*SDL_SCANCODE_RALT -> DIK_RMENU default Shift Down*/, ORANGE, null), "down", 84, 60, 0.02f, 0.60f);
+        place(new Btn("+", 226 /*SDL_SCANCODE_LALT -> DIK_LMENU default Shift Up*/, ORANGE, null), "up", 84, 60, 0.99f, 0.60f);
         place(new Look(), "look", 96, 96, 0.99f, 0.30f);
 
         place(new Btn("PAUSE", SC_ESCAPE, WHITE, null), "pause", 76, 40, 0.30f, 0.14f);
@@ -205,18 +206,31 @@ final class SimControls {
 
     private class Pedal extends Control {
         private final String label;
-        private final int sc, accent;
+        private final int sc, accent, axisId;
         private boolean down;
+        private float pressure;
 
         Pedal(String label, int sc, int accent) {
+            this(label, sc, accent, -1);
+        }
+        Pedal(String label, int sc, int accent, int axisId) {
             this.label = label;
             this.sc = sc;
             this.accent = accent;
+            this.axisId = axisId;
         }
 
         @Override
         protected void onDraw(Canvas c) {
             box(c, down ? (accent & 0x00FFFFFF) | 0xAA000000 : PANEL, down ? accent : EDGE, 18);
+            if (pressure > 0.01f) {
+                float h = (getHeight() - dp(4)) * pressure;
+                Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                fill.setStyle(Paint.Style.FILL);
+                fill.setColor((accent & 0x00FFFFFF) | 0x55000000);
+                RectF r = new RectF(dp(2), getHeight() - dp(2) - h, getWidth() - dp(2), getHeight() - dp(2));
+                c.drawRoundRect(r, dp(16), dp(16), fill);
+            }
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(5));
             p.setColor(down ? 0xCCFFFFFF : 0x44FFFFFF);
@@ -230,12 +244,21 @@ final class SimControls {
         @Override
         boolean touch(MotionEvent e) {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                down = true;
-                in.key(sc, true);
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                float y = e.getY();
+                pressure = 1.0f - (y / Math.max(1f, (float) getHeight()));
+                if (pressure < 0f) pressure = 0f;
+                if (pressure > 1f) pressure = 1f;
+                boolean now = pressure > 0.05f;
+                if (now && !down) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                down = now;
+                in.key(sc, down);
+                if (axisId >= 0) in.axis(axisId, pressure);
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                pressure = 0f;
                 down = false;
                 in.key(sc, false);
+                if (axisId >= 0) in.axis(axisId, 0f);
             }
             invalidate();
             return true;

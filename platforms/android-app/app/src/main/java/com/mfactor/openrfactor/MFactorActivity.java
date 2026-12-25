@@ -81,6 +81,7 @@ public class MFactorActivity extends SDLActivity {
     }
     private static native void nativeSteer(float v);
     private static native void nativeLook(float x, float y);
+    private static native void nativeAxis(int axis, float value);
 
     private boolean pendingRestart;  // the folder changed: START must restart the app
     private EditText overlayEdit;
@@ -466,6 +467,7 @@ public class MFactorActivity extends SDLActivity {
                 @Override public void key(int sc, boolean down) { nativeKey(sc, down); }
                 @Override public void steer(float v) { nativeSteer(v); }
                 @Override public void look(float x, float y) { nativeLook(x, y); }
+                @Override public void axis(int axis, float value) { nativeAxis(axis, value); }
                 @Override public void menu() { showManagePage(); }
             });
             return;

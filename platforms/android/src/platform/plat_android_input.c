@@ -26,6 +26,8 @@ static float g_touch_steer;
 static int g_touch_steer_set;
 static float g_touch_look_x, g_touch_look_y;
 static int g_touch_look_set;
+static float g_axis[6];
+static int g_axis_set[6];
 static int g_text_active;
 static int g_text_done;
 static int g_text_overlay;      /* TASK036: a real EditText holds the keyboard (Gboard) */
@@ -133,6 +135,15 @@ JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeLook(J
     g_touch_look_y = y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y;
     g_touch_look_set = 1;
 }
+JNIEXPORT void JNICALL Java_com_mfactor_openrfactor_MFactorActivity_nativeAxis(JNIEnv *env, jclass cls, jint axis, jfloat value) {
+    (void)env; (void)cls;
+    if (axis >= 0 && axis < 6) {
+        if (value < -1.0f) value = -1.0f;
+        if (value > 1.0f) value = 1.0f;
+        g_axis[axis] = value;
+        g_axis_set[axis] = 1;
+    }
+}
 #endif
 void android_input_init(void) { g_w=1280; g_h=720; g_focus=1; g_surface_seq=1; }
 
@@ -228,6 +239,19 @@ void plat_pad_read(PlatPad *out) {
        Accelerate / Brake to it (e.g. "(1,4)" / "(1,3)" = +ly / -ly) */
     if (g_keys[SDL_SCANCODE_UP]) out->ly = 0;
     if (g_keys[SDL_SCANCODE_DOWN]) out->ly = 255;
+    /* Analog throttle/brake from touch pedals (axis 1=throttle, axis 2=brake, 0..1) */
+    if (g_axis_set[1] || g_axis_set[2]) {
+        float throttle = g_axis_set[1] ? g_axis[1] : 0.0f;
+        float brake = g_axis_set[2] ? g_axis[2] : 0.0f;
+        if (throttle < 0.0f) throttle = 0.0f; if (throttle > 1.0f) throttle = 1.0f;
+        if (brake < 0.0f) brake = 0.0f; if (brake > 1.0f) brake = 1.0f;
+        if (throttle > 0.001f || brake > 0.001f) {
+            float v = throttle - brake; /* -1..1 */
+            out->ly = (unsigned char)(128 - (int)(v * 127.0f));
+        } else if (!g_keys[SDL_SCANCODE_UP] && !g_keys[SDL_SCANCODE_DOWN] && !g_keys[SDL_SCANCODE_W] && !g_keys[SDL_SCANCODE_S]) {
+            out->ly = 128;
+        }
+    }
     /* TASK035: the look pad drives the right stick (look left/right, rear look, free look) */
     if (g_touch_look_set && (g_touch_look_x != 0.0f || g_touch_look_y != 0.0f)) {
         out->rx = (unsigned char)(128 + (int)(g_touch_look_x * 127.0f));
@@ -296,6 +320,10 @@ void plat_keys(unsigned char down[256]) {
     if (g_keys[SDL_SCANCODE_ESCAPE]) down[1] = 1;  /* DIK_ESCAPE */
     if (g_keys[SDL_SCANCODE_SPACE]) down[57] = 1;  /* DIK_SPACE */
     if (g_keys[SDL_SCANCODE_BACKSPACE]) down[14] = 1; /* DIK_BACK */
+    if (g_keys[SDL_SCANCODE_LALT]) down[56] = 1; /* DIK_LMENU (default Shift Up) */
+    if (g_keys[SDL_SCANCODE_RALT]) down[184] = 1; /* DIK_RMENU (default Shift Down) */
+    if (g_keys[SDL_SCANCODE_LSHIFT]) down[42] = 1; /* DIK_LSHIFT */
+    if (g_keys[SDL_SCANCODE_LCTRL]) down[29] = 1; /* DIK_LCONTROL */
 }
 void plat_keyboard_flags(int flags) { (void)flags; }
 int plat_keyboard_language(void) { return 0; }
@@ -362,6 +390,18 @@ int plat_joy_state(int slot, PlatJoyState *out) {
         if (v < 1) v = 1; /* 0 means "axis missing" in controls.c */
         if (v > 65535) v = 65535;
         out->axis[PLAT_AXIS_X] = v;
+    }
+    if (g_axis_set[1] || g_axis_set[2]) {
+        float throttle = g_axis_set[1] ? g_axis[1] : 0.0f;
+        float brake = g_axis_set[2] ? g_axis[2] : 0.0f;
+        if (throttle < 0.0f) throttle = 0.0f; if (throttle > 1.0f) throttle = 1.0f;
+        if (brake < 0.0f) brake = 0.0f; if (brake > 1.0f) brake = 1.0f;
+        {
+            float v = throttle - brake;
+            int y = 32768 - (int)(v * 32767.0f);
+            if (y < 1) y = 1; if (y > 65535) y = 65535;
+            out->axis[PLAT_AXIS_Y] = y;
+        }
     }
     if (g_touch_look_set) {
         int rx = 32768 + (int)(g_touch_look_x * 32767.0f);
