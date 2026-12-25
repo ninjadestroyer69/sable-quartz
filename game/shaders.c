@@ -851,6 +851,15 @@ static void features_of(const char *shader, int level, ShFeat *f) {
             if (ndiff <= 1) {
                 combo[n++] = '0';
                 combo[n] = 0;
+            } else if (ndiff == 2) {
+                if (multex) {
+                    combo[n++] = '0'; combo[n++] = '*'; combo[n++] = '1'; combo[n] = 0;
+                } else if (lerpalpha) {
+                    combo[n++] = 'v'; combo[n] = 0;
+                } else {
+                    /* mod decal: blend t1 over t0 by t1 alpha */
+                    combo[n++] = 'd'; combo[n] = 0;
+                }
             } else {
                 combo[n++] = '0';
                 for (i = 1; i < ndiff && i < 4 && n < (int)sizeof(combo) - 2; i++) {
@@ -864,8 +873,10 @@ static void features_of(const char *shader, int level, ShFeat *f) {
                 combo[n] = 0;
             }
             if (ndiff > 1) {
-                /* keep a lerp/composite marker from name when present */
-                if (f->combo[0] == 'v' || f->combo[0] == 'k' || f->combo[0] == 'w' || f->combo[0] == 'm' || f->combo[0] == 'a' || f->combo[0] == 'u') {
+                /* keep a lerp/composite marker from name when present, but respect explicit defs */
+                if ((multex || lerpalpha) && ndiff == 2) {
+                    set_combo(f, combo);
+                } else if (f->combo[0] == 'v' || f->combo[0] == 'k' || f->combo[0] == 'w' || f->combo[0] == 'm' || f->combo[0] == 'a' || f->combo[0] == 'u') {
                     /* leave name-derived combo */
                 } else {
                     set_combo(f, combo);
@@ -990,6 +1001,7 @@ static void combo_expr(Body *b, const GfxProgDesc *k, const char *c0) {
         } else if (*c >= '0' && *c <= '3') body(b, "t%c", *c);
         else if (*c == 's') body(b, "saturate");
         else if (*c == 'v') body(b, "lerp(t1, t0, vCol.a)");
+        else if (*c == 'd') body(b, "float4(lerp(t0.rgb, t1.rgb, t1.a), t0.a)");
         else if (*c == 'w') body(b, "lerp(t0, t1, vCol.a)");
         else if (*c == 'k') body(b, "lerp(t0, t1, fKk)");
         else if (*c == 'a') body(b, "(t0 + t1 * vCol.a)");
@@ -1404,7 +1416,7 @@ static int bucket_of(uint32_t flags) {
 
 /* T1 the formula cannot do without (it weighs or mixes, rather than adds to the base): the port's cap of maps keeps it. */
 static int shader_needs_t1(const GfxProgFeat *f) {
-    return strpbrk(f->combo, "vwkaum") != 0 || f->form == SH_C_ADD_T1A || f->form == SH_C_ADD_T1C || f->form == SH_C_ADD_T1G ||
+    return strpbrk(f->combo, "vwkaumd") != 0 || f->form == SH_C_ADD_T1A || f->form == SH_C_ADD_T1C || f->form == SH_C_ADD_T1G ||
            f->form == SH_BC_ADD_T1A || f->form == SH_8C_ADD_T1A || f->matalpha || f->lerp2;
 }
 
@@ -1626,11 +1638,17 @@ void shader_resolve(const GmtMaterial *m, RMat *r) {
             int most = (int)port_value(PORT_PROGRAM_MAX_MAPS);
             if (most > 0 && key.mod < 0 && !(glview_compat_flags() & GLVIEW_COMPAT_TEX4)) {
                 int used = 0, t;
+                int keep_t1_mod = (def && !def->core && r->stage[RS_T1] >= 0);
                 for (t = 0; t < RS_COUNT; t++) used += key.uv[t] >= 0;
                 if (used > most && key.f.bump && !key.f.lerp2) {
                     /* Without its bump map the family is drawn with the vertex's normal (the DX9 diffuse one's light). */
                     key.f.bump = 0;
                     key.uv[RS_BUMP] = -1;
+                    used--;
+                }
+                if (used > most && keep_t1_mod && key.uv[RS_CUBE] >= 0) {
+                    key.f.cube = 0;
+                    key.uv[RS_CUBE] = -1;
                     used--;
                 }
                 if (used > most && key.f.spec == 2 && !key.f.lerp2) {
@@ -1639,8 +1657,13 @@ void shader_resolve(const GmtMaterial *m, RMat *r) {
                     key.uv[RS_SPEC] = -1;
                     used--;
                 }
+                if (used > most && keep_t1_mod && key.uv[RS_SPEC] >= 0) {
+                    key.f.spec = 0;
+                    key.uv[RS_SPEC] = -1;
+                    used--;
+                }
                 for (t = RS_T3; used > most && t > RS_T0; t--) {
-                    if (key.uv[t] >= 0 && !(t == RS_T1 && shader_needs_t1(&key.f))) {
+                    if (key.uv[t] >= 0 && !(t == RS_T1 && (shader_needs_t1(&key.f) || keep_t1_mod))) {
                         key.uv[t] = -1;
                         used--;
                     }
