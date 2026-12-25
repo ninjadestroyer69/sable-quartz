@@ -66,6 +66,51 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
         memcpy(probe, data + CRYPT_START, copy);
         crypt_apply_to(probe, n, crypt_key(data + 8), want);
         if (!version_ok(probe + (VERSION_AT - (CRYPT_START - CRYPT_PREFIX)))) {
+            /* AMS1 / Reiza Studios / some modded GMTs: magic 0x960524e9. */
+            if (size > 0x220) {
+                uint32_t magic = (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+                uint32_t tail  = (uint32_t)data[0x10] | ((uint32_t)data[0x11] << 8) | ((uint32_t)data[0x12] << 16) | ((uint32_t)data[0x13] << 24);
+                uint32_t flag  = (uint32_t)data[0x14] | ((uint32_t)data[0x15] << 8) | ((uint32_t)data[0x16] << 16) | ((uint32_t)data[0x17] << 24);
+                if (magic == 0x960524e9u) {
+                    size_t payload = size - CRYPT_PREFIX;
+                    size_t enc_len = payload;
+                    size_t skip = CRYPT_START - CRYPT_PREFIX;
+                    uint8_t *tmp = (uint8_t *)malloc(payload);
+                    if (tmp) {
+                        uint32_t prim = 0, tbl = 0;
+                        if (flag == 0x04000020u && tail < payload) {
+                            enc_len = payload - (size_t)tail;
+                        }
+                        memcpy(tmp, data + CRYPT_PREFIX, payload);
+                        if (enc_len > skip) {
+                            crypt_apply_to(tmp + skip, payload - skip, crypt_key(data + 8), enc_len - skip);
+                        }
+                        prim = (uint32_t)tmp[0x164] | ((uint32_t)tmp[0x165] << 8) | ((uint32_t)tmp[0x166] << 16) | ((uint32_t)tmp[0x167] << 24);
+                        tbl  = (uint32_t)tmp[0x168] | ((uint32_t)tmp[0x169] << 8) | ((uint32_t)tmp[0x16A] << 16) | ((uint32_t)tmp[0x16B] << 24);
+                        if ((prim > 0 && prim < 512 && (size_t)tbl + 4 < payload) || version_ok(tmp + VERSION_AT)) {
+                            memcpy(data + CRYPT_PREFIX, tmp, payload);
+                            free(tmp);
+                            return 1;
+                        }
+                        if (data[0x1D4] != 0 && data[0x1D4] == data[0x1D5] && data[0x1D4] == data[0x1D6]) {
+                            uint8_t xk = data[0x1D4];
+                            size_t k;
+                            memcpy(tmp, data + CRYPT_PREFIX, payload);
+                            for (k = 0; k < enc_len; k++) {
+                                tmp[k] ^= xk;
+                            }
+                            prim = (uint32_t)tmp[0x164] | ((uint32_t)tmp[0x165] << 8) | ((uint32_t)tmp[0x166] << 16) | ((uint32_t)tmp[0x167] << 24);
+                            tbl  = (uint32_t)tmp[0x168] | ((uint32_t)tmp[0x169] << 8) | ((uint32_t)tmp[0x16A] << 16) | ((uint32_t)tmp[0x16B] << 24);
+                            if ((prim > 0 && prim < 512 && (size_t)tbl + 4 < payload) || version_ok(tmp + VERSION_AT)) {
+                                memcpy(data + CRYPT_PREFIX, tmp, payload);
+                                free(tmp);
+                                return 1;
+                            }
+                        }
+                        free(tmp);
+                    }
+                }
+            }
             return 0;
         }
     }
@@ -76,16 +121,55 @@ static int decrypt_in_place(uint8_t *data, size_t size) {
 /* Plain GMT bytes of an encrypted file (caller frees), or 0 when it is not one. */
 static uint8_t *decrypt_copy(const uint8_t *data, size_t size) {
     uint8_t *plain;
+    size_t payload, n;
     if (size < CRYPT_PREFIX + VERSION_AT + 16) {
         return 0;
     }
-    plain = malloc(size - CRYPT_PREFIX);
+    payload = size - CRYPT_PREFIX;
+    plain = malloc(payload);
     if (!plain) {
         return 0;
     }
-    memcpy(plain, data + CRYPT_PREFIX, size - CRYPT_PREFIX);
-    crypt_apply(plain + (CRYPT_START - CRYPT_PREFIX), size - CRYPT_START, crypt_key(data + 8));
+    memcpy(plain, data + CRYPT_PREFIX, payload);
+    n = size - CRYPT_START;
+    crypt_apply(plain + (CRYPT_START - CRYPT_PREFIX), n, crypt_key(data + 8));
     if (!version_ok(plain + VERSION_AT)) {
+        /* AMS1/Reiza/modded GMT magic + XOR variant */
+        if (size > 0x220) {
+            uint32_t magic = (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+            uint32_t tail  = (uint32_t)data[0x10] | ((uint32_t)data[0x11] << 8) | ((uint32_t)data[0x12] << 16) | ((uint32_t)data[0x13] << 24);
+            uint32_t flag  = (uint32_t)data[0x14] | ((uint32_t)data[0x15] << 8) | ((uint32_t)data[0x16] << 16) | ((uint32_t)data[0x17] << 24);
+            if (magic == 0x960524e9u) {
+                size_t enc_len = payload;
+                size_t skip = CRYPT_START - CRYPT_PREFIX;
+                uint32_t prim = 0, tbl = 0;
+                if (flag == 0x04000020u && tail < payload) {
+                    enc_len = payload - (size_t)tail;
+                }
+                memcpy(plain, data + CRYPT_PREFIX, payload);
+                if (enc_len > skip) {
+                    crypt_apply_to(plain + skip, payload - skip, crypt_key(data + 8), enc_len - skip);
+                }
+                prim = (uint32_t)plain[0x164] | ((uint32_t)plain[0x165] << 8) | ((uint32_t)plain[0x166] << 16) | ((uint32_t)plain[0x167] << 24);
+                tbl  = (uint32_t)plain[0x168] | ((uint32_t)plain[0x169] << 8) | ((uint32_t)plain[0x16A] << 16) | ((uint32_t)plain[0x16B] << 24);
+                if ((prim > 0 && prim < 512 && (size_t)tbl + 4 < payload) || version_ok(plain + VERSION_AT)) {
+                    return plain;
+                }
+                if (data[0x1D4] != 0 && data[0x1D4] == data[0x1D5] && data[0x1D4] == data[0x1D6]) {
+                    uint8_t xk = data[0x1D4];
+                    size_t k;
+                    memcpy(plain, data + CRYPT_PREFIX, payload);
+                    for (k = 0; k < enc_len; k++) {
+                        plain[k] ^= xk;
+                    }
+                    prim = (uint32_t)plain[0x164] | ((uint32_t)plain[0x165] << 8) | ((uint32_t)plain[0x166] << 16) | ((uint32_t)plain[0x167] << 24);
+                    tbl  = (uint32_t)plain[0x168] | ((uint32_t)plain[0x169] << 8) | ((uint32_t)plain[0x16A] << 16) | ((uint32_t)plain[0x16B] << 24);
+                    if ((prim > 0 && prim < 512 && (size_t)tbl + 4 < payload) || version_ok(plain + VERSION_AT)) {
+                        return plain;
+                    }
+                }
+            }
+        }
         free(plain);
         return 0;
     }
