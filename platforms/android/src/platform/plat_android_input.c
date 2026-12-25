@@ -363,12 +363,6 @@ int plat_joy_state(int slot, PlatJoyState *out) {
         if (v > 65535) v = 65535;
         out->axis[PLAT_AXIS_X] = v;
     }
-    /* optional analog from mapped axes */
-    if (g_axis_set[1]) {
-        int v = 32768 - (int)(g_axis[1] * 32767.0f); /* up = accelerate */
-        if (v < 1) v = 1; if (v > 65535) v = 65535;
-        out->axis[PLAT_AXIS_Y] = v;
-    }
     if (g_touch_look_set) {
         int rx = 32768 + (int)(g_touch_look_x * 32767.0f);
         int ry = 32768 + (int)(g_touch_look_y * 32767.0f);
