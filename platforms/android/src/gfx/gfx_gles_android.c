@@ -2803,7 +2803,23 @@ static void gles_draw_indexed(int first, int count) {
         gl_check("after_uniforms");
         bind_prog_arrays();
         gl_check("after_arrays");
-        if (sky) { g_sky_draws++; glDepthMask(g_depth_write_state); }
+        if (sky) {
+            g_sky_draws++;
+            glDepthMask(g_depth_write_state);
+            if (g_sky_draws <= 10) {
+                GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+                GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
+                float mvp[16];
+                mat_mul(mvp, g_proj, g_mv);
+                MF_GL_LOGI("sky draw %u: count=%d first=%d stride=%d present=0x%x packed=%d off0=%u off1=%u off2=%u off3=%u vbo=%u ibo=%u vbgl=%d ibgl=%d vbbytes=%d ibbytes=%d mvpT=(%.2f,%.2f,%.2f,%.2f)",
+                           g_sky_draws, count, first, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed,
+                           (unsigned)g_prog_layout.off[0], (unsigned)g_prog_layout.off[1], (unsigned)g_prog_layout.off[2], (unsigned)g_prog_layout.off[3],
+                           g_bind_vbo, g_bind_ibo,
+                           (vb && vb->gl) ? 1 : 0, (ib && ib->gl) ? 1 : 0,
+                           vb ? (int)vb->bytes : -1, ib ? (int)ib->bytes : -1,
+                           mvp[12], mvp[13], mvp[14], mvp[15]);
+            }
+        }
         if (g_prog_draws < 20) {
             float mvp[16];
             g_prog_draws++;
