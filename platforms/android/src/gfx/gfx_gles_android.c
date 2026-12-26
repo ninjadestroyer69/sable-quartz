@@ -1118,6 +1118,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "uniform vec3 uSkyCamU;\n"
             "uniform vec3 uSkyCamF;\n"
             "float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }\n"
+            "float mf_hash(vec2 p){ p = mod(p, 289.0); vec3 q = fract(vec3(p.x, p.y, p.x) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }\n"
+            "#define hash21 mf_hash\n"
             "float noise2(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); float a=hash21(i); float b=hash21(i+vec2(1.0,0.0)); float c=hash21(i+vec2(0.0,1.0)); float d=hash21(i+vec2(1.0,1.0)); vec2 u=f*f*(3.0-2.0*f); return mix(mix(a,b,u.x), mix(c,d,u.x), u.y); }\n"
             "float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<5;i++){ v+=a*noise2(p); p=p*2.02+vec2(17.0,9.0); a*=0.55; } return v; }\n"
             "void main() {\n"
@@ -1155,6 +1157,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             " float horizonFade = smoothstep(0.01, 0.18, up);\n"
             " vec2 uvC = dir2 * (1.5 / max(up, 0.15));\n"
             " uvC += vec2(windx, windy) * (0.6 + 0.4*up);\n"
+            " uvC = rayW.xz / (up + 0.12) * 1.2 + vec2(windx, windy) * (0.6 + 0.4*up);\n"
             " float n1 = fbm(uvC * 1.2 + vec2(t*0.7, t*0.2));\n"
             " float n2 = fbm(uvC * 2.6 - vec2(t*0.25, t*0.35) + n1*0.35);\n"
             " float cl = smoothstep(0.42, 0.78, mix(n1, n2, 0.55));\n"
@@ -1180,6 +1183,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             " float moonVis = smoothstep(-0.05, 0.03, moonup) * clamp(moonI*4.0 + 0.15, 0.0, 1.0);\n"
             " col += vec3(0.75,0.82,1.0) * pow(md, 64.0) * 0.20 * moonVis;\n"
             " col += vec3(0.90,0.95,1.0) * pow(md, 1024.0) * 1.5 * moonVis;\n"
+            " float mfOver = smoothstep(0.35, 0.95, cov);\n"
+            " float mfDark = clamp(uSky[6].w, 0.0, 1.0);\n"
+            " vec3 mfGrey = mix(vec3(0.56,0.59,0.63), vec3(0.22,0.24,0.28), mfDark) * max(dayk, 0.08);\n"
+            " col = mix(col, mfGrey * (0.85 + 0.3 * cl), mfOver * 0.9);\n"
             " col = clamp(col, 0.0, 1.0);\n"
             " gl_FragColor = vec4(col, 1.0);\n"
             "}\n");
@@ -1293,6 +1300,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog4 = prog_compile(svs, sfs, "sky4-rain");
         if (!prog4) return 0;
         p4 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p4) p4->uClip = p4->uRefl = p4->uReflM = p4->uReflOn = -1;
+        if (p4) p4->uSkyViewport = p4->uSkyProj = p4->uSkyCamR = p4->uSkyCamU = p4->uSkyCamF = -1;
     if (p4) p4->uStill = -1;
     if (p4) p4->uDim = -1;
         if (!p4) { glDeleteProgram(prog4); return 0; }
@@ -1419,6 +1427,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog5 = prog_compile(svs, sfs, "sky5-spray");
         if (!prog5) return 0;
         p5 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p5) p5->uClip = p5->uRefl = p5->uReflM = p5->uReflOn = -1;
+        if (p5) p5->uSkyViewport = p5->uSkyProj = p5->uSkyCamR = p5->uSkyCamU = p5->uSkyCamF = -1;
     if (p5) p5->uStill = -1;
     if (p5) p5->uDim = -1;
         if (!p5) { glDeleteProgram(prog5); return 0; }
@@ -1514,6 +1523,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog11 = prog_compile(svs, sfs, "sky11-drips");
         if (!prog11) return 0;
         p11 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p11) p11->uClip = p11->uRefl = p11->uReflM = p11->uReflOn = -1;
+        if (p11) p11->uSkyViewport = p11->uSkyProj = p11->uSkyCamR = p11->uSkyCamU = p11->uSkyCamF = -1;
     if (p11) p11->uStill = -1;
     if (p11) p11->uDim = -1;
         if (!p11) { glDeleteProgram(prog11); return 0; }
@@ -1597,6 +1607,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         prog9 = prog_compile(svs, sfs, name);
         if (!prog9) return 0;
         p9 = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p9) p9->uClip = p9->uRefl = p9->uReflM = p9->uReflOn = -1;
+        if (p9) p9->uSkyViewport = p9->uSkyProj = p9->uSkyCamR = p9->uSkyCamU = p9->uSkyCamF = -1;
     if (p9) p9->uStill = -1;
     if (p9) p9->uDim = -1;
         if (!p9) { glDeleteProgram(prog9); return 0; }
@@ -1915,6 +1926,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!prog) return &g_prog_stub;
 
     p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
+        if (p) p->uSkyViewport = p->uSkyProj = p->uSkyCamR = p->uSkyCamU = p->uSkyCamF = -1;
     if (p) p->uStill = -1;
     if (p) p->uDim = -1;
     if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
@@ -2819,6 +2831,8 @@ static void gles_draw_indexed(int first, int count) {
     if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_indexed(first, count); g_drawi_count++; g_frame_drawi++; return; }
     if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
+        GfxLayout mf_keep = g_prog_layout;
+        int mf_had = g_prog_layout_ok;
         /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
         if (sky) {
             if (!g_prog_layout_ok) {
@@ -2834,6 +2848,7 @@ static void gles_draw_indexed(int first, int count) {
             if (g_prog_layout.stride < 12) g_prog_layout.stride = 32;
         }
         if (sky) glDepthMask(GL_FALSE);
+        if (sky && mf_had && g_prog_cur->uSkyCamR < 0) g_prog_layout = mf_keep;
         prog_set_uniforms(g_prog_cur);
         gl_check("after_uniforms");
         bind_prog_arrays();
@@ -2962,6 +2977,8 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
     if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
+        GfxLayout mf_keep = g_prog_layout;
+        int mf_had = g_prog_layout_ok;
         if (sky) {
             if (!g_prog_layout_ok) {
                 g_prog_layout.stride = 32;
@@ -2976,6 +2993,7 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
             if (g_prog_layout.stride < 12) g_prog_layout.stride = 32;
         }
         if (sky) glDepthMask(GL_FALSE);
+        if (sky && mf_had && g_prog_cur->uSkyCamR < 0) g_prog_layout = mf_keep;
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
         if (sky) {
