@@ -1017,6 +1017,7 @@ struct GfxProg {
     int is_sky;
     int sky_kind;
     GLint uSky;
+    GLint uSkyViewport, uSkyProj, uSkyCamR, uSkyCamU, uSkyCamF;
     GLint uWet; GLint uClip, uRefl, uReflM, uReflOn;
     GLint uStill; /* car splashes fade with speed */
     GLint uDim; /* rain darkening of the scenery */
@@ -1094,9 +1095,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
 
     if (!k || !g_inited) return &g_prog_stub;
     if (k->f.sky == 1 || k->f.sky == 8) {
-        /* Dynamic sky dome (GLES2): atmosphere + sun/moon/day-night + moving clouds.
-           uSky rows from game/sky.c (GfxSkyParams). uMap0 = sky noise atlas. */
-        static char svs[1024], sfs[12288];
+        /* Dynamic sky dome (GLES2): per-pixel ray from gl_FragCoord + camera basis. */
+        static char svs[1024], sfs[14336];
         snprintf(svs, sizeof(svs),
             "#version 100\n"
             "attribute vec3 aPos;\n"
@@ -1112,28 +1112,27 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "uniform vec3 vSun; uniform vec4 vFogColor;\n"
             "uniform vec4 uSky[48];\n"
             "uniform sampler2D uMap0;\n"
+            "uniform vec4 uSkyViewport;\n"
+            "uniform vec2 uSkyProj;\n"
+            "uniform vec3 uSkyCamR;\n"
+            "uniform vec3 uSkyCamU;\n"
+            "uniform vec3 uSkyCamF;\n"
             "float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }\n"
             "float noise2(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); float a=hash21(i); float b=hash21(i+vec2(1.0,0.0)); float c=hash21(i+vec2(0.0,1.0)); float d=hash21(i+vec2(1.0,1.0)); vec2 u=f*f*(3.0-2.0*f); return mix(mix(a,b,u.x), mix(c,d,u.x), u.y); }\n"
             "float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<5;i++){ v+=a*noise2(p); p=p*2.02+vec2(17.0,9.0); a*=0.55; } return v; }\n"
             "void main() {\n"
-            " if (dot(vDir,vDir) < 0.00001 && dot(vLocal,vLocal) < 0.00001) {\n"
-            "  float gy = clamp(gl_FragCoord.y / 2400.0, 0.0, 1.0);\n"
-            "  gl_FragColor = vec4(0.20 + 0.20*gy, 0.45 + 0.35*gy, 0.95, 1.0);\n"
-            "  return;\n"
-            " }\n"
-            " vec3 dw = normalize(vDir);\n"
-            " vec3 lw = normalize(vLocal);\n"
-            " float upz = lw.z; float upy = lw.y;\n"
-            " float upl = (abs(upz) >= abs(upy)) ? upz : upy;\n"
-            " float up = clamp(max(upl, dw.y), 0.0, 1.0);\n"
-            " vec3 sunDirW = uSky[0].xyz; float sunWlen = dot(sunDirW,sunDirW);\n"
-            " if (sunWlen < 0.0001) sunDirW = vec3(0.0,0.0,1.0); sunDirW = normalize(sunDirW);\n"
-            " vec3 moonDirW = uSky[1].xyz; if (dot(moonDirW,moonDirW) < 0.0001) moonDirW = vec3(0.0,0.0,1.0); moonDirW = normalize(moonDirW);\n"
-            " vec3 sunDirV = vSun; if (dot(sunDirV,sunDirV) < 0.0001) sunDirV = vec3(0.0,0.0,-1.0); sunDirV = normalize(sunDirV);\n"
+            " vec2 vp = max(uSkyViewport.zw, vec2(1.0));\n"
+            " vec2 ndc = (gl_FragCoord.xy - uSkyViewport.xy) / vp * 2.0 - 1.0;\n"
+            " vec3 viewRay = normalize(vec3(ndc.x * uSkyProj.x, ndc.y * uSkyProj.y, -1.0));\n"
+            " vec3 rayW = normalize(uSkyCamR * viewRay.x + uSkyCamU * viewRay.y + uSkyCamF * (-viewRay.z));\n"
+            " if (dot(uSkyCamR,uSkyCamR) < 0.0001) { rayW = normalize(vLocal); if (dot(vLocal,vLocal) < 0.0001) rayW = normalize(vDir); }\n"
+            " float up = clamp(rayW.y, 0.0, 1.0);\n"
+            " vec3 sunDirW = uSky[0].xyz; if (dot(sunDirW,sunDirW) < 0.0001) sunDirW = vec3(0.0,1.0,0.0); sunDirW = normalize(sunDirW);\n"
+            " vec3 moonDirW = uSky[1].xyz; if (dot(moonDirW,moonDirW) < 0.0001) moonDirW = vec3(0.0,1.0,0.0); moonDirW = normalize(moonDirW);\n"
             " float sunI = max(uSky[0].w, 0.0);\n"
             " float moonI = max(uSky[1].w, 0.0);\n"
-            " float sunup = clamp((abs(sunDirW.z) >= abs(sunDirW.y)) ? sunDirW.z : sunDirW.y, -1.0, 1.0);\n"
-            " float moonup = clamp((abs(moonDirW.z) >= abs(moonDirW.y)) ? moonDirW.z : moonDirW.y, -1.0, 1.0);\n"
+            " float sunup = clamp(sunDirW.y, -1.0, 1.0);\n"
+            " float moonup = clamp(moonDirW.y, -1.0, 1.0);\n"
             " float dayk = max(smoothstep(-0.08, 0.20, sunup), clamp(sunI * 0.15, 0.0, 1.0));\n"
             " float duskk = smoothstep(0.25, -0.05, sunup) * smoothstep(-0.25, 0.05, sunup);\n"
             " vec3 fogc = max(vFogColor.rgb, vec3(0.02,0.03,0.05));\n"
@@ -1146,15 +1145,13 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             " col = mix(col, zen, smoothstep(0.25, 1.0, up));\n"
             " float haze = pow(1.0 - up, 5.0);\n"
             " col = mix(col, hor, clamp(haze * (0.18 + 0.25 * dayk), 0.0, 0.45));\n"
-            /* moving clouds (uses uSky wind/cloud rows + uMap0 noise atlas) */
+            /* moving clouds */
             " float cov = clamp(uSky[6].x, 0.0, 1.0);\n"
             " float ckind = clamp(uSky[6].y, 0.0, 1.0);\n"
-            " float baseH = max(uSky[7].x, 0.0);\n"
-            " float topH = max(uSky[7].y, baseH + 100.0);\n"
             " float windx = uSky[5].x * 0.00025;\n"
             " float windy = uSky[5].y * 0.00025;\n"
             " float t = uSky[5].w * 0.02;\n"
-            " vec2 dir2 = normalize(lw.xy + vec2(0.0001,0.0));\n"
+            " vec2 dir2 = normalize(rayW.xz + vec2(0.0001,0.0));\n"
             " float horizonFade = smoothstep(0.01, 0.18, up);\n"
             " vec2 uvC = dir2 * (1.5 / max(up, 0.15));\n"
             " uvC += vec2(windx, windy) * (0.6 + 0.4*up);\n"
@@ -1166,20 +1163,20 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             " vec3 cloudLit = mix(vec3(0.65,0.68,0.75), vec3(1.0,0.98,0.95), clamp(dayk*0.8 + 0.2*max(sunup,0.0),0.0,1.0));\n"
             " cloudLit *= (0.75 + 0.25*cl);\n"
             " vec3 cloudDark = mix(vec3(0.18,0.20,0.26), vec3(0.55,0.58,0.65), dayk);\n"
-            " float sunDot = max(dot(lw, sunDirW), 0.0);\n"
+            " float sunDot = max(dot(rayW, sunDirW), 0.0);\n"
             " float silver = pow(sunDot, 8.0) * 0.25 * dayk;\n"
             " vec3 cloudCol = mix(cloudDark, cloudLit, clamp(0.55 + 0.45*sunDot*dayk,0.0,1.0));\n"
             " cloudCol += vec3(1.0,0.85,0.65) * silver;\n"
             " col = mix(col, cloudCol, clamp(cl * (0.35 + 0.55*cov) * (0.8 + 0.2*ckind), 0.0, 0.85));\n"
             /* sun/moon */
-            " float sd = max(dot(dw, sunDirV), 0.0);\n"
+            " float sd = max(dot(rayW, sunDirW), 0.0);\n"
             " float sunVis = smoothstep(-0.10, 0.02, sunup);\n"
             " vec3 sunWarm = mix(vec3(1.0,0.55,0.25), vec3(1.0,0.95,0.85), smoothstep(-0.02,0.25,sunup));\n"
             " col += sunWarm * pow(sd, 8.0) * 0.20 * sunVis;\n"
             " col += sunWarm * pow(sd, 64.0) * 0.55 * sunVis;\n"
             " col += sunWarm * pow(sd, 512.0) * 2.5 * sunVis;\n"
             " col += vec3(1.0,0.98,0.92) * pow(sd, 2048.0) * 6.0 * sunVis;\n"
-            " float md = max(dot(lw, moonDirW), 0.0);\n"
+            " float md = max(dot(rayW, moonDirW), 0.0);\n"
             " float moonVis = smoothstep(-0.05, 0.03, moonup) * clamp(moonI*4.0 + 0.15, 0.0, 1.0);\n"
             " col += vec3(0.75,0.82,1.0) * pow(md, 64.0) * 0.20 * moonVis;\n"
             " col += vec3(0.90,0.95,1.0) * pow(md, 1024.0) * 1.5 * moonVis;\n"
@@ -1199,6 +1196,11 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         p->uFogColor = glGetUniformLocation(prog, "vFogColor");
         p->uSky = glGetUniformLocation(prog, "uSky");
         p->uMap[0] = glGetUniformLocation(prog, "uMap0");
+        p->uSkyViewport = glGetUniformLocation(prog, "uSkyViewport");
+        p->uSkyProj = glGetUniformLocation(prog, "uSkyProj");
+        p->uSkyCamR = glGetUniformLocation(prog, "uSkyCamR");
+        p->uSkyCamU = glGetUniformLocation(prog, "uSkyCamU");
+        p->uSkyCamF = glGetUniformLocation(prog, "uSkyCamF");
         MF_GL_LOGI("prog made (sky, dynamic uSky)");
         return p;
     }
@@ -2212,6 +2214,26 @@ static void prog_set_uniforms(GfxProg *p) {
               } }
         }
         glUniform1i(p->uMap[u], u);
+    }
+    if (p->is_sky) {
+        GLint vp[4];
+        float svp[4];
+        float spro[2];
+        float camR[3];
+        float camU[3];
+        float camF[3];
+        glGetIntegerv(GL_VIEWPORT, vp);
+        svp[0] = (float)vp[0]; svp[1] = (float)vp[1]; svp[2] = (float)vp[2]; svp[3] = (float)vp[3];
+        spro[0] = (g_proj[0] != 0.0f) ? (1.0f / g_proj[0]) : 1.0f;
+        spro[1] = (g_proj[5] != 0.0f) ? (1.0f / g_proj[5]) : 1.0f;
+        camR[0] = g_mv[0]; camR[1] = g_mv[4]; camR[2] = g_mv[8];
+        camU[0] = g_mv[1]; camU[1] = g_mv[5]; camU[2] = g_mv[9];
+        camF[0] = -g_mv[2]; camF[1] = -g_mv[6]; camF[2] = -g_mv[10];
+        if (p->uSkyViewport >= 0) glUniform4fv(p->uSkyViewport, 1, svp);
+        if (p->uSkyProj >= 0) glUniform2fv(p->uSkyProj, 1, spro);
+        if (p->uSkyCamR >= 0) glUniform3fv(p->uSkyCamR, 1, camR);
+        if (p->uSkyCamU >= 0) glUniform3fv(p->uSkyCamU, 1, camU);
+        if (p->uSkyCamF >= 0) glUniform3fv(p->uSkyCamF, 1, camF);
     }
     glActiveTexture(GL_TEXTURE0);
     gl_check("u:maps");
