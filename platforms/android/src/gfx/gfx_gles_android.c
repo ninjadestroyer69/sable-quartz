@@ -2794,10 +2794,18 @@ static void gles_draw_indexed(int first, int count) {
     if(!g_inited || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
     if(no_vertex_data()) return;
-    if (g_stub_active && g_prog_layout_ok) { stub_indexed(first, count); g_drawi_count++; g_frame_drawi++; return; }
-    if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
+    if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_indexed(first, count); g_drawi_count++; g_frame_drawi++; return; }
+    if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
         /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
+        if (sky && !g_prog_layout_ok) {
+            /* Sky must still draw even if material arrays/layout were not set as expected. */
+            g_prog_layout.stride = 32;
+            g_prog_layout.off[0] = 0;
+            g_prog_layout.present = 1;
+            g_prog_layout.packed = 0;
+            g_prog_layout_ok = 1;
+        }
         if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
         gl_check("after_uniforms");
@@ -2831,6 +2839,10 @@ static void gles_draw_indexed(int first, int count) {
                        mvp[0], mvp[1], mvp[2], mvp[3], mvp[12], mvp[13], mvp[14], mvp[15]);
         }
     } else {
+        if (g_prog_cur && g_prog_cur->is_sky) {
+            static int logged;
+            if (logged < 10) { logged++; MF_GL_LOGI("sky draw fell to basic path: active=%d layout_ok=%d stub=%d cur=%p prog=%u", g_prog_active, g_prog_layout_ok, g_stub_active, (void*)g_prog_cur, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u); }
+        }
         apply_basic_uniforms();
         bind_basic_arrays_for_draw(0);
     }
@@ -2901,14 +2913,34 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if(!g_inited || !idx || count<=0) return;
     if(!g_prog3d) { if(!make_prog3d()) return; }
     if(no_vertex_data()) return;
-    if (g_stub_active && g_prog_layout_ok) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
-    if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
+    if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
+    if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
+        if (sky && !g_prog_layout_ok) {
+            g_prog_layout.stride = 32;
+            g_prog_layout.off[0] = 0;
+            g_prog_layout.present = 1;
+            g_prog_layout.packed = 0;
+            g_prog_layout_ok = 1;
+        }
         if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
-        if (sky) { g_sky_draws++; glDepthMask(g_depth_write_state); }
+        if (sky) {
+            g_sky_draws++;
+            glDepthMask(g_depth_write_state);
+            if (g_sky_draws <= 10) {
+                GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
+                MF_GL_LOGI("sky draw(client) %u: count=%d stride=%d present=0x%x packed=%d off0=%u vb=%u vbgl=%d vbbytes=%d",
+                           g_sky_draws, count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed,
+                           (unsigned)g_prog_layout.off[0], g_bind_vbo, (vb && vb->gl) ? 1 : 0, vb ? (int)vb->bytes : -1);
+            }
+        }
     } else {
+        if (g_prog_cur && g_prog_cur->is_sky) {
+            static int logged;
+            if (logged < 10) { logged++; MF_GL_LOGI("sky draw fell to basic path: active=%d layout_ok=%d stub=%d cur=%p prog=%u", g_prog_active, g_prog_layout_ok, g_stub_active, (void*)g_prog_cur, g_prog_cur ? (unsigned)g_prog_cur->prog : 0u); }
+        }
         apply_basic_uniforms();
         bind_basic_arrays_for_draw(0);
     }
