@@ -1181,7 +1181,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         p->uSun = glGetUniformLocation(prog, "vSun");
         p->uFogColor = glGetUniformLocation(prog, "vFogColor");
         p->uSky = glGetUniformLocation(prog, "uSky");
-        p->uMap[0] = -1;
+        p->uMap[0] = glGetUniformLocation(prog, "uMap0");
         p->aPos = glGetAttribLocation(prog, "aPos");
         p->aTex = glGetAttribLocation(prog, "aTex");
         p->aNrm = glGetAttribLocation(prog, "aNrm");
@@ -2237,6 +2237,7 @@ static void gles_prog_projector(GfxProg *p, const GfxProjParams *pp) { (void)p;(
 static void gles_prog_shadow(GfxProg *p, const GfxShadowParams *sp) { (void)p;(void)sp; }
 static void gles_prog_sky(GfxProg *p, const GfxSkyParams *sp) {
     if (!p || !sp) return;
+    if (p->prog) glUseProgram(p->prog);
     if (p->uSky >= 0) glUniform4fv(p->uSky, GFX_SKY_ROWS, (const float *)sp->v);
 }
 static int gles_sun_shadow_make(int side, int n) { (void)side;(void)n; return 0; /* no shadow maps: the engine skips the pass instead of drawing casters on screen */ }
