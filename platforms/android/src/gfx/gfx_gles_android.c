@@ -1568,7 +1568,11 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         snprintf(sfs, sizeof(sfs),
             "#version 100\n"
-            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+            "precision highp float;\n"
+            "#else\n"
+            "precision mediump float;\n"
+            "#endif\n"
             "uniform sampler2D uMap0;\n"
             "uniform vec4 uSky[48];\n"
             "varying vec2 vUv;\n"
@@ -1576,32 +1580,21 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "varying vec4 vC;\n"
             "void main(){\n"
             "  vec2 d = vUv;\n"
-            "  float r2 = dot(d,d);\n"
+            "  float r2 = dot(d, d);\n"
             "  if (r2 > 1.0) discard;\n"
-            "  vec2 center = vK.xy * 0.5 + 0.5;\n"
-            "  vec2 refr = d * (0.095 * (1.0 - r2));\n"
-            "  vec2 uv = center + refr;\n"
-            "  uv.y = 1.0 - uv.y;\n" /* glCopyTexImage2D is bottom-up */
-            "  uv = clamp(uv, 0.001, 0.999);\n"
-            "  vec3 bg = texture2D(uMap0, uv).rgb;\n"
-            "  float edge = smoothstep(0.70, 0.98, r2);\n"
-            "  float rim = smoothstep(0.82, 0.99, r2) * (1.0 - smoothstep(0.99, 1.0, r2));\n"
-            "  vec2 glp = d - vec2(-0.26, 0.30);\n"
-            "  float hi = exp(-dot(glp, glp) * 18.0) * (1.0 - r2 * 0.5);\n"
-            "  float lens = (1.0 - smoothstep(0.0, 1.0, r2));\n"
-            "  vec3 col = mix(bg, vec3(0.76, 0.84, 0.92), 0.25 * lens);\n"
-            "  col += vec3(hi + rim * 0.35);\n"
-            "  col = mix(col, bg * 0.96, edge * 0.15);\n"
-            "  float a = clamp((0.38 * lens + rim * 0.20 + hi * 0.28 + edge * 0.08) * clamp(max(vK.w, 0.15), 0.15, 1.0), 0.0, 0.72);\n"
-            /* lens (not mirror) drops: clear water that bends the picture */
-            "  if (uSky[1].z > 0.5) {\n"
-            "    vec2 half_ = vec2(vK.z / max(uSky[1].x, 0.1), vK.z);\n"
-            "    vec2 bend = vec2(vK.x / max(uSky[1].x, 0.1), vK.y) + 0.5 - d * half_ * 0.6;\n"
-            "    col = texture2D(uMap0, clamp(uSky[0].xy + bend * uSky[0].zw, 0.001, 0.999)).rgb;\n"
-            "    col *= 1.0 - 0.22 * smoothstep(0.45, 1.0, r2);\n"
-            "    col += vec3(0.22 * exp(-dot(d - vec2(-0.30, 0.38), d - vec2(-0.30, 0.38)) * 40.0));\n"
-            "    a = (1.0 - smoothstep(0.70, 1.0, r2)) * clamp(max(vK.w, 0.35), 0.0, 0.92);\n"
-            "  }\n"
+            "  float aspect = max(uSky[1].x, 0.1);\n"
+            "  vec2 half_ = vec2(vK.z / aspect, vK.z);\n"
+            "  vec2 scrUv = vec2(vK.x / aspect, vK.y) + 0.5;\n"
+            "  vec2 refrUv = scrUv + d * half_ * (0.25 - 0.85 * (1.0 - r2));\n"
+            "  vec2 texUv = clamp(uSky[0].xy + refrUv * uSky[0].zw, 0.001, 0.999);\n"
+            "  vec3 bg = texture2D(uMap0, texUv).rgb;\n"
+            "  float rim = smoothstep(0.65, 0.98, r2);\n"
+            "  vec2 glp = d - vec2(-0.28, 0.34);\n"
+            "  float spec = exp(-dot(glp, glp) * 28.0) * (1.0 - r2 * 0.4);\n"
+            "  vec3 col = mix(bg * 1.05, vec3(0.85, 0.91, 0.98), rim * 0.28);\n"
+            "  col += vec3(0.55) * spec;\n"
+            "  float fade = clamp(vK.w / 0.8, 0.0, 1.0);\n"
+            "  float a = (1.0 - smoothstep(0.78, 1.0, r2)) * fade * 0.88;\n"
             "  gl_FragColor = vec4(col, a);\n"
             "}\n");
         prog9 = prog_compile(svs, sfs, name);
@@ -2377,31 +2370,31 @@ static int gles_rain_glass_escaped(float *out, int cap) { (void)out;(void)cap; r
 static GLuint g_scr_copy_tex = 0;
 static int g_scr_copy_w = 0, g_scr_copy_h = 0;
 static unsigned gles_screen_copy(void) {
-    GLint vp[4];
+    GLint prev_fbo = 0;
     GLint prev_tex = 0;
-    GLint fbo = 0;
-    if (!g_inited) return 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
-    glGetIntegerv(GL_VIEWPORT, vp);
-    if (fbo != 0 || vp[2] < 800 || vp[3] < 600) {
-        return (g_scr_copy_tex && g_scr_copy_w > 0 && g_scr_copy_h > 0) ? (unsigned)g_scr_copy_tex : 0;
-    }
-    if (vp[2] <= 0 || vp[3] <= 0) return 0;
+    if (!g_inited || g_w <= 0 || g_h <= 0) return 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+    if (prev_fbo != 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     if (!g_scr_copy_tex) glGenTextures(1, &g_scr_copy_tex);
     glBindTexture(GL_TEXTURE_2D, g_scr_copy_tex);
-    if (g_scr_copy_w != vp[2] || g_scr_copy_h != vp[3]) {
-        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, vp[0], vp[1], vp[2], vp[3], 0);
-        g_scr_copy_w = vp[2];
-        g_scr_copy_h = vp[3];
+    if (g_scr_copy_w != g_w || g_scr_copy_h != g_h) {
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, g_w, g_h, 0);
+        g_scr_copy_w = g_w;
+        g_scr_copy_h = g_h;
     } else {
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, g_w, g_h);
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
+    if (prev_fbo != 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
+    }
     return (unsigned)g_scr_copy_tex;
 }
 static unsigned gles_target_copy(void) { return 0; }

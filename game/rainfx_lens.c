@@ -295,8 +295,12 @@ int rainfx_lens_draw(const RainLensIn *in) {
         L.us += prof_now() - t0;
         return 1;
     }
+#if defined(__ANDROID__)
+    copy = gfx_screen_copy();
+#else
     copy = track_scene_copy_now();
     if (!copy) copy = gfx_screen_copy();
+#endif
     if (!copy) {
         L.us += prof_now() - t0;
         return 1;
