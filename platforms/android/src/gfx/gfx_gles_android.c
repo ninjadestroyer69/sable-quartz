@@ -1093,9 +1093,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
 
     if (!k || !g_inited) return &g_prog_stub;
     if (k->f.sky == 1 || k->f.sky == 8) {
-        /* Dynamic sky dome (GLES2): gradient atmosphere driven by game sun/fog params.
-           Uses dome local direction for stable world-up gradient. */
-        static char svs[1024], sfs[4096];
+        /* Dynamic sky dome (GLES2): atmosphere + sun/moon/day-night from GfxSkyParams uSky rows.
+           Row 0 sun dir/intensity, row 1 moon dir/intensity, row 3 sun color, row 9 zenith ambient+exposure,
+           row 10 ground ambient+stars, row 11 haze/fog. */
+        static char svs[1024], sfs[8192];
         snprintf(svs, sizeof(svs),
             "#version 100\n"
             "attribute vec3 aPos;\n"
@@ -1109,24 +1110,50 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "varying vec3 vDir;\n"
             "varying vec3 vLocal;\n"
             "uniform vec3 vSun; uniform vec4 vFogColor;\n"
+            "uniform vec4 uSky[48];\n"
             "void main() {\n"
             " vec3 dw = normalize(vDir);\n"
             " vec3 lw = normalize(vLocal);\n"
             " float up = clamp(lw.y, 0.0, 1.0);\n"
-            " float sunup = clamp(vSun.y, -1.0, 1.0);\n"
-            " vec3 horizon = max(vFogColor.rgb, vec3(0.02, 0.03, 0.05));\n"
-            " vec3 dayZenith = vec3(0.16, 0.38, 0.82);\n"
-            " vec3 duskZenith = vec3(0.10, 0.14, 0.28);\n"
-            " vec3 nightZenith = vec3(0.01, 0.02, 0.05);\n"
-            " vec3 zenith = mix(nightZenith, dayZenith, smoothstep(-0.15, 0.25, sunup));\n"
-            " zenith = mix(zenith, duskZenith, smoothstep(0.20, -0.05, sunup) * smoothstep(-0.25, 0.05, sunup));\n"
-            " vec3 col = mix(horizon, zenith, pow(up, 0.55));\n"
-            " float sd = max(dot(dw, normalize(vSun + vec3(0.0, 0.001, 0.0))), 0.0);\n"
-            " float sunGlow = pow(sd, 8.0) * 0.25 + pow(sd, 64.0) * 0.35 + pow(sd, 400.0) * 1.2;\n"
-            " vec3 sunCol = mix(vec3(1.0, 0.45, 0.20), vec3(1.0, 0.95, 0.82), smoothstep(-0.05, 0.25, sunup));\n"
-            " col += sunCol * sunGlow * smoothstep(-0.20, 0.02, sunup);\n"
-            " float haze = pow(1.0 - up, 3.0) * (0.25 + 0.35 * smoothstep(-0.1, 0.2, sunup));\n"
-            " col = mix(col, horizon, clamp(haze, 0.0, 0.65));\n"
+            " vec3 sunDir = normalize(uSky[0].xyz + vec3(0.0,0.0001,0.0));\n"
+            " vec3 moonDir = normalize(uSky[1].xyz + vec3(0.0,0.0001,0.0));\n"
+            " float sunI = max(uSky[0].w, 0.0);\n"
+            " float moonI = max(uSky[1].w, 0.0);\n"
+            " float sunup = clamp(sunDir.y, -1.0, 1.0);\n"
+            " float moonup = clamp(moonDir.y, -1.0, 1.0);\n"
+            " vec3 sunCol = max(uSky[3].xyz, vec3(0.0));\n"
+            " float sunLum = max(dot(sunCol, vec3(0.2126,0.7152,0.0722)), 0.0001);\n"
+            " vec3 sunTint = sunCol / sunLum;\n"
+            " vec3 zenith = max(uSky[9].xyz * 0.35, vec3(0.0));\n"
+            " vec3 ambGround = max(uSky[10].xyz * 0.25, vec3(0.0));\n"
+            " vec3 horizon = max(vFogColor.rgb, vec3(0.01));\n"
+            " float day = smoothstep(-0.12, 0.18, sunup);\n"
+            " float dusk = smoothstep(0.22, -0.02, sunup) * smoothstep(-0.25, 0.05, sunup);\n"
+            " vec3 nightZen = vec3(0.01,0.015,0.04) + vec3(0.03,0.05,0.09)*max(moonup,0.0)*clamp(moonI*2.0,0.0,1.0);\n"
+            " vec3 dayZen = max(zenith, vec3(0.06,0.16,0.36));\n"
+            " vec3 duskZen = mix(dayZen*0.45, vec3(0.18,0.10,0.20), 0.35);\n"
+            " vec3 skyZen = mix(nightZen, dayZen, day);\n"
+            " skyZen = mix(skyZen, duskZen, clamp(dusk,0.0,1.0));\n"
+            " vec3 skyHor = mix(horizon*0.35, horizon, day);\n"
+            " skyHor += sunTint * vec3(0.35,0.18,0.10) * dusk * 0.8;\n"
+            " vec3 col = mix(skyHor, skyZen, pow(up, 0.55));\n"
+            " float sd = max(dot(dw, sunDir), 0.0);\n"
+            " float sunGlow = pow(sd, 6.0) * 0.10 + pow(sd, 32.0) * 0.30 + pow(sd, 256.0) * 1.10;\n"
+            " float sunDisk = smoothstep(0.9992, 0.99985, sd);\n"
+            " vec3 sunDiskCol = mix(vec3(1.0,0.55,0.25), vec3(1.0,0.96,0.88), smoothstep(-0.05,0.2,sunup));\n"
+            " col += sunDiskCol * sunGlow * smoothstep(-0.18, 0.02, sunup);\n"
+            " col += sunDiskCol * sunDisk * 3.0 * smoothstep(-0.05, 0.02, sunup);\n"
+            " float md = max(dot(dw, moonDir), 0.0);\n"
+            " float moonGlow = pow(md, 40.0) * 0.05 * clamp(moonI*3.0,0.0,1.0);\n"
+            " float moonDisk = smoothstep(0.9995, 0.9999, md) * smoothstep(-0.05,0.02,moonup) * clamp(moonI*4.0,0.0,1.0);\n"
+            " col += vec3(0.75,0.82,1.0) * (moonGlow + moonDisk * 0.8);\n"
+            " float haze = pow(1.0 - up, 3.0);\n"
+            " float hazeAmt = clamp(max(uSky[11].w, 0.0) * 0.15 + haze * (0.20 + 0.45*day), 0.0, 0.85);\n"
+            " col = mix(col, max(skyHor, ambGround), hazeAmt);\n"
+            " float expv = max(uSky[9].w, 0.25);\n"
+            " col *= clamp(expv * 0.35, 0.35, 2.5);\n"
+            " col = col / (col + vec3(1.0));\n"
+            " col = pow(max(col, vec3(0.0)), vec3(0.95));\n"
             " gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n"
             "}\n");
         prog = prog_compile(svs, sfs, "sky");
@@ -1141,8 +1168,9 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         p->uMV = glGetUniformLocation(prog, "uMV");
         p->uSun = glGetUniformLocation(prog, "vSun");
         p->uFogColor = glGetUniformLocation(prog, "vFogColor");
+        p->uSky = glGetUniformLocation(prog, "uSky");
         p->uMap[0] = -1;
-        MF_GL_LOGI("prog made (sky, generated gradient)");
+        MF_GL_LOGI("prog made (sky, dynamic uSky)");
         return p;
     }
     if (k->f.sky == 4) {
