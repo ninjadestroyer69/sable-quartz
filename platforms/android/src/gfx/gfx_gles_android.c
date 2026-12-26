@@ -2838,6 +2838,25 @@ static void gles_draw_indexed(int first, int count) {
         gl_check("after_uniforms");
         bind_prog_arrays();
         gl_check("after_arrays");
+        if (sky && g_prog_cur->uSkyCamR >= 0) {
+            /* Dynamic sky: the ray comes from gl_FragCoord, so the dome mesh is not needed.
+               Draw one triangle that covers the whole viewport. */
+            static const float tri[9] = { -1,-1,0,  3,-1,0,  -1,3,0 };
+            float id[16];
+            GLboolean depth = glIsEnabled(GL_DEPTH_TEST);
+            mat_identity(id);
+            glUniformMatrix4fv(g_prog_cur->uMVP, 1, GL_FALSE, id);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, tri);
+            glEnableVertexAttribArray(0);
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            if (depth) glEnable(GL_DEPTH_TEST);
+            glDepthMask(g_depth_write_state);
+            g_sky_draws++;
+            return;
+        }
         if (sky) {
             g_sky_draws++;
             glDepthMask(g_depth_write_state);
