@@ -2824,10 +2824,12 @@ static void gles_draw_indexed(int first, int count) {
     if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_indexed(first, count); g_drawi_count++; g_frame_drawi++; return; }
     if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
+        int sky_dome = (sky && g_prog_cur->sky_kind == 1);
         GfxLayout mf_keep = g_prog_layout;
         int mf_had = g_prog_layout_ok;
-        /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
-        if (sky) {
+        /* The sky dome writes no depth; it keeps the test so a late sky batch cannot cover the world.
+           Sky kinds 9/10 (lens/mirror) are screen quads and need full vertex attributes/layout. */
+        if (sky_dome) {
             if (!g_prog_layout_ok) {
                 g_prog_layout.stride = 32;
                 g_prog_layout.off[0] = 0;
@@ -2840,13 +2842,13 @@ static void gles_draw_indexed(int first, int count) {
             g_prog_layout.packed = 0;
             if (g_prog_layout.stride < 12) g_prog_layout.stride = 32;
         }
-        if (sky) glDepthMask(GL_FALSE);
-        if (sky && mf_had && g_prog_cur->uSkyCamR < 0) g_prog_layout = mf_keep;
+        if (sky_dome) glDepthMask(GL_FALSE);
+        if (sky_dome && mf_had && g_prog_cur->uSkyCamR < 0) g_prog_layout = mf_keep;
         prog_set_uniforms(g_prog_cur);
         gl_check("after_uniforms");
         bind_prog_arrays();
         gl_check("after_arrays");
-        if (sky && g_prog_cur->uSkyCamR >= 0) {
+        if (sky_dome && g_prog_cur->uSkyCamR >= 0) {
             /* Dynamic sky: the ray comes from gl_FragCoord, so the dome mesh is not needed.
                Draw one triangle that covers the whole viewport. */
             static const float tri[9] = { -1,-1,0,  3,-1,0,  -1,3,0 };
@@ -2865,7 +2867,7 @@ static void gles_draw_indexed(int first, int count) {
             g_sky_draws++;
             return;
         }
-        if (sky) {
+        if (sky_dome) {
             g_sky_draws++;
             glDepthMask(g_depth_write_state);
             if (g_sky_draws <= 10) {
@@ -2970,9 +2972,10 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
     if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
+        int sky_dome = (sky && g_prog_cur->sky_kind == 1);
         GfxLayout mf_keep = g_prog_layout;
         int mf_had = g_prog_layout_ok;
-        if (sky) {
+        if (sky_dome) {
             if (!g_prog_layout_ok) {
                 g_prog_layout.stride = 32;
                 g_prog_layout.off[0] = 0;
@@ -2985,11 +2988,11 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
             g_prog_layout.packed = 0;
             if (g_prog_layout.stride < 12) g_prog_layout.stride = 32;
         }
-        if (sky) glDepthMask(GL_FALSE);
-        if (sky && mf_had && g_prog_cur->uSkyCamR < 0) g_prog_layout = mf_keep;
+        if (sky_dome) glDepthMask(GL_FALSE);
+        if (sky_dome && mf_had && g_prog_cur->uSkyCamR < 0) g_prog_layout = mf_keep;
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
-        if (sky) {
+        if (sky_dome) {
             g_sky_draws++;
             glDepthMask(g_depth_write_state);
             if (g_sky_draws <= 10) {
