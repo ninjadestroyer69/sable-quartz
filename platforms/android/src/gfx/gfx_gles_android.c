@@ -2798,13 +2798,18 @@ static void gles_draw_indexed(int first, int count) {
     if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
         /* The sky writes no depth; it keeps the test so a late sky batch cannot cover the world. */
-        if (sky && !g_prog_layout_ok) {
-            /* Sky must still draw even if material arrays/layout were not set as expected. */
-            g_prog_layout.stride = 32;
-            g_prog_layout.off[0] = 0;
+        if (sky) {
+            if (!g_prog_layout_ok) {
+                g_prog_layout.stride = 32;
+                g_prog_layout.off[0] = 0;
+                g_prog_layout.present = 1;
+                g_prog_layout.packed = 0;
+                g_prog_layout_ok = 1;
+            }
+            /* sky shader only needs position; avoid bad normal/uv attrib bindings */
             g_prog_layout.present = 1;
             g_prog_layout.packed = 0;
-            g_prog_layout_ok = 1;
+            if (g_prog_layout.stride < 12) g_prog_layout.stride = 32;
         }
         if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
@@ -2819,7 +2824,7 @@ static void gles_draw_indexed(int first, int count) {
                 GBuf *ib = gbuf_slot_k(g_bind_ibo, GFX_INDICES);
                 float mvp[16];
                 mat_mul(mvp, g_proj, g_mv);
-                MF_GL_LOGI("sky draw %u: count=%d first=%d stride=%d present=0x%x packed=%d off0=%u off1=%u off2=%u off3=%u vbo=%u ibo=%u vbgl=%d ibgl=%d vbbytes=%d ibbytes=%d mvpT=(%.2f,%.2f,%.2f,%.2f)",
+                MF_GL_LOGE("sky draw %u: count=%d first=%d stride=%d present=0x%x packed=%d off0=%u off1=%u off2=%u off3=%u vbo=%u ibo=%u vbgl=%d ibgl=%d vbbytes=%d ibbytes=%d mvpT=(%.2f,%.2f,%.2f,%.2f)",
                            g_sky_draws, count, first, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed,
                            (unsigned)g_prog_layout.off[0], (unsigned)g_prog_layout.off[1], (unsigned)g_prog_layout.off[2], (unsigned)g_prog_layout.off[3],
                            g_bind_vbo, g_bind_ibo,
@@ -2916,12 +2921,18 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if (g_stub_active && g_prog_layout_ok && !(g_prog_cur && g_prog_cur->is_sky)) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
     if ((g_prog_active && g_prog_layout_ok && g_prog_cur) || (g_prog_cur && g_prog_cur->is_sky && g_prog_cur->prog)) {
         int sky = g_prog_cur->is_sky;
-        if (sky && !g_prog_layout_ok) {
-            g_prog_layout.stride = 32;
-            g_prog_layout.off[0] = 0;
+        if (sky) {
+            if (!g_prog_layout_ok) {
+                g_prog_layout.stride = 32;
+                g_prog_layout.off[0] = 0;
+                g_prog_layout.present = 1;
+                g_prog_layout.packed = 0;
+                g_prog_layout_ok = 1;
+            }
+            /* sky shader only needs position; avoid bad normal/uv attrib bindings */
             g_prog_layout.present = 1;
             g_prog_layout.packed = 0;
-            g_prog_layout_ok = 1;
+            if (g_prog_layout.stride < 12) g_prog_layout.stride = 32;
         }
         if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
@@ -2931,7 +2942,7 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
             glDepthMask(g_depth_write_state);
             if (g_sky_draws <= 10) {
                 GBuf *vb = gbuf_slot_k(g_bind_vbo, GFX_VERTICES);
-                MF_GL_LOGI("sky draw(client) %u: count=%d stride=%d present=0x%x packed=%d off0=%u vb=%u vbgl=%d vbbytes=%d",
+                MF_GL_LOGE("sky draw(client) %u: count=%d stride=%d present=0x%x packed=%d off0=%u vb=%u vbgl=%d vbbytes=%d",
                            g_sky_draws, count, g_prog_layout.stride, g_prog_layout.present, g_prog_layout.packed,
                            (unsigned)g_prog_layout.off[0], g_bind_vbo, (vb && vb->gl) ? 1 : 0, vb ? (int)vb->bytes : -1);
             }
