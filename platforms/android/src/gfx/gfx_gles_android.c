@@ -1093,25 +1093,41 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
 
     if (!k || !g_inited) return &g_prog_stub;
     if (k->f.sky == 1 || k->f.sky == 8) {
-        /* The engine's sky body reads 48 named rows this backend does not map;
-           a gradient sky (horizon = fog colour, zenith blue, sun glow) is
-           drawn instead, always as a background. */
-        static char svs[1024], sfs[2048];
+        /* Dynamic sky dome (GLES2): gradient atmosphere driven by game sun/fog params.
+           Uses dome local direction for stable world-up gradient. */
+        static char svs[1024], sfs[4096];
         snprintf(svs, sizeof(svs),
-            "#version 100\nattribute vec3 aPos;\nuniform mat4 uMVP; uniform mat4 uMV;\nvarying vec3 vDir;\n"
-            "void main() { vDir = mat3(uMV) * aPos; gl_Position = uMVP * vec4(aPos, 1.0); }\n");
+            "#version 100\n"
+            "attribute vec3 aPos;\n"
+            "uniform mat4 uMVP; uniform mat4 uMV;\n"
+            "varying vec3 vDir;\n"
+            "varying vec3 vLocal;\n"
+            "void main() { vDir = mat3(uMV) * aPos; vLocal = aPos; gl_Position = uMVP * vec4(aPos, 1.0); }\n");
         snprintf(sfs, sizeof(sfs),
-            "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec3 vDir;\n"
+            "#version 100\n"
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+            "varying vec3 vDir;\n"
+            "varying vec3 vLocal;\n"
             "uniform vec3 vSun; uniform vec4 vFogColor;\n"
             "void main() {\n"
             " vec3 dw = normalize(vDir);\n"
-            " float up = clamp(dw.y, 0.0, 1.0);\n"
-            " vec3 horizon = vFogColor.rgb;\n"
-            " vec3 zenith = vec3(0.22, 0.42, 0.80);\n"
-            " vec3 col = mix(horizon, zenith, pow(up, 0.65));\n"
-            " float sd = max(dot(dw, vSun), 0.0);\n"
-            " col += vec3(1.0, 0.92, 0.75) * (pow(sd, 350.0) * 1.2 + pow(sd, 9.0) * 0.12);\n"
-            " gl_FragColor = vec4(col, 1.0);\n"
+            " vec3 lw = normalize(vLocal);\n"
+            " float up = clamp(lw.y, 0.0, 1.0);\n"
+            " float sunup = clamp(vSun.y, -1.0, 1.0);\n"
+            " vec3 horizon = max(vFogColor.rgb, vec3(0.02, 0.03, 0.05));\n"
+            " vec3 dayZenith = vec3(0.16, 0.38, 0.82);\n"
+            " vec3 duskZenith = vec3(0.10, 0.14, 0.28);\n"
+            " vec3 nightZenith = vec3(0.01, 0.02, 0.05);\n"
+            " vec3 zenith = mix(nightZenith, dayZenith, smoothstep(-0.15, 0.25, sunup));\n"
+            " zenith = mix(zenith, duskZenith, smoothstep(0.20, -0.05, sunup) * smoothstep(-0.25, 0.05, sunup));\n"
+            " vec3 col = mix(horizon, zenith, pow(up, 0.55));\n"
+            " float sd = max(dot(dw, normalize(vSun + vec3(0.0, 0.001, 0.0))), 0.0);\n"
+            " float sunGlow = pow(sd, 8.0) * 0.25 + pow(sd, 64.0) * 0.35 + pow(sd, 400.0) * 1.2;\n"
+            " vec3 sunCol = mix(vec3(1.0, 0.45, 0.20), vec3(1.0, 0.95, 0.82), smoothstep(-0.05, 0.25, sunup));\n"
+            " col += sunCol * sunGlow * smoothstep(-0.20, 0.02, sunup);\n"
+            " float haze = pow(1.0 - up, 3.0) * (0.25 + 0.35 * smoothstep(-0.1, 0.2, sunup));\n"
+            " col = mix(col, horizon, clamp(haze, 0.0, 0.65));\n"
+            " gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n"
             "}\n");
         prog = prog_compile(svs, sfs, "sky");
         if (!prog) return &g_prog_stub;
