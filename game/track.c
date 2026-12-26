@@ -14891,7 +14891,7 @@ static void sky_notes_said(float ground) {
     char line[2400];
     size_t at;
     int k, i;
-    at = (size_t)snprintf(line, sizeof(line), "sky: SKYBOXI's own meshes (drawn as the game draws them, over the dome): %d", g_sky_note_n);
+    at = (size_t)snprintf(line, sizeof(line), "sky: SKYBOXI's own meshes (hidden when dynamic sky is active): %d", g_sky_note_n);
     for (k = 0; k < g_sky_note_n && at < sizeof(line); k++) {
         float lo = 90.0f, hi = -90.0f, rlo = 1e9f, rhi = 0.0f;
         for (i = 0; i < g_sky_note[k].n; i++) {
@@ -15213,7 +15213,7 @@ static void sky_draw_class(int cls, DrawState *st) {
         int bc = order_class(b);
         if ((cls == ORD_OPAQUE ? bc != ORD_OPAQUE && bc != ORD_TESTED : bc != cls) || lot_off(b)) continue;
         if ((g_dyn_sky || g_lite_now) && b->sky_dome) continue;
-        if (g_dyn_sky && b->sky_follow && !b->sky_dome) continue;
+        if (g_dyn_sky && !b->sky_dome) continue;
         if ((g_sky_test_hide & 1) && !b->sky_dome) continue;
         if (b->sky_follow != last) {
             float m[16], ffp[16];
