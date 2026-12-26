@@ -1166,9 +1166,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
             "}\n");
         prog = prog_compile(svs, sfs, "sky");
         if (!prog) return &g_prog_stub;
-        p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
-    if (p) p->uStill = -1;
-    if (p) p->uDim = -1;
+        p = (GfxProg *)calloc(1, sizeof(GfxProg));
+        if (p) { p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1; p->uStill = -1; p->uDim = -1; }
         if (!p) { glDeleteProgram(prog); return &g_prog_stub; }
         p->prog = prog;
         p->is_sky = 1;
@@ -1178,6 +1177,17 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         p->uFogColor = glGetUniformLocation(prog, "vFogColor");
         p->uSky = glGetUniformLocation(prog, "uSky");
         p->uMap[0] = -1;
+        p->aPos = glGetAttribLocation(prog, "aPos");
+        p->aTex = glGetAttribLocation(prog, "aTex");
+        p->aNrm = glGetAttribLocation(prog, "aNrm");
+        p->aCol = glGetAttribLocation(prog, "aCol");
+        p->va[0] = p->aPos;
+        p->off[0] = 0;
+        p->stride = 32;
+        p->n_uv = 1;
+        p->uv[0] = 1;
+        p->vpos = 0;
+        p->vnorm = -1;
         MF_GL_LOGI("prog made (sky, dynamic uSky)");
         return p;
     }
