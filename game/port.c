@@ -344,6 +344,9 @@ float port_fixed(PortChoice c) {
 float port_value(PortChoice c) {
     float v = port_fixed(c);
     if ((unsigned)c >= PORT_CHOICES || !k_port[c].key) return v;
+#ifdef __ANDROID__
+    if (c == PORT_DYNAMIC_SKY) return 1.0f;
+#endif
     return settings_value(k_port[c].key, v);
 }
 

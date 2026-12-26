@@ -195,7 +195,11 @@ static float lerpf(float a, float b, float t) {
 }
 
 int sky_dome_on(void) {
+#ifdef __ANDROID__
+    return port_on(PORT_DYNAMIC_SKY);
+#else
     return 0; /* Use track's real SKYBOXI cloud dome instead of plain blue gradient */
+#endif
 }
 
 int sky_light_on(void) {
