@@ -15213,6 +15213,7 @@ static void sky_draw_class(int cls, DrawState *st) {
         int bc = order_class(b);
         if ((cls == ORD_OPAQUE ? bc != ORD_OPAQUE && bc != ORD_TESTED : bc != cls) || lot_off(b)) continue;
         if ((g_dyn_sky || g_lite_now) && b->sky_dome) continue;
+        if (g_dyn_sky && b->sky_follow && !b->sky_dome) continue;
         if ((g_sky_test_hide & 1) && !b->sky_dome) continue;
         if (b->sky_follow != last) {
             float m[16], ffp[16];
