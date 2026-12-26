@@ -1182,17 +1182,6 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         p->uFogColor = glGetUniformLocation(prog, "vFogColor");
         p->uSky = glGetUniformLocation(prog, "uSky");
         p->uMap[0] = glGetUniformLocation(prog, "uMap0");
-        p->aPos = glGetAttribLocation(prog, "aPos");
-        p->aTex = glGetAttribLocation(prog, "aTex");
-        p->aNrm = glGetAttribLocation(prog, "aNrm");
-        p->aCol = glGetAttribLocation(prog, "aCol");
-        p->va[0] = p->aPos;
-        p->off[0] = 0;
-        p->stride = 32;
-        p->n_uv = 1;
-        p->uv[0] = 1;
-        p->vpos = 0;
-        p->vnorm = -1;
         MF_GL_LOGI("prog made (sky, dynamic uSky)");
         return p;
     }
