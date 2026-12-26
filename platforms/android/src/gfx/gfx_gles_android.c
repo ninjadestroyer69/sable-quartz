@@ -308,6 +308,7 @@ static void gles_screen_size(int *w, int *h) {
 
 static unsigned g_draw2d_count = 0;
 static unsigned g_drawi_count = 0;
+static unsigned g_sky_draws = 0;
 static unsigned g_frame_draw2d = 0;
 static unsigned g_frame_drawi = 0;
 
@@ -2770,7 +2771,7 @@ static void gles_draw_indexed(int first, int count) {
         gl_check("after_uniforms");
         bind_prog_arrays();
         gl_check("after_arrays");
-        if (sky) glDepthMask(g_depth_write_state);
+        if (sky) { g_sky_draws++; glDepthMask(g_depth_write_state); }
         if (g_prog_draws < 20) {
             float mvp[16];
             g_prog_draws++;
@@ -2854,8 +2855,11 @@ static void gles_draw_indexed_client(const uint16_t *idx, int count) {
     if(no_vertex_data()) return;
     if (g_stub_active && g_prog_layout_ok) { stub_draw(0, count, idx); g_drawi_count++; g_frame_drawi++; return; }
     if (g_prog_active && g_prog_layout_ok && g_prog_cur) {
+        int sky = g_prog_cur->is_sky;
+        if (sky) glDepthMask(GL_FALSE);
         prog_set_uniforms(g_prog_cur);
         bind_prog_arrays();
+        if (sky) { g_sky_draws++; glDepthMask(g_depth_write_state); }
     } else {
         apply_basic_uniforms();
         bind_basic_arrays_for_draw(0);
@@ -2939,16 +2943,16 @@ static void gles_stats_lines(void (*log)(const char *line)) {
     if (!log) return;
     /* TASK035: the backend's counters, compact (one line). */
     snprintf(b, sizeof(b),
-             "prof gles: frames=%u draws=%u (2d=%u 3d=%u) textures=%u (%.1f MiB) buffers=%u (%.1f MiB) shader_err=%u targets=%u made/%u failed",
-             g_frame, g_draw2d_count + g_drawi_count, g_draw2d_count, g_drawi_count,
+             "prof gles: frames=%u draws=%u (2d=%u 3d=%u sky=%u) textures=%u (%.1f MiB) buffers=%u (%.1f MiB) shader_err=%u targets=%u made/%u failed",
+             g_frame, g_draw2d_count + g_drawi_count, g_draw2d_count, g_drawi_count, g_sky_draws,
              g_tex_count, (double)g_tex_bytes / (1024.0*1024.0),
              g_buf_count, (double)g_buf_bytes / (1024.0*1024.0),
              g_shader_errors, g_target_made, g_target_failed);
     log(b);
 }
 static void gles_stats_tail(char *out, size_t cap) {
-    if(out&&cap) snprintf(out,cap,"gles diag frame=%u draws=%u tex=%u shader_err=%u targets=%u/%u",
-                          g_frame, g_draw2d_count + g_drawi_count, g_tex_count, g_shader_errors, g_target_made, g_target_failed);
+    if(out&&cap) snprintf(out,cap,"gles diag frame=%u draws=%u tex=%u shader_err=%u targets=%u/%u sky=%u",
+                          g_frame, g_draw2d_count + g_drawi_count, g_tex_count, g_shader_errors, g_target_made, g_target_failed, g_sky_draws);
 }
 static int gles_gpu_zone(int zone) { (void)zone; return 0; }
 static void gles_gpu_take(GfxGpuTimes *t) { if(t) memset(t,0,sizeof(*t)); }

@@ -2743,7 +2743,7 @@ static int sky_program(int kind) {
 }
 
 int shader_sky_kind_ready(int kind) {
-    if (glview_compat_flags() & GLVIEW_COMPAT_SHADERS) return 0;
+    /* Dynamic sky uses a dedicated GLES/PC sky program; do not block it on generic shader-compat mode. */
     return sky_program(kind) >= 0;
 }
 
@@ -2760,7 +2760,6 @@ int shader_sky_kind_bind(int kind, const GfxSkyParams *sp, unsigned noise) {
     unsigned maps[1];
     static const float no_bias[1] = {0.0f};
     Prog *p;
-    if (glview_compat_flags() & GLVIEW_COMPAT_SHADERS) return 0;
     /* Made at its first use when the programs were let go of since its readiness was asked (~Series Refresh,
        shaders_series_reset: the weather's effects ask once a run), as at a start's first use. */
     i = sky_program(kind);
