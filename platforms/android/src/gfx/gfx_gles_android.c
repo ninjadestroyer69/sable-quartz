@@ -730,7 +730,6 @@ static float g_proj[16], g_mv[16];
 static int g_mf_refl_mode, g_mf_refl_ready;
 static unsigned g_mf_refl_tex;
 static float g_mf_refl_view[16], g_mf_refl_vp[16], g_mf_main_view[16], g_mf_refl_plane[4];
-static GfxSceneLight g_mf_dl;
 /* The viewer's speed (m/s), from how far the main view's eye moves: in the driving cameras it is the car's. */
 static float g_mf_speed;
 static void mf_speed_update(const float *v) {
@@ -857,7 +856,9 @@ static void gles_depth_write(int on) {
 static void gles_depth_func(int func) { if(g_inited) glDepthFunc(gl_depth_func(func)); }
 static void gles_cull(int on) { (void)on; if(!g_inited) return; glDisable(GL_CULL_FACE); /* TASK035: winding is D3D's; culling would hide whole models */ }
 static void gles_front_flip(int on) { (void)on; if(g_inited) glFrontFace(on?GL_CW:GL_CCW); }
+static int g_mf_casc; /* a shadow cascade is being drawn (set below) */
 static void gles_depth_bias(int bias) {
+    if (g_inited && g_mf_casc) { glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.75f, 4.0f); return; } /* the casters keep their slope bias */
     if (!g_inited) return;
     if (bias) {
         /* decals and ground marks: pull them toward the eye so coplanar surfaces do not fight */
@@ -1210,6 +1211,7 @@ struct GfxProg {
     GLint uStill; /* car splashes fade with speed */
     GLint uDim; /* rain darkening of the scenery */
     GLint uDl, uDc, uDlLa, uDlW; int mf_dl; /* ~Directional Light */
+    GLint uShMap, uShM, uShRD, uShF, uShK; int mf_sh;
     GLint uPuddle, uWmap, uWmap2, uWaterTable, uWaterAtlas;
     int cube_unit;
     GLint uBone;
@@ -1344,6 +1346,123 @@ static GLuint prog_compile(const char *vs_src, const char *fs_src, const char *w
 }
 
 /* Build one material program from its description. */
+static const char k_mf_sun[] =
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+    "uniform highp sampler2D uShMap;\n"
+    "#else\n"
+    "uniform sampler2D uShMap;\n"
+    "#endif\n"
+    "uniform mat4 uShM[5]; uniform vec2 uShRD[5]; uniform vec4 uShF; uniform vec4 uShK;\n"
+    "varying float vSunShare;\n"
+    "float sunV = 1.0;\n"
+    "mat4 sh_m(int c) { if (c == 0) return uShM[0]; if (c == 1) return uShM[1]; if (c == 2) return uShM[2]; if (c == 3) return uShM[3]; return uShM[4]; }\n"
+    "vec2 sh_rd(int c) { if (c == 0) return uShRD[0]; if (c == 1) return uShRD[1]; if (c == 2) return uShRD[2]; if (c == 3) return uShRD[3]; return uShRD[4]; }\n"
+    "/* one depth texel of cascade c, held inside its tile of the 3 x 2 atlas */\n"
+    "float sh_texel(int c, vec2 t) {\n"
+    " t = clamp(t, vec2(0.5), vec2(uShF.z - 0.5));\n"
+    " float row = c > 2 ? 1.0 : 0.0;\n"
+    " return texture2D(uShMap, (vec2(float(c) - 3.0 * row, row) + t / uShF.z) / vec2(3.0, 2.0)).r;\n"
+    "}\n"
+    "/* hardware bilinear depth comparison, by hand */\n"
+    "float sh_cmp(int c, vec2 uv, float z) {\n"
+    " vec2 p = uv * uShF.z - 0.5; vec2 f = fract(p); vec2 b = floor(p) + 0.5;\n"
+    " float a = step(z, sh_texel(c, b)); float x = step(z, sh_texel(c, b + vec2(1.0, 0.0)));\n"
+    " float y = step(z, sh_texel(c, b + vec2(0.0, 1.0))); float w = step(z, sh_texel(c, b + vec2(1.0, 1.0)));\n"
+    " return mix(mix(a, x, f.x), mix(y, w, f.x), f.y);\n"
+    "}\n"
+    "struct SunC { vec3 q; vec2 dz; float t; };\n"
+    "SunC sun_at(int c, vec3 pe, vec3 ng, float off) {\n"
+    " SunC a; vec2 rd = sh_rd(c); float R = rd.x; float D = rd.y; mat4 M = sh_m(c);\n"
+    " a.t = 2.0 * R / uShF.y;\n"
+    " vec3 v = mat3(M[0].xyz, M[1].xyz, M[2].xyz) * ng;\n"
+    " vec3 n = vec3(v.xy * (2.0 * R * (uShF.z / uShF.y)), v.z * D);\n"
+    " a.q = (M * vec4(pe + ng * off, 1.0)).xyz;\n"
+    " a.q.z -= (0.5 * a.t + 0.05) / D;\n"
+    " a.dz = -n.xy / (n.z < 0.0 ? min(n.z, -0.1) : max(n.z, 0.1)) * (a.t / D);\n"
+    " return a;\n"
+    "}\n"
+    "float sun_pcf(int c, SunC a, float rho) {\n"
+    " float lit = 0.0;\n"
+    " for (int i = 0; i < 24; i++) {\n"
+    "  float g = float(i) * 2.3999632;\n"
+    "  vec2 o = vec2(cos(g), sin(g)) * (sqrt((float(i) + 0.5) / 24.0) * rho);\n"
+    "  lit += sh_cmp(c, a.q.xy + o / uShF.z, a.q.z + dot(a.dz, o));\n"
+    " }\n"
+    " return lit * (1.0 / 24.0);\n"
+    "}\n"
+    "float sun_share(int c, float d, vec3 pe, vec3 ng) {\n"
+    " vec2 rd = sh_rd(c);\n"
+    " float off = 1.6 * rd.x / uShF.y + 0.03;\n"
+    " SunC a = sun_at(c, pe, ng, off);\n"
+    " if (a.q.x <= 0.0 || a.q.x >= 1.0 || a.q.y <= 0.0 || a.q.y >= 1.0) return 1.0;\n"
+    " float sr = max(4.0, 0.3 / a.t);\n"
+    " float eps = 0.75 * (abs(a.dz.x) + abs(a.dz.y)) + 0.5 * a.t / rd.y;\n"
+    " float sum = 0.0; float nb = 0.0; float nc = 0.0;\n"
+    " for (int i = 0; i < 16; i++) {\n"
+    "  vec2 o;\n"
+    "  if (i < 4) o = vec2(i == 0 || i == 3 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0);\n"
+    "  else { float g = float(i - 4) * 2.3999632; o = vec2(cos(g), sin(g)) * (sqrt((float(i - 4) + 0.5) / 12.0) * sr); }\n"
+    "  vec2 b0 = floor((a.q.xy + o / uShF.z) * uShF.z - 0.5) + 0.5;\n"
+    "  vec4 z4 = vec4(sh_texel(c, b0), sh_texel(c, b0 + vec2(1.0, 0.0)), sh_texel(c, b0 + vec2(0.0, 1.0)), sh_texel(c, b0 + vec2(1.0, 1.0)));\n"
+    "  float zp = a.q.z + dot(a.dz, o) - eps;\n"
+    "  vec4 h = vec4(lessThan(z4, vec4(zp)));\n"
+    "  sum += dot(h, vec4(zp) - z4);\n"
+    "  nb += dot(h, vec4(1.0));\n"
+    "  if (i == 3) nc = nb;\n"
+    " }\n"
+    " if (nb < 0.5) return 1.0;\n"
+    " float pm = min(sum / nb * rd.y * 0.5 * uShK.y, 0.8 * sr * a.t);\n"
+    " int cp = c;\n"
+    " for (int j = 1; j < 5; j++) {\n"
+    "  if (j > c && cp == j - 1 && pm > 0.6 * uShF.x * 2.0 * sh_rd(j).x / uShF.y) cp = j;\n"
+    " }\n"
+    " int lo = c; int hi = c < 4 ? c + 1 : c;\n"
+    " float w = c < 4 ? smoothstep(0.8 * rd.x, 0.9 * rd.x, d) : 0.0;\n"
+    " if (cp > c) {\n"
+    "  lo = cp - 1; hi = cp;\n"
+    "  float wp = smoothstep(0.6, 1.0, pm / (uShF.x * 2.0 * sh_rd(cp).x / uShF.y));\n"
+    "  w = cp == c + 1 ? max(w, wp) : wp;\n"
+    " }\n"
+    " if (w <= 0.0 && max(pm / a.t, uShF.x) <= 1.0) {\n"
+    "  if (nc < 0.5) return 1.0;\n"
+    "  if (nc > 15.5) return 0.0;\n"
+    " }\n"
+    " float v = 1.0;\n"
+    " if (w < 1.0) { SunC b = sun_at(lo, pe, ng, off); v = sun_pcf(lo, b, max(pm / b.t, uShF.x)); }\n"
+    " if (w > 0.0) { SunC b = sun_at(hi, pe, ng, off); v = mix(v, sun_pcf(hi, b, max(pm / b.t, uShF.x)), w); }\n"
+    " return v;\n"
+    "}\n"
+    "float sun_term(vec3 pe, vec3 nn) {\n"
+    " if (uShK.x < 0.5) return 1.0;\n"
+    " float nl = length(nn);\n"
+    " vec3 ng = nl > 0.00001 ? nn / nl : vec3(0.0, 0.0, 1.0);\n"
+    " if (dot(ng, pe) > 0.0) ng = -ng;\n"
+    " float d = length(pe); float e = uShRD[4].x;\n"
+    " if (d >= e) return 1.0;\n"
+    " int c = 0;\n"
+    " for (int i = 0; i < 4; i++) { if (c == i && d > 0.9 * sh_rd(i).x) c = i + 1; }\n"
+    " float v = sun_share(c, d, pe, ng);\n"
+    " v = mix(v, 1.0, smoothstep(uShK.w * e, 0.98 * e, d));\n"
+    " return mix(1.0, v, uShK.z);\n"
+    "}\n";
+static GfxSceneLight g_mf_dl; /* sky.c's light for ~Directional Light */
+static int g_mf_sh_skip; /* a program that failed with shadows is made again without them */
+/* ~Dynamic Shadows: the five cascades in one depth atlas of 3 x 2 tiles */
+static GLuint g_mf_sh_tex, g_mf_sh_fbo, g_mf_sh_color;
+static int g_mf_sh_side, g_mf_sh_tile, g_mf_casc, g_mf_casc_held[5];
+static float g_mf_casc_proj[16];
+static GfxSunShadow g_mf_sh;
+static int g_mf_sh_on;
+static int mf_lightmap_stage(const GfxProgDesc *k, int t) {
+    const char *c = k->f.combo;
+    int i;
+    if (t < RS_T1 || t > RS_T3 || k->f.lerp2 || k->uv[t] < 0 || k->uv[t] == k->uv[RS_T0]) return 0;
+    for (i = 0; c[i]; i++) {
+        if (c[i] != (char)('0' + t)) continue;
+        if ((i > 0 && c[i - 1] == '*') || c[i + 1] == '*') return 1;
+    }
+    return 0;
+}
 static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     SB vsw, fsw;
     static char vs[65536], fs[65536];
@@ -2046,9 +2165,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&vsw, " vec3 c = q.x * (n.x >= 0.0 ? uDc[0] : uDc[1]) + q.y * (n.y >= 0.0 ? uDc[2] : uDc[3]) + q.z * (n.z >= 0.0 ? uDc[4] : uDc[5]);\n");
     sb_add(&vsw, " return dl_lin(uDlLa) * c;\n");
     sb_add(&vsw, "}\n");
-    sb_add(&vsw, "vec4 dl_amb(vec4 amb, vec3 sky) { if (uDl.x <= 0.001) return amb; return vec4(mix(amb.rgb, dl_enc(sky) + max(amb.rgb - uDlLa, vec3(0.0)), uDl.x), amb.a); }\n");
+    sb_add(&vsw, "vec4 dl_amb(vec4 amb, vec3 sky) { return vec4(mix(amb.rgb, dl_enc(sky) + max(amb.rgb - uDlLa, vec3(0.0)), uDl.x), amb.a); }\n");
     sb_add(&vsw, "vec3 dl_dif(vec3 dif, vec3 sky, float c) {\n");
-    sb_add(&vsw, " if (uDl.x <= 0.001) return dif;\n");
     sb_add(&vsw, " float k = clamp(c, 0.0, 1.0);\n");
     sb_add(&vsw, " vec3 d = (dl_enc(sky + dl_lin(dif) * uDl.yzw * k) - dl_enc(sky)) / max(k, 0.0001);\n");
     sb_add(&vsw, " return mix(dif, d, uDl.x);\n");
@@ -2095,9 +2213,15 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&vsw, "#define vAmb DLAMB\n");
     sb_add(&vsw, "#define vDif dl_dif(DLDIF, DLS, dot(nr, vSun))\n");
     }
+    if (!g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2))
+        sb_add(&vsw, "varying float vSunShare;\n");
     body[0] = 0;
     shader_vertex_body(k, body, sizeof(body));
     sb_add(&vsw, "%s", body);
+    if (!g_mf_sh_skip && k->f.light == 1) /* the sun's part of the vertex's light, for the shadows */
+        sb_add(&vsw, " { float mfL = dot(saturate(vDif * saturate(dot(nr, vSun)) + vAmb.rgb), vec3(0.333)); float mfA = dot(saturate(vAmb.rgb), vec3(0.333)); vSunShare = mfL > 0.001 ? clamp(1.0 - mfA / mfL, 0.0, 1.0) : 0.0; }\n");
+    else if (!g_mf_sh_skip && k->f.light == 2)
+        sb_add(&vsw, " vSunShare = 0.0;\n");
     sb_add(&vsw, "}\n");
 
     /* ---------------- pixel shader ---------------- */
@@ -2131,9 +2255,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, " vec3 c = q.x * (n.x >= 0.0 ? uDc[0] : uDc[1]) + q.y * (n.y >= 0.0 ? uDc[2] : uDc[3]) + q.z * (n.z >= 0.0 ? uDc[4] : uDc[5]);\n");
     sb_add(&fsw, " return dl_lin(uDlLa) * c;\n");
     sb_add(&fsw, "}\n");
-    sb_add(&fsw, "vec4 dl_amb(vec4 amb, vec3 sky) { if (uDl.x <= 0.001) return amb; return vec4(mix(amb.rgb, dl_enc(sky) + max(amb.rgb - uDlLa, vec3(0.0)), uDl.x), amb.a); }\n");
+    sb_add(&fsw, "vec4 dl_amb(vec4 amb, vec3 sky) { return vec4(mix(amb.rgb, dl_enc(sky) + max(amb.rgb - uDlLa, vec3(0.0)), uDl.x), amb.a); }\n");
     sb_add(&fsw, "vec3 dl_dif(vec3 dif, vec3 sky, float c) {\n");
-    sb_add(&fsw, " if (uDl.x <= 0.001) return dif;\n");
     sb_add(&fsw, " float k = clamp(c, 0.0, 1.0);\n");
     sb_add(&fsw, " vec3 d = (dl_enc(sky + dl_lin(dif) * uDl.yzw * k) - dl_enc(sky)) / max(k, 0.0001);\n");
     sb_add(&fsw, " return mix(dif, d, uDl.x);\n");
@@ -2154,6 +2277,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (use6_o) sb_add(&fsw, "#define vR o6\n#define vEt o6\n#define vBn o6\n");
     if (use5_o) sb_add(&fsw, "#define vS o5\n#define vH o5\n#define vL o5\n#define vT o5\n");
 
+    if (!g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2))
+        sb_add(&fsw, "%s", k_mf_sun);
     sb_add(&fsw, "void main() {\n");
     sb_add(&fsw, " if (dot(vec4(vVPos, 1.0), uClip) < 0.0) discard;\n float mfNoLift = 0.0;\n");
     for (i = 0; i < RS_COUNT; i++) {
@@ -2173,6 +2298,13 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&fsw, " vec3 DLS = dl_sky(oN.xyz); vec4 DLAMB = dl_amb(fAmb, DLS); vec3 DLDIF = fDif;\n");
     sb_add(&fsw, "#define fAmb DLAMB\n");
     sb_add(&fsw, "#define fDif dl_dif(DLDIF, DLS, %s)\n", shader_pixel_nl(&k->f));
+    }
+    if (!g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2)) { /* ~Dynamic Shadows */
+        int t;
+        sb_add(&fsw, " sunV = sun_term(vVPos, oN.xyz);\n");
+        for (t = RS_T1; t <= RS_T3; t++)
+            if (mf_lightmap_stage(k, t))
+                sb_add(&fsw, " t%d.rgb = mix(t%d.rgb, vec3(1.0), uShF.w * (1.0 - sunV));\n", t, t);
     }
     body[0] = 0;
     shader_pixel_body(k, 0, body, sizeof(body));
@@ -2345,10 +2477,22 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         #endif
     }
+    if (!g_mf_sh_skip && k->f.light == 1)
+        sb_add(&fsw, " o.rgb *= 1.0 - (1.0 - sunV) * vSunShare;\n");
+    if (!g_mf_sh_skip && k->f.light == 2)
+        sb_add(&fsw, " { float mfL = dot(saturate(vec3(saturate(%s)) * fDif + fAmb.rgb), vec3(0.333)); float mfA = dot(saturate(fAmb.rgb), vec3(0.333)); if (mfL > 0.001) o.rgb *= 1.0 - (1.0 - sunV) * clamp(1.0 - mfA / mfL, 0.0, 1.0); }\n", shader_pixel_nl(&k->f));
     sb_add(&fsw, " if (uTestOn > 0 && t0.a < fRef) discard;\n");
     sb_add(&fsw, " gl_FragColor = o;\n}\n");
 
     prog = prog_compile(vs, fs, what);
+    if (!prog && !g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2)) {
+        GfxProg *r;
+        MF_GL_LOGE("shadow program failed (%s): made again without shadows", what);
+        g_mf_sh_skip = 1;
+        r = gles_prog_make(k, what);
+        g_mf_sh_skip = 0;
+        return r;
+    }
     if (!prog) return &g_prog_stub;
 
     p = (GfxProg *)calloc(1, sizeof(GfxProg)); if (p) p->uClip = p->uRefl = p->uReflM = p->uReflOn = -1;
@@ -2406,6 +2550,12 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     p->uDlLa = glGetUniformLocation(prog, "uDlLa");
     p->uDlW = glGetUniformLocation(prog, "uDlW[0]");
     p->mf_dl = p->uDl >= 0;
+    p->uShMap = glGetUniformLocation(prog, "uShMap");
+    p->uShM = glGetUniformLocation(prog, "uShM[0]");
+    p->uShRD = glGetUniformLocation(prog, "uShRD[0]");
+    p->uShF = glGetUniformLocation(prog, "uShF");
+    p->uShK = glGetUniformLocation(prog, "uShK");
+    p->mf_sh = p->uShK >= 0;
     p->uRefl = glGetUniformLocation(prog, "uRefl");
     p->uReflM = glGetUniformLocation(prog, "uReflM");
     p->uReflOn = glGetUniformLocation(prog, "uReflOn");
@@ -2534,6 +2684,27 @@ static void prog_set_uniforms(GfxProg *p) {
         if (p->uDc >= 0) glUniform3fv(p->uDc, 6, dc);
         if (p->uDlLa >= 0) glUniform3fv(p->uDlLa, 1, g_mat.la);
         if (p->uDlW >= 0) glUniform3fv(p->uDlW, 3, w);
+    }
+    if (p->mf_sh) { /* ~Dynamic Shadows: the atlas on unit 9, never while it is being drawn */
+        float k4[4] = {0.0f, 0.0f, 0.0f, 0.0f}, f4[4] = {1.0f, 1.0f, 1.0f, 0.0f}, rd[10];
+        int c, on = g_mf_sh_on && g_mf_sh_tex && !g_mf_casc && !(g_blend_on && (g_blend_dst == 2 || g_blend_src == 2));
+        if (on) {
+            float scale = (float)g_mf_sh_tile / (float)g_mf_sh_side;
+            memcpy(k4, g_mf_sh.k, sizeof(k4));
+            f4[0] = g_mf_sh.filt[0];
+            f4[1] = g_mf_sh.filt[1] * scale;
+            f4[2] = (float)g_mf_sh_tile;
+            f4[3] = g_mf_sh.cl[1];
+            for (c = 0; c < 5; c++) { rd[2 * c] = g_mf_sh.radius[c]; rd[2 * c + 1] = g_mf_sh.depth[c]; }
+            glUniformMatrix4fv(p->uShM, 5, GL_FALSE, &g_mf_sh.m[0][0]);
+            glUniform2fv(p->uShRD, 5, rd);
+        }
+        glUniform4fv(p->uShF, 1, f4);
+        glUniform4fv(p->uShK, 1, k4);
+        glUniform1i(p->uShMap, 9);
+        glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D, on ? g_mf_sh_tex : 0);
+        glActiveTexture(GL_TEXTURE0);
     }
     if (p->uStill >= 0) { /* full below 3 m/s, none above 20 m/s */
         float st = 1.0f - (g_mf_speed - 3.0f) / 17.0f;
@@ -2712,6 +2883,7 @@ static void gles_prog_frame(GfxProg *p, const GfxFrameParams *f) {
     if (f) {
         memcpy(&g_frame_par, f, sizeof(g_frame_par));
         memcpy(g_proj, f->proj, sizeof(g_proj));
+        if (g_mf_casc) memcpy(g_proj, g_mf_casc_proj, sizeof(g_proj));
     }
 }
 static void gles_prog_material(GfxProg *p, const GfxMatParams *m) {
@@ -2736,11 +2908,129 @@ static void gles_prog_sky(GfxProg *p, const GfxSkyParams *sp) {
     if (p->prog) glUseProgram(p->prog);
     if (p->uSky >= 0) glUniform4fv(p->uSky, GFX_SKY_ROWS, (const float *)sp->v);
 }
-static int gles_sun_shadow_make(int side, int n) { (void)side;(void)n; return 0; /* no shadow maps: the engine skips the pass instead of drawing casters on screen */ }
-static int gles_sun_cascade_begin(int k, const float proj[16], int keep) { (void)k;(void)proj;(void)keep; return 0; }
-static void gles_sun_cascade_clear(const int *rects, int n) { (void)rects;(void)n; }
-static void gles_sun_cascade_scissor(const int *rect) { (void)rect; }
-static void gles_sun_cascade_end(void) {}
+static int gles_sun_shadow_make(int side, int n) {
+    GLint max_tex = 0, max_units = 0, was = 0;
+    const char *ext = (const char *)glGetString(GL_EXTENSIONS);
+    int tile;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_tex);
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &max_units);
+    if (n != 5 || side < 16 || !ext || !strstr(ext, "GL_OES_depth_texture") || max_units < 10) {
+        MF_GL_LOGE("shadows: not supported (cascades %d, units %d)", n, (int)max_units);
+        return 0;
+    }
+    /* 1088: a 1024 map and its sixteenth of margin; raise for sharper shadows at a higher cost */
+    tile = side < 1088 ? side : 1088;
+    if (tile > max_tex / 3) tile = max_tex / 3;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+    if (g_mf_sh_tex) glDeleteTextures(1, &g_mf_sh_tex);
+    if (g_mf_sh_color) glDeleteTextures(1, &g_mf_sh_color);
+    if (g_mf_sh_fbo) glDeleteFramebuffers(1, &g_mf_sh_fbo);
+    g_mf_sh_color = 0;
+    glActiveTexture(GL_TEXTURE9);
+    glGenTextures(1, &g_mf_sh_tex);
+    glBindTexture(GL_TEXTURE_2D, g_mf_sh_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 3 * tile, 2 * tile, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &g_mf_sh_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_mf_sh_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g_mf_sh_tex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { /* some GPUs want a colour too */
+        glGenTextures(1, &g_mf_sh_color);
+        glBindTexture(GL_TEXTURE_2D, g_mf_sh_color);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3 * tile, 2 * tile, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_mf_sh_color, 0);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        MF_GL_LOGE("shadows: framebuffer incomplete");
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)was);
+        return 0;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)was);
+    g_mf_sh_side = side;
+    g_mf_sh_tile = tile;
+    memset(g_mf_casc_held, 0, sizeof(g_mf_casc_held));
+    MF_GL_LOGI("shadows: atlas %d x %d made (maps of %d asked)", 3 * tile, 2 * tile, side);
+    return 1;
+}
+static GLint g_mf_was_fbo, g_mf_was_vp[4], g_mf_was_box[4];
+static GLboolean g_mf_was_scissor;
+static float g_mf_was_proj[16];
+static int g_mf_was_mode;
+static void mf_casc_box(const int *q) { /* a rectangle of the asked map's texels, in this cascade's tile */
+    int c = g_mf_casc - 1, t = g_mf_sh_tile, x0 = 0, y0 = 0, x1 = t, y1 = t;
+    float s = (float)t / (float)g_mf_sh_side;
+    if (q) {
+        x0 = (int)floorf(q[0] * s); y0 = (int)floorf(q[1] * s);
+        x1 = (int)ceilf(q[2] * s);  y1 = (int)ceilf(q[3] * s);
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > t) x1 = t;
+        if (y1 > t) y1 = t;
+        if (x1 < x0) x1 = x0;
+        if (y1 < y0) y1 = y0;
+    }
+    glScissor((c % 3) * t + x0, (c / 3) * t + y0, x1 - x0, y1 - y0);
+}
+static int gles_sun_cascade_begin(int k, const float proj[16], int keep) {
+    if (!g_mf_sh_fbo || k < 0 || k >= 5 || g_mf_casc) return 0;
+    keep = keep && g_mf_casc_held[k];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &g_mf_was_fbo);
+    glGetIntegerv(GL_VIEWPORT, g_mf_was_vp);
+    glGetIntegerv(GL_SCISSOR_BOX, g_mf_was_box);
+    g_mf_was_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    memcpy(g_mf_was_proj, g_proj, sizeof(g_proj));
+    g_mf_was_mode = g_mf_refl_mode;
+    g_mf_refl_mode = 0;
+    g_mf_casc = k + 1;
+    memcpy(g_mf_casc_proj, proj, sizeof(g_mf_casc_proj));
+    memcpy(g_proj, proj, sizeof(g_proj));
+    glActiveTexture(GL_TEXTURE9);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_mf_sh_fbo);
+    glViewport((k % 3) * g_mf_sh_tile, (k / 3) * g_mf_sh_tile, g_mf_sh_tile, g_mf_sh_tile);
+    glEnable(GL_SCISSOR_TEST);
+    mf_casc_box(0);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.75f, 4.0f);
+    if (!keep) { glClearDepthf(1.0f); glClear(GL_DEPTH_BUFFER_BIT); }
+    return keep;
+}
+static void gles_sun_cascade_clear(const int *rects, int n) {
+    int i;
+    if (!g_mf_casc) return;
+    glDepthMask(GL_TRUE);
+    glClearDepthf(1.0f);
+    for (i = 0; i < n; i++) { mf_casc_box(rects + 4 * i); glClear(GL_DEPTH_BUFFER_BIT); }
+    mf_casc_box(0);
+}
+static void gles_sun_cascade_scissor(const int *rect) { if (g_mf_casc) mf_casc_box(rect); }
+static void gles_sun_cascade_end(void) {
+    if (!g_mf_casc) return;
+    g_mf_casc_held[g_mf_casc - 1] = 1;
+    g_mf_casc = 0;
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)g_mf_was_fbo);
+    glViewport(g_mf_was_vp[0], g_mf_was_vp[1], g_mf_was_vp[2], g_mf_was_vp[3]);
+    glScissor(g_mf_was_box[0], g_mf_was_box[1], g_mf_was_box[2], g_mf_was_box[3]);
+    if (!g_mf_was_scissor) glDisable(GL_SCISSOR_TEST);
+    memcpy(g_proj, g_mf_was_proj, sizeof(g_proj));
+    g_mf_refl_mode = g_mf_was_mode;
+}
 static float g_wet_clock = 0.0f;
 static unsigned long long g_wet_clock_ms = 0;
 static float g_wet_last_src = -999.0f;
@@ -2770,6 +3060,8 @@ static void gles_car_wet_pass(int on) {
     }
 }
 static void gles_sun_shadow_set(const GfxSunShadow *s) {
+    g_mf_sh_on = 0;
+    if (s && s->k[0] > 0.5f) { g_mf_sh = *s; g_mf_sh_on = 1; }
     if (s) {
         g_wet_seen = 1;
         if (s->wet[0] > 0.001f || s->puddle[0] > 0.001f) {
