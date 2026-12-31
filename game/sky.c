@@ -2202,6 +2202,9 @@ static float sun_visibility(const float eye[3], float ground_y, const float L[3]
     float camh = eye[1] - ground_y, t0, t1, st, od = 0;
     int i;
     cloud_shape(&s);
+#ifdef __ANDROID__
+    if (g_s.rain < 0.01f) return 1.0f; /* the GLES sky draws other clouds than these: in the dry they hid a sun in a clear sky */
+#endif
     if (!g_s.atlas || L[1] < 0.01f) return 1.0f;
     if (s.cov < 0.01f && !(g_s.variety && (g_s.cur.mid_cov > 0.002f || g_s.cur.hi_cov > 0.002f))) return 1.0f;
     t0 = fmaxf(0.0f, (s.base - camh) / L[1]);

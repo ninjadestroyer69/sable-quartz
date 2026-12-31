@@ -1383,12 +1383,12 @@ static const char k_mf_sun[] =
     "}\n"
     "float sun_pcf(int c, SunC a, float rho) {\n"
     " float lit = 0.0;\n"
-    " for (int i = 0; i < 24; i++) {\n"
+    " for (int i = 0; i < 12; i++) {\n"
     "  float g = float(i) * 2.3999632;\n"
-    "  vec2 o = vec2(cos(g), sin(g)) * (sqrt((float(i) + 0.5) / 24.0) * rho);\n"
+    "  vec2 o = vec2(cos(g), sin(g)) * (sqrt((float(i) + 0.5) / 12.0) * rho);\n"
     "  lit += sh_cmp(c, a.q.xy + o / uShF.z, a.q.z + dot(a.dz, o));\n"
     " }\n"
-    " return lit * (1.0 / 24.0);\n"
+    " return lit * (1.0 / 12.0);\n"
     "}\n"
     "float sun_share(int c, float d, vec3 pe, vec3 ng) {\n"
     " vec2 rd = sh_rd(c);\n"
@@ -1398,10 +1398,10 @@ static const char k_mf_sun[] =
     " float sr = max(4.0, 0.3 / a.t);\n"
     " float eps = 0.75 * (abs(a.dz.x) + abs(a.dz.y)) + 0.5 * a.t / rd.y;\n"
     " float sum = 0.0; float nb = 0.0; float nc = 0.0;\n"
-    " for (int i = 0; i < 16; i++) {\n"
+    " for (int i = 0; i < 8; i++) {\n"
     "  vec2 o;\n"
     "  if (i < 4) o = vec2(i == 0 || i == 3 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0);\n"
-    "  else { float g = float(i - 4) * 2.3999632; o = vec2(cos(g), sin(g)) * (sqrt((float(i - 4) + 0.5) / 12.0) * sr); }\n"
+    "  else { float g = float(i - 4) * 2.3999632; o = vec2(cos(g), sin(g)) * (sqrt((float(i - 4) + 0.5) / 4.0) * sr); }\n"
     "  vec2 b0 = floor((a.q.xy + o / uShF.z) * uShF.z - 0.5) + 0.5;\n"
     "  vec4 z4 = vec4(sh_texel(c, b0), sh_texel(c, b0 + vec2(1.0, 0.0)), sh_texel(c, b0 + vec2(0.0, 1.0)), sh_texel(c, b0 + vec2(1.0, 1.0)));\n"
     "  float zp = a.q.z + dot(a.dz, o) - eps;\n"
@@ -1425,7 +1425,7 @@ static const char k_mf_sun[] =
     " }\n"
     " if (w <= 0.0 && max(pm / a.t, uShF.x) <= 1.0) {\n"
     "  if (nc < 0.5) return 1.0;\n"
-    "  if (nc > 15.5) return 0.0;\n"
+    "  if (nc > 7.5) return 0.0;\n"
     " }\n"
     " float v = 1.0;\n"
     " if (w < 1.0) { SunC b = sun_at(lo, pe, ng, off); v = sun_pcf(lo, b, max(pm / b.t, uShF.x)); }\n"
@@ -2467,7 +2467,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     }
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
         /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
+        sb_add(&fsw, " vec3 mfPre = o.rgb;\n");
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
+        if ((k->f.light == 1 || k->f.light == 2) && !k->test) /* in the dry the floor is lower, or it flattens the directional light */
+            sb_add(&fsw, " if (mfNoLift < 0.5 && uDl.x > 0.5 && uDim < 0.01) o.rgb = max(mfPre, c.rgb * 0.6);\n");
         /* rain: the lift above keeps scenery at full brightness, so darken it after */
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb *= 1.0 - 0.38 * uDim;\n");
         #ifdef MF_RECOVER_BLACK_TEXELS
