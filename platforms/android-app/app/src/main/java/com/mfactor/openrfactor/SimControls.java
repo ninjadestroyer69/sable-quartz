@@ -8,8 +8,13 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -47,6 +52,12 @@ final class SimControls {
     private View menuBtn;
     private View sizePlusBtn;
     private View sizeMinusBtn;
+    private View wheelBtn;
+    private View leftBtn;
+    private View rightBtn;
+    private SensorManager sensorManager;
+    private Sensor gyroSensor;
+    private boolean gyroListening;
     private static SimControls sInstance;
 
     private SimControls(Activity a, Input i) {
@@ -72,17 +83,100 @@ final class SimControls {
         if (sInstance.menuBtn != null) sInstance.menuBtn.setVisibility(View.VISIBLE);
         if (sInstance.sizePlusBtn != null) sInstance.sizePlusBtn.setVisibility((racing && sInstance.edit) ? View.VISIBLE : View.GONE);
         if (sInstance.sizeMinusBtn != null) sInstance.sizeMinusBtn.setVisibility((racing && sInstance.edit) ? View.VISIBLE : View.GONE);
+        sInstance.applySteerMode();
     }
 
     private float dp(float v) {
         return v * act.getResources().getDisplayMetrics().density;
     }
 
+    private int steerMode() {
+        if (!prefs.contains("steer_mode")) {
+            return prefs.getBoolean("slider", false) ? 1 : 0;
+        }
+        return Math.max(0, Math.min(2, prefs.getInt("steer_mode", 0)));
+    }
+    private void setSteerMode(int m) {
+        prefs.edit().putInt("steer_mode", m).putBoolean("slider", m == 1).apply();
+    }
+    private float gyroSensitivity() {
+        return prefs.getFloat("gyro_sens", 1.0f);
+    }
+    private final SensorEventListener gyroListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent event) {
+            if (steerMode() != 2) return;
+            float angleDeg;
+            int type = event.sensor.getType();
+            int rotation = Surface.ROTATION_0;
+            try { rotation = act.getWindowManager().getDefaultDisplay().getRotation(); } catch (Exception ignored) {}
+            if ((type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR)
+                    && event.values.length >= 3) {
+                float[] R = new float[9];
+                SensorManager.getRotationMatrixFromVector(R, event.values);
+                float[] remap = new float[9];
+                int axisX = SensorManager.AXIS_X, axisY = SensorManager.AXIS_Y;
+                switch (rotation) {
+                    case Surface.ROTATION_90:  axisX = SensorManager.AXIS_Y; axisY = SensorManager.AXIS_MINUS_X; break;
+                    case Surface.ROTATION_180: axisX = SensorManager.AXIS_MINUS_X; axisY = SensorManager.AXIS_MINUS_Y; break;
+                    case Surface.ROTATION_270: axisX = SensorManager.AXIS_MINUS_Y; axisY = SensorManager.AXIS_X; break;
+                    default: break;
+                }
+                SensorManager.remapCoordinateSystem(R, axisX, axisY, remap);
+                float[] ori = new float[3];
+                SensorManager.getOrientation(remap, ori);
+                angleDeg = (float) Math.toDegrees(ori[2]); /* roll = steering tilt */
+            } else {
+                float gx = event.values.length > 0 ? event.values[0] : 0f;
+                float gy = event.values.length > 1 ? event.values[1] : 0f;
+                float gz = event.values.length > 2 ? event.values[2] : 9.8f;
+                switch (rotation) {
+                    case Surface.ROTATION_90:  angleDeg = (float) Math.toDegrees(Math.atan2(-gy, Math.abs(gz))); break;
+                    case Surface.ROTATION_180: angleDeg = (float) Math.toDegrees(Math.atan2(-gx, Math.abs(gz))); break;
+                    case Surface.ROTATION_270: angleDeg = (float) Math.toDegrees(Math.atan2(gy, Math.abs(gz))); break;
+                    default: angleDeg = (float) Math.toDegrees(Math.atan2(gx, Math.abs(gz))); break;
+                }
+            }
+            float norm = (angleDeg / 25.0f) * gyroSensitivity();
+            if (Math.abs(norm) < 0.04f) norm = 0f;
+            if (norm > 1f) norm = 1f;
+            if (norm < -1f) norm = -1f;
+            in.steer(norm);
+        }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    };
+    private void ensureGyroSensor() {
+        if (sensorManager != null) return;
+        sensorManager = (SensorManager) act.getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager == null) return;
+        gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+        if (gyroSensor == null) gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        if (gyroSensor == null) gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+    }
+    private void updateGyroListening() {
+        ensureGyroSensor();
+        boolean want = (steerMode() == 2) && container.getVisibility() == View.VISIBLE;
+        if (want && !gyroListening && sensorManager != null && gyroSensor != null) {
+            sensorManager.registerListener(gyroListener, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
+            gyroListening = true;
+        } else if ((!want || gyroSensor == null) && gyroListening && sensorManager != null) {
+            sensorManager.unregisterListener(gyroListener);
+            gyroListening = false;
+            in.steer(0f);
+        }
+    }
+    private void applySteerMode() {
+        int m = steerMode();
+        if (wheelBtn != null) wheelBtn.setVisibility(m == 2 ? View.GONE : View.VISIBLE);
+        if (leftBtn != null) leftBtn.setVisibility(m == 2 ? View.GONE : View.VISIBLE);
+        if (rightBtn != null) rightBtn.setVisibility(m == 2 ? View.GONE : View.VISIBLE);
+        updateGyroListening();
+    }
+
     private void build() {
         root.addView(container, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         /* x, y are fractions of the free space, so nothing can start off screen */
-        place(new Wheel(), "wheel", 190, 190, 0.02f, 0.97f);
+        wheelBtn = place(new Wheel(), "wheel", 190, 190, 0.02f, 0.97f);
         place(new Pedal("BRAKE", SC_DOWN, RED, 2), "brake", 88, 132, 0.87f, 0.97f);
         place(new Pedal("GAS", SC_UP, GREEN, 1), "gas", 80, 168, 0.99f, 0.97f);
         place(new Btn("\u2212", 230 /*SDL_SCANCODE_RALT -> DIK_RMENU default Shift Down*/, ORANGE, null), "down", 84, 60, 0.02f, 0.60f);
@@ -92,8 +186,8 @@ final class SimControls {
         place(new Btn("PAUSE", SC_ESCAPE, WHITE, null), "pause", 76, 40, 0.30f, 0.14f);
         place(new Btn("CAMERA", SC_BACKSPACE, WHITE, null), "cam", 76, 40, 0.40f, 0.14f);
         place(new Btn("OK", SC_RETURN, GREEN, null), "ok", 60, 40, 0.49f, 0.14f);
-        place(new Btn("\u25c0", SC_LEFT, WHITE, null), "left", 48, 40, 0.57f, 0.14f);
-        place(new Btn("\u25b6", SC_RIGHT, WHITE, null), "right", 48, 40, 0.63f, 0.14f);
+        leftBtn = place(new Btn("\u25c0", SC_LEFT, WHITE, null), "left", 48, 40, 0.57f, 0.14f);
+        rightBtn = place(new Btn("\u25b6", SC_RIGHT, WHITE, null), "right", 48, 40, 0.63f, 0.14f);
 
         place(new Btn("MENU", 0, WHITE, in::menu), "menu", 64, 36, 0.01f, 0.22f);
         final Btn sizePlus = new Btn("SIZE+", 0, ORANGE, () -> { button_size = Math.min(3.0f, button_size + BUTTON_SIZE_STEP); applyButtonSize(); toast("Button size: " + String.format("%.1f", button_size)); });
@@ -111,14 +205,16 @@ final class SimControls {
             toast(edit ? "Drag controls. Tap EDIT to save" : "Layout saved");
         }), "edit", 64, 36, 0.01f, 0.38f);
         place(new Btn("STEER", 0, WHITE, () -> {
-            boolean slider = !prefs.getBoolean("slider", false);
-            prefs.edit().putBoolean("slider", slider).apply();
+            int m = (steerMode() + 1) % 3;
+            setSteerMode(m);
+            applySteerMode();
             for (int k = 0; k < container.getChildCount(); k++) container.getChildAt(k).invalidate();
-            toast(slider ? "Slider steering" : "Wheel steering");
+            toast(m == 2 ? "Gyro steering" : m == 1 ? "Buttons steering" : "Wheel steering");
         }), "mode", 64, 36, 0.01f, 0.46f);
+        applySteerMode();
     }
 
-    private void place(final Control c, String name, int w, int h, float fx, float fy) {
+    private Control place(final Control c, String name, int w, int h, float fx, float fy) {
         c.name = name;
         c.baseW = w;
         c.baseH = h;
@@ -129,6 +225,7 @@ final class SimControls {
         target.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> c.reposition());
         c.post(c::reposition);
         if ("menu".equals(name)) menuBtn = c;
+        return c;
     }
 
     private void applyButtonSize() {

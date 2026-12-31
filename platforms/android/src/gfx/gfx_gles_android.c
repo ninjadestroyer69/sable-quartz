@@ -2192,6 +2192,8 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (k->f.omni == 1 || k->f.omni_smooth) sb_add(&vsw, "varying vec4 oO;\n");
     for (i = 0; i < n_uv; i++) sb_add(&vsw, "varying vec2 vUV%d;\n", i);
 
+    if (!g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2)) /* a varying stands outside main() */
+        sb_add(&vsw, "varying float vSunShare;\n");
     sb_add(&vsw, "void main() {\n");
     if (k->skin) {
         body[0] = 0;
@@ -2213,8 +2215,6 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     sb_add(&vsw, "#define vAmb DLAMB\n");
     sb_add(&vsw, "#define vDif dl_dif(DLDIF, DLS, dot(nr, vSun))\n");
     }
-    if (!g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2))
-        sb_add(&vsw, "varying float vSunShare;\n");
     body[0] = 0;
     shader_vertex_body(k, body, sizeof(body));
     sb_add(&vsw, "%s", body);
@@ -2466,13 +2466,10 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         sb_add(&fsw, " o.rgb = mix(o.rgb, float3(0.75, 0.79, 0.84), cyan * 0.65);\n");
     }
     if (!(k->f.light == 0 && k->f.combo[0] == 'k')) {
-        sb_add(&fsw, " vec3 mfPre = o.rgb;\n");
         /* Lift dark baked shadows and recover any failed/black textures (including traffic/start lights) across all tracks */
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         /* rain: the lift above keeps scenery at full brightness, so darken it after */
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb *= 1.0 - 0.38 * uDim;\n");
-        if ((k->f.light == 1 || k->f.light == 2) && !k->test) /* the lift would flatten the directional light again */
-            sb_add(&fsw, " if (mfNoLift < 0.5 && mfPre.r + mfPre.g + mfPre.b > 0.02) o.rgb = mix(o.rgb, mfPre * (1.0 - 0.38 * uDim), uDl.x);\n");
         #ifdef MF_RECOVER_BLACK_TEXELS
         sb_add(&fsw, " if (t0.r + t0.g + t0.b < 0.001 && (uTestOn == 0 || t0.a > 0.5)) o.rgb = max(o.rgb, float3(0.78, 0.80, 0.83) * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         #endif
@@ -2488,6 +2485,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
     if (!prog && !g_mf_sh_skip && (k->f.light == 1 || k->f.light == 2)) {
         GfxProg *r;
         MF_GL_LOGE("shadow program failed (%s): made again without shadows", what);
+        glview_log("shadows: SHADER FAILED, built without shadows");
         g_mf_sh_skip = 1;
         r = gles_prog_make(k, what);
         g_mf_sh_skip = 0;
@@ -2916,6 +2914,7 @@ static int gles_sun_shadow_make(int side, int n) {
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &max_units);
     if (n != 5 || side < 16 || !ext || !strstr(ext, "GL_OES_depth_texture") || max_units < 10) {
         MF_GL_LOGE("shadows: not supported (cascades %d, units %d)", n, (int)max_units);
+        glview_log("shadows: NOT SUPPORTED on this device");
         return 0;
     }
     /* 1088: a 1024 map and its sixteenth of margin; raise for sharper shadows at a higher cost */
@@ -2951,6 +2950,7 @@ static int gles_sun_shadow_make(int side, int n) {
     glActiveTexture(GL_TEXTURE0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         MF_GL_LOGE("shadows: framebuffer incomplete");
+        glview_log("shadows: FRAMEBUFFER INCOMPLETE");
         glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)was);
         return 0;
     }
@@ -2958,6 +2958,7 @@ static int gles_sun_shadow_make(int side, int n) {
     g_mf_sh_side = side;
     g_mf_sh_tile = tile;
     memset(g_mf_casc_held, 0, sizeof(g_mf_casc_held));
+    glview_log("shadows: maps made");
     MF_GL_LOGI("shadows: atlas %d x %d made (maps of %d asked)", 3 * tile, 2 * tile, side);
     return 1;
 }
