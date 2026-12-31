@@ -121,7 +121,11 @@ static const PortDef k_port[PORT_CHOICES] = {
     [PORT_PIT_CREW_STOCK_PACE] = {"~Pit Crew Stock-Car Pace", 1.65f, NAN, 1.65f},
     [PORT_PIT_CREW_TEAM_COLOURS] = {"~Pit Crew Team Colours", 512.0f, NAN, 1024.0f},
     [PORT_DYNAMIC_SKY] = {"~Dynamic Sky", 0.0f, NAN, 1.0f},
+#ifdef __ANDROID__
+    [PORT_SKY_CLOUD_STEPS] = {"~Sky Cloud Steps", 0.0f, NAN, 16.0f},
+#else
     [PORT_SKY_CLOUD_STEPS] = {"~Sky Cloud Steps", 0.0f, NAN, 64.0f},
+#endif
     [PORT_SKY_CLOUD_VOLUME] = {"~Sky Cloud Volume", 0.0f, NAN, 1.0f},
     [PORT_SKY_VARIETY] = {"~Sky Variety", 0.0f, NAN, 1.0f},
     [PORT_SKY_CLOUD_MAP] = {"~Sky Cloud Map", 0.0f, NAN, 1.0f},
@@ -138,14 +142,26 @@ static const PortDef k_port[PORT_CHOICES] = {
 #else
     [PORT_DYNAMIC_SHADOW_SIZE] = {"~Dynamic Shadow Map Size", 0.0f, NAN, 4096.0f},
 #endif
+#ifdef __ANDROID__
+    [PORT_DYNAMIC_SHADOW_RANGE] = {"~Dynamic Shadow Range", 0.0f, NAN, 500.0f},
+#else
     [PORT_DYNAMIC_SHADOW_RANGE] = {"~Dynamic Shadow Range", 0.0f, NAN, 800.0f},
+#endif
     [PORT_DYNAMIC_SHADOW_SUN] = {"~Dynamic Shadow Sun Size", 0.0f, NAN, 0.53f},
     [PORT_DYNAMIC_SHADOW_FILTER] = {"~Dynamic Shadow Filter", 0.0f, NAN, 0.85f},
     [PORT_SHADOW_LIGHTMAPS] = {"~Dynamic Shadows Fade Lightmaps", 0.0f, NAN, 1.0f},
     [PORT_CLOUD_SHADOWS] = {"~Cloud Shadows", 0.0f, NAN, 1.0f},
+#ifdef __ANDROID__
+    [PORT_TRUE_CLOUD_SHADOWS] = {"~True Cloud Shadows", 0.0f, NAN, 0.0f},
+#else
     [PORT_TRUE_CLOUD_SHADOWS] = {"~True Cloud Shadows", 0.0f, NAN, 1.0f},
+#endif
     [PORT_DIRECTIONAL_LIGHT] = {"~Directional Light", 0.0f, NAN, 1.0f},
+#ifdef __ANDROID__
+    [PORT_AMBIENT_OCCLUSION] = {"~Ambient Occlusion", 0.0f, NAN, 0.0f},
+#else
     [PORT_AMBIENT_OCCLUSION] = {"~Ambient Occlusion", 0.0f, NAN, 1.0f},
+#endif
     [PORT_AO_RADIUS] = {"~Ambient Occlusion Radius", 0.0f, NAN, 1.5f},
     [PORT_AO_STRENGTH] = {"~Ambient Occlusion Strength", 0.0f, NAN, 1.0f},
     [PORT_MOD_SHADER_SHADOWS] = {"~Mod Shader Shadows", 0.0f, NAN, 1.0f},
