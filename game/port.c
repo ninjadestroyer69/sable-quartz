@@ -133,7 +133,11 @@ static const PortDef k_port[PORT_CHOICES] = {
     [PORT_WEATHER_SOUNDS] = {"~Weather Sounds", 1.0f, NAN, 1.0f},
     [PORT_RAIN_EVERY_TRACK] = {"~Rain On Every Track", 0.0f, NAN, 1.0f},
     [PORT_DYNAMIC_SHADOWS] = {"~Dynamic Shadows", 0.0f, NAN, 1.0f},
+#ifdef __ANDROID__
+    [PORT_DYNAMIC_SHADOW_SIZE] = {"~Dynamic Shadow Map Size", 0.0f, NAN, 1024.0f},
+#else
     [PORT_DYNAMIC_SHADOW_SIZE] = {"~Dynamic Shadow Map Size", 0.0f, NAN, 4096.0f},
+#endif
     [PORT_DYNAMIC_SHADOW_RANGE] = {"~Dynamic Shadow Range", 0.0f, NAN, 800.0f},
     [PORT_DYNAMIC_SHADOW_SUN] = {"~Dynamic Shadow Sun Size", 0.0f, NAN, 0.53f},
     [PORT_DYNAMIC_SHADOW_FILTER] = {"~Dynamic Shadow Filter", 0.0f, NAN, 0.85f},
