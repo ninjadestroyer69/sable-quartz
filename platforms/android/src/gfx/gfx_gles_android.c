@@ -2470,7 +2470,7 @@ static GfxProg *gles_prog_make(const GfxProgDesc *k, const char *what) {
         sb_add(&fsw, " vec3 mfPre = o.rgb;\n");
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb = max(o.rgb, c.rgb * max(vCol.rgb, float3(0.85, 0.85, 0.85)));\n");
         if ((k->f.light == 1 || k->f.light == 2) && !k->test) /* in the dry the floor is lower, or it flattens the directional light */
-            sb_add(&fsw, " if (mfNoLift < 0.5 && uDl.x > 0.5 && uDim < 0.01) o.rgb = max(mfPre, c.rgb * 0.6);\n");
+            sb_add(&fsw, " if (mfNoLift < 0.5 && uDl.x > 0.5 && uDim < 0.01) o.rgb = max(mfPre, c.rgb * 0.82);\n");
         /* rain: the lift above keeps scenery at full brightness, so darken it after */
         sb_add(&fsw, " if (mfNoLift < 0.5) o.rgb *= 1.0 - 0.38 * uDim;\n");
         #ifdef MF_RECOVER_BLACK_TEXELS
