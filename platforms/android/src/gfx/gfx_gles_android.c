@@ -316,7 +316,7 @@ static void gles_shutdown(void) {
 static const char *gles_report(void) { return "render: Android GLES2 diagnostic backend (Task 011)"; }
 static float gles_render_scale(void) {
 #ifdef __ANDROID__
-    float s = settings_value("Render Scale", 100.0f);
+    float s = settings_value("Render Scale", 60.0f);
     /* fallback: Android menu writes this file */
     {
         char p[1200];
