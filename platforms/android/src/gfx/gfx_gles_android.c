@@ -278,7 +278,7 @@ static int gles_init(void) {
         return 0;
     }
     SDL_GL_MakeCurrent(g_win, g_ctx);
-    SDL_GL_SetSwapInterval(1); /* cap 60fps */
+    SDL_GL_SetSwapInterval(0); /* no vsync; frame pacing handled by frame limiter */
     SDL_SetWindowFullscreen(g_win, true); /* the game is laid out for the whole screen */
     SDL_GetWindowSizeInPixels(g_win, &g_w, &g_h);
     ver = (const char*)glGetString(GL_VERSION);

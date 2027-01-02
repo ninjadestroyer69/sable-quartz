@@ -128,7 +128,11 @@ static int plr_int(const char *key, int def, int lo, int hi) {
 void display_plr_keys(void) {
     float fov = settings_value("Vertical FOV Angle", 34.0f);
     g_keys.delay_video_swap = plr_int("Delay Video Swap", 0, 0, 1);
+#ifdef __ANDROID__
+    g_keys.max_framerate = plr_int("Max Framerate", 60, INT_MIN + 1, INT_MAX);
+#else
     g_keys.max_framerate = plr_int("Max Framerate", 0, INT_MIN + 1, INT_MAX);
+#endif
     g_keys.active_sleep = plr_int("Active Sleep Time", -1, -1, 25);
     g_keys.inactive_sleep = plr_int("Inactive Sleep Time", 25, -1, 250);
     g_keys.sky_update_frames = plr_int("Sky Update Frames", 150, 1, INT_MAX);
